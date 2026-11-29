@@ -1,0 +1,27 @@
+# How GitHub groups the merged pull requests in a release's generated notes (`--generate-notes`).
+changelog:
+  exclude:
+    labels:
+      - skip-changelog
+  categories:
+    - title: Safety and security fixes
+      labels:
+        - security
+        - safety
+    - title: New
+      labels:
+        - feature
+        - enhancement
+    - title: Fixed
+      labels:
+        - bug
+    - title: Cleanup rules and optimizations
+      labels:
+        - rules
+        - tweaks
+    - title: Dependencies
+      labels:
+        - dependencies
+    - title: Everything else
+      labels:
+        - "*"

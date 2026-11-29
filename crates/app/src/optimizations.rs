@@ -1,0 +1,349 @@
+//! Optimizations, and Taskbar and Start: the small, reversible Windows settings FusionPC knows
+//! about (`fusionpc_core::optimizations`), in their groups, each with a switch. A switch applies
+//! or takes back one setting at once; what it replaces is saved first, so switching it off puts
+//! that back. Taskbar and Start shows the Taskbar group alone.
+//!
+//! Bundles come first on Optimizations: several settings applied or taken back together
+//! (`fusionpc_core::bundles`). Pressing one asks first (the one question dialog), naming what
+//! changes and what is left alone.
+//!
+//! A setting that only shows after a sign-out says so beside its switch once it is changed;
+//! FusionPC never restarts Explorer or signs out for the person.
+
+use eframe::egui::Ui;
+use fusionpc_core::bundles::{self, Bundle, Prompt};
+use fusionpc_core::optimizations::{self, Entry};
+use fusionpc_core::registry::SystemRegistry;
+use fusionpc_core::tweaks::State;
+
+use crate::text::{Ink, Role, Text};
+use crate::theme::Theme;
+use crate::widgets::{Button, Question, Row, Toggle, row};
+
+/// The group Taskbar and Start shows.
+pub const TASKBAR_GROUP: &str = "Taskbar";
+
+/// What the page asks the shell to do.
+pub enum Action {
+    /// Start FusionPC again as administrator, on this page.
+    RunAsAdmin,
+    /// Ask this question; a yes goes back through [`OptimizationsPage::run_bundle`].
+    Ask(Question),
+}
+
+pub struct OptimizationsPage {
+    entries: Option<Vec<Entry>>,
+    elevated: bool,
+    bundles: Vec<Bundle>,
+    /// The bundle asked about, with the plan the question showed.
+    prompt: Option<Prompt>,
+    /// What the last bundle did.
+    note: Option<String>,
+}
+
+impl Default for OptimizationsPage {
+    fn default() -> Self {
+        Self {
+            entries: None,
+            elevated: false,
+            bundles: bundles::all(),
+            prompt: None,
+            note: None,
+        }
+    }
+}
+
+impl OptimizationsPage {
+    /// Carries out the bundle asked about, after the person said yes, and reads the settings
+    /// again so the page shows what Windows now holds. Returns whether anything changed.
+    pub fn run_bundle(&mut self) -> bool {
+        let Some(prompt) = self.prompt.take() else {
+            return false;
+        };
+        let (Some(bundle), Some(dir)) = (
+            self.bundles.get(prompt.bundle),
+            fusionpc_core::appsettings::data_dir(),
+        ) else {
+            return false;
+        };
+        let outcome = bundles::run(&prompt.plan, prompt.action, &SystemRegistry, &dir);
+        self.note = Some(bundles::summary(bundle, &outcome));
+        self.entries = Some(optimizations::read());
+        outcome.changed > 0
+    }
+
+    /// The bundles: each with how much of it is on and the buttons that do something.
+    fn bundles_section(
+        &mut self,
+        ui: &mut Ui,
+        text: &mut Text,
+        t: &Theme,
+        states: &[(&'static str, State)],
+        can: bool,
+    ) -> Option<Action> {
+        let ink = Ink::new(t.text, t.window);
+        ui.add_space(20.0);
+        text.label(ui, "Bundles", Role::BodyStrong, ink, None);
+        ui.add_space(8.0);
+        if let Some(note) = &self.note {
+            text.label(ui, note, Role::Body, ink, Some(ui.available_width()));
+            ui.add_space(8.0);
+        }
+        ui.spacing_mut().item_spacing.y = row::SPACING;
+        let mut asked = None;
+        for (index, bundle) in self.bundles.iter().enumerate() {
+            let (on, total) = bundles::counts_in(bundle, states.iter().copied());
+            let status = format!("{on} of {total} on");
+            let actions = bundles::shown_actions(bundle.can_apply(), on, total);
+            Row::new(bundle.glyph(), bundle.name(), bundle.description())
+                .status(&status)
+                .show(ui, text, t, |ui, text| {
+                    // Laid out from the right: the last button first.
+                    for &action in actions.iter().rev() {
+                        let verb = bundles::verb(bundle, action);
+                        // "Apply Quieter Windows", not just "Apply", for a screen reader.
+                        let said = format!("{verb} {}", bundle.name());
+                        let mut button = Button::new(verb).spoken(&said).enabled(can);
+                        if action == bundles::Action::Apply {
+                            button = button.accent();
+                        }
+                        if button.show(ui, text, t).clicked() {
+                            asked = Some((index, action));
+                        }
+                    }
+                });
+        }
+        let (index, action) = asked?;
+        let bundle = self.bundles.get(index)?;
+        let build = fusionpc_core::system::read_here().build;
+        let plan = bundles::plan(bundle, action, &SystemRegistry, build, self.elevated);
+        let prompt = Prompt {
+            bundle: index,
+            action,
+            plan,
+        };
+        let question = question(bundle, &prompt);
+        self.prompt = Some(prompt);
+        self.note = None;
+        Some(Action::Ask(question))
+    }
+
+    /// Draws the page: every group, or only `group`. Returns what to do, and whether a setting
+    /// changed (so the Overview checks again).
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        text: &mut Text,
+        t: &Theme,
+        group: Option<&str>,
+    ) -> (Option<Action>, bool) {
+        if self.entries.is_none() {
+            // Reading the registry is instant, so it happens here, not on a thread.
+            self.entries = Some(optimizations::read());
+            self.elevated = fusionpc_win::is_elevated() == Some(true);
+        }
+        let ground = t.window;
+        let ink = Ink::new(t.text, ground);
+        let quiet = Ink::new(t.secondary, ground);
+        let wrap = ui.available_width();
+        let undo_dir = fusionpc_core::appsettings::data_dir();
+        let elevated = self.elevated;
+        let Some(entries) = &mut self.entries else {
+            return (None, false);
+        };
+        let shown: Vec<usize> = (0..entries.len())
+            .filter(|&i| group.is_none_or(|g| entries[i].group == g))
+            .collect();
+        let subset: Vec<Entry> = shown.iter().map(|&i| entries[i].clone()).collect();
+        text.label(
+            ui,
+            &optimizations::subtitle(&subset),
+            Role::Body,
+            ink,
+            Some(wrap),
+        );
+        if group.is_some() {
+            let said = "Changes show after you sign out or restart Explorer. FusionPC never restarts it for you.";
+            text.label(ui, said, Role::Body, quiet, Some(wrap));
+        }
+        if undo_dir.is_none() {
+            let said = "Windows does not say where FusionPC keeps its files, so it cannot keep what a switch replaces; the switches are off.";
+            text.label(
+                ui,
+                said,
+                Role::Body,
+                Ink::new(t.caution, ground),
+                Some(wrap),
+            );
+        }
+        let mut action = None;
+        if optimizations::offers_admin(&subset, elevated) {
+            let said = "A few settings change the whole PC and need administrator rights.";
+            text.label(ui, said, Role::Body, quiet, Some(wrap));
+            ui.add_space(8.0);
+            if Button::new("Run as administrator")
+                .shield(true)
+                .show(ui, text, t)
+                .clicked()
+            {
+                action = Some(Action::RunAsAdmin);
+            }
+        }
+        crate::widgets::body(ui, |ui| {
+            if group.is_none() {
+                let states = optimizations::states(self.entries.as_deref().unwrap_or_default());
+                if let Some(asked) = self.bundles_section(ui, text, t, &states, undo_dir.is_some())
+                {
+                    action = Some(asked);
+                }
+            }
+            let Some(entries) = &mut self.entries else {
+                return (action, false);
+            };
+            let mut switched = None;
+            let mut last_group = "";
+            for &index in &shown {
+                let entry = &entries[index];
+                if group.is_none() && entry.group != last_group {
+                    last_group = &entry.group;
+                    ui.add_space(20.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let glyph = group_glyph(&entry.group);
+                        text.label(ui, glyph, Role::Icon, ink, None);
+                        text.label(ui, &entry.group, Role::BodyStrong, ink, None);
+                    });
+                    ui.add_space(8.0);
+                } else if index == shown[0] {
+                    ui.add_space(16.0);
+                }
+                ui.spacing_mut().item_spacing.y = row::SPACING;
+                let can = optimizations::can_change(entry, elevated, undo_dir.is_some());
+                let mut on = entry.state == State::On;
+                let detail = optimizations::detail(entry);
+                let (_, response) = Row::new(group_glyph(&entry.group), &entry.name, &detail)
+                    .status(status(entry))
+                    .show(ui, text, t, |ui, text| {
+                        Toggle::new(&mut on, "")
+                            .name(&entry.name)
+                            .enabled(can)
+                            .show(ui, text, t)
+                    });
+                if response.changed() {
+                    switched = Some((index, on));
+                }
+            }
+            let mut changed = false;
+            if let (Some((index, on)), Some(dir)) = (switched, &undo_dir) {
+                optimizations::set(&SystemRegistry, dir, entries, index, on);
+                changed = true;
+            }
+            (action, changed)
+        })
+    }
+}
+
+/// The question before a bundle changes settings; with nothing to change it only says so.
+fn question(bundle: &Bundle, prompt: &Prompt) -> Question {
+    let (title, lines) = bundles::prompt_lines(bundle, prompt);
+    Question {
+        title,
+        lines,
+        yes: (!prompt.plan.change.is_empty())
+            .then(|| bundles::verb(bundle, prompt.action).to_string()),
+        ..Question::default()
+    }
+}
+
+/// What a setting says beside its switch: that it waits for a sign-out, that it is only partly
+/// on, or that FusionPC does not recommend it.
+fn status(entry: &Entry) -> &'static str {
+    if entry.restart_pending {
+        "Sign out or restart Explorer to apply"
+    } else if entry.state == State::Partly {
+        "Partly on"
+    } else if optimizations::warning(entry).is_some() {
+        "Not recommended"
+    } else {
+        ""
+    }
+}
+
+/// The Segoe Fluent Icons glyph for a group; a group without its own gets the settings one.
+fn group_glyph(group: &str) -> &'static str {
+    match group {
+        "Explorer" => "\u{E8B7}",
+        "Speed" => "\u{E945}",
+        "Privacy" => "\u{E72E}",
+        "Taskbar" => "\u{E7C4}",
+        "Gaming" => "\u{E7FC}",
+        "Notifications" => "\u{E7E7}",
+        "Behaviour" => "\u{E713}",
+        "AI" => "\u{E99A}",
+        "Updates" => "\u{E895}",
+        _ => "\u{E9E9}",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fusionpc_core::tweaks;
+
+    #[test]
+    fn every_group_in_the_catalog_has_its_own_icon_and_taskbar_is_one() {
+        let general = group_glyph("no such group");
+        for tweak in tweaks::all() {
+            assert_ne!(group_glyph(tweak.group), general, "{}", tweak.group);
+        }
+        assert!(tweaks::all().iter().any(|t| t.group == TASKBAR_GROUP));
+    }
+
+    #[test]
+    fn a_bundle_question_goes_ahead_only_when_something_would_change() {
+        let all = bundles::all();
+        let bundle = all.first().expect("a bundle");
+        let mut prompt = Prompt {
+            bundle: 0,
+            action: bundles::Action::Apply,
+            plan: bundles::Plan::default(),
+        };
+        let nothing = question(bundle, &prompt);
+        assert_eq!(nothing.yes, None);
+        assert!(nothing.lines.iter().any(|l| l == "Nothing would change."));
+        prompt.plan.change.push("some-id");
+        prompt.plan.names.push("Some setting");
+        let something = question(bundle, &prompt);
+        assert_eq!(something.yes.as_deref(), Some("Apply"));
+        assert!(something.title.ends_with('?'));
+    }
+
+    #[test]
+    fn the_status_says_the_most_pressing_thing() {
+        let tweak = tweaks::all().first().expect("a tweak");
+        let mut entry = Entry {
+            id: tweak.id,
+            error: None,
+            name: "Game Mode".into(),
+            description: "Gives games priority.".into(),
+            note: None,
+            group: "Gaming".into(),
+            state: State::Partly,
+            needs_admin: false,
+            restart_pending: false,
+            started_as: State::Off,
+            elsewhere: false,
+        };
+        assert_eq!(status(&entry), "Partly on");
+        entry.restart_pending = true;
+        assert_eq!(status(&entry), "Sign out or restart Explorer to apply");
+        entry.restart_pending = false;
+        entry.state = State::On;
+        let expected = if tweak.warning.is_some() {
+            "Not recommended"
+        } else {
+            ""
+        };
+        assert_eq!(status(&entry), expected);
+    }
+}

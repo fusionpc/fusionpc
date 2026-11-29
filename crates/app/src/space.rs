@@ -1,0 +1,861 @@
+//! Space: what fills a folder or drive, biggest first (`fusionpc_core::space`,
+//! `fusionpc_core::spacepage`). A tree map shows the biggest items (a blue box is a folder to
+//! look inside, a grey one a file), a bar splits the space by kind of file, and the largest files
+//! below can be shown in Explorer or moved to the Recycle Bin after the one question. Measuring
+//! is read-only and runs in the background with Stop. Below the folder box, the space Windows
+//! keeps for itself (the hibernation file, reserved storage) has a switch each (administrator).
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::SystemTime;
+
+use eframe::egui::{
+    self, Color32, ColorImage, CornerRadius, Rect, Sense, TextureHandle, TextureOptions, Ui, pos2,
+    vec2,
+};
+use fusionpc_core::dates::Date;
+use fusionpc_core::describe::human;
+use fusionpc_core::space::{self, BigFile, Kind, SpaceReport};
+use fusionpc_core::spacepage::{self, Reserve, Reserves, SIZE_FILTERS, SpaceState};
+
+use crate::text::{Ink, Role, Text};
+use crate::theme::{self, Theme};
+use crate::widgets::table::{Column, Line, Sorted, known_first, runs_descending};
+use crate::widgets::{
+    Button, CheckBox, DropDown, ProgressBar, Question, Row, Table, TextField, Toggle, card, row,
+};
+
+/// The Largest files table's columns after the name.
+const FILE_COLUMNS: [Column; 3] = [
+    Column::new("Size", 90.0).descending(),
+    Column::new("Changed", 110.0).descending(),
+    Column::new("Folder", 320.0),
+];
+/// Each column's place in the sort, the name being 0.
+const BY_NAME: usize = 0;
+const BY_SIZE: usize = 1;
+const BY_CHANGED: usize = 2;
+
+/// What the page asks the shell to do.
+pub enum Action {
+    /// Ask this question; a yes goes back through [`SpacePage::recycle`].
+    Ask(Question),
+    /// Start FusionPC again as administrator, on this page.
+    RunAsAdmin,
+}
+
+const MAP_HEIGHT: f32 = 320.0;
+const MAP_GAP: f32 = 2.0;
+const FOLDER: Color32 = Color32::from_rgb(0x00, 0x67, 0xC0);
+const FOLDER_HOVER: Color32 = Color32::from_rgb(0x00, 0x55, 0xA0);
+const FILE: Color32 = Color32::from_rgb(0x8A, 0x8A, 0x8A);
+
+/// One colour per kind of file, fixed so a kind keeps its colour whatever else is there.
+fn kind_color(kind: Kind) -> Color32 {
+    match kind {
+        Kind::Pictures => Color32::from_rgb(0x00, 0x78, 0xD4),
+        Kind::Video => Color32::from_rgb(0x88, 0x17, 0x98),
+        Kind::Audio => Color32::from_rgb(0x00, 0x99, 0xBC),
+        Kind::Documents => Color32::from_rgb(0x10, 0x7C, 0x10),
+        Kind::Archives => Color32::from_rgb(0xCA, 0x50, 0x10),
+        Kind::Programs => Color32::from_rgb(0xC2, 0x39, 0xB3),
+        Kind::Code => Color32::from_rgb(0x49, 0x82, 0x05),
+        Kind::Other => FILE,
+    }
+}
+
+pub struct SpacePage {
+    state: SpaceState,
+    measuring: Option<Receiver<SpaceReport>>,
+    reserves: Option<Receiver<Reserves>>,
+    switching: Option<Receiver<Result<String, String>>>,
+    elevated: bool,
+    /// Windows' folder picker, behind Browse.
+    picker: crate::widgets::picker::Picker,
+    /// When the drives were last looked at, to notice one plugged in or taken out.
+    watched: Option<std::time::Instant>,
+    /// Whether the folder was analyzed once on opening; the page lives for the session.
+    started: bool,
+    /// The Largest files table's order; biggest first until a heading is pressed.
+    sorted: Sorted,
+    /// Each file type's icon by lower-case extension, read once; `None` when Windows gave none.
+    icons: HashMap<String, Option<TextureHandle>>,
+}
+
+/// How often the page looks for a drive plugged in or taken out.
+const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
+
+impl Default for SpacePage {
+    fn default() -> Self {
+        let saved = fusionpc_core::appsettings::default_path()
+            .map(|p| fusionpc_core::appsettings::load(&p))
+            .and_then(|s| s.space_folder);
+        let state = SpaceState {
+            folder: spacepage::start_folder(saved.as_deref()),
+            drives: spacepage::drives(),
+            ..SpaceState::default()
+        };
+        Self {
+            state,
+            measuring: None,
+            reserves: None,
+            switching: None,
+            elevated: fusionpc_win::is_elevated() == Some(true),
+            picker: Default::default(),
+            watched: None,
+            started: false,
+            sorted: Sorted::by(BY_SIZE),
+            icons: HashMap::new(),
+        }
+    }
+}
+
+impl SpacePage {
+    /// The icon Windows shows for `file`'s type, read the first time the type is seen.
+    fn type_icon(&mut self, ctx: &egui::Context, file: &BigFile) -> Option<&TextureHandle> {
+        let extension = file
+            .path
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        self.icons
+            .entry(extension)
+            .or_insert_with_key(|extension| {
+                let icon = fusionpc_win::icon::type_icon(extension).ok()?;
+                let size = [icon.width as usize, icon.height as usize];
+                (icon.rgba.len() == size[0] * size[1] * 4).then(|| {
+                    let image = ColorImage::from_rgba_unmultiplied(size, &icon.rgba);
+                    ctx.load_texture(
+                        format!("file-type-{extension}"),
+                        image,
+                        TextureOptions::LINEAR,
+                    )
+                })
+            })
+            .as_ref()
+    }
+
+    /// What this page is doing that closing FusionPC would cut short, in a few words; `None`
+    /// when nothing is running or only reading.
+    pub fn running_now(&self) -> Option<&'static str> {
+        self.switching.as_ref().map(|_| "changing reserved storage")
+    }
+
+    fn analyze(&mut self, ctx: &egui::Context) {
+        let Some((folder, cancel)) = spacepage::begin(&mut self.state) else {
+            return;
+        };
+        // Remembered for next time, as the WinUI app does.
+        if let Some(path) = fusionpc_core::appsettings::default_path() {
+            let mut settings = fusionpc_core::appsettings::load(&path);
+            settings.space_folder = Some(self.state.folder.clone());
+            let _ = fusionpc_core::appsettings::save(&path, &settings);
+        }
+        let (send, receive) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = send.send(spacepage::analyze(&folder, &cancel));
+            ctx.request_repaint();
+        });
+        self.measuring = Some(receive);
+    }
+
+    fn read_reserves(&mut self, ctx: &egui::Context) {
+        let (send, receive) = channel();
+        let ctx = ctx.clone();
+        let elevated = self.elevated;
+        std::thread::spawn(move || {
+            let _ = send.send(spacepage::read_reserves(elevated));
+            ctx.request_repaint();
+        });
+        self.state.reserves_loaded = true;
+        self.reserves = Some(receive);
+    }
+
+    /// Moves the file asked about to the Recycle Bin, after the person said yes.
+    pub fn recycle(&mut self) {
+        spacepage::recycle(&mut self.state);
+    }
+
+    /// The question was cancelled.
+    pub fn cancelled(&mut self) {
+        self.state.asking = None;
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, text: &mut Text, t: &Theme) -> Option<Action> {
+        if self.watched.is_none_or(|at| at.elapsed() >= WATCH_EVERY) {
+            self.watched = Some(std::time::Instant::now());
+            self.state.drives = spacepage::drives();
+        }
+        ui.ctx().request_repaint_after(WATCH_EVERY);
+        if !self.state.reserves_loaded {
+            self.read_reserves(ui.ctx());
+        }
+        // The first visit looks at the folder at once: the person's own, or the last one looked at.
+        if !self.started {
+            self.started = true;
+            self.analyze(ui.ctx());
+        }
+        if let Some(job) = &self.measuring
+            && let Ok(report) = job.try_recv()
+        {
+            self.measuring = None;
+            self.state.running = false;
+            self.state.report = Some(report);
+        }
+        if let Some(job) = &self.reserves
+            && let Ok(read) = job.try_recv()
+        {
+            self.reserves = None;
+            self.state.reserves = Some(read);
+        }
+        if let Some(job) = &self.switching
+            && let Ok(result) = job.try_recv()
+        {
+            self.switching = None;
+            self.state.switching = None;
+            self.state.reserve_note = Some(result);
+            self.read_reserves(ui.ctx());
+        }
+        let ground = t.window;
+        let ink = Ink::new(t.text, ground);
+        let quiet = Ink::new(t.secondary, ground);
+        let wrap = ui.available_width();
+        let mut action = None;
+        let said = "What fills a folder or drive, biggest first. Looking changes nothing.";
+        text.label(ui, said, Role::Body, quiet, Some(wrap));
+        if self.state.running {
+            ui.add_space(8.0);
+            ui.scope(|ui| {
+                ui.set_max_width(320.0);
+                ProgressBar::new(None).show(ui, t);
+            });
+        }
+        ui.add_space(12.0);
+        let mut go: Option<String> = None;
+        let mut analyze = false;
+        let running = self.state.running;
+        let mut browse = false;
+        let picking = self.picker.open_now();
+        match self.picker.chosen() {
+            Some(Ok(folder)) if !running => go = Some(folder.to_string_lossy().into_owned()),
+            Some(Err(why)) => {
+                self.state.problem = Some(format!("Windows' picker did not open: {why}"))
+            }
+            _ => {}
+        }
+        card(ui, t, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                // What Browse, Up and Analyze leave: three buttons at least 96 wide, with their
+                // gaps.
+                let room = (ui.available_width() - 3.0 * (96.0 + 8.0)).max(120.0);
+                let field = TextField::new(
+                    &mut self.state.folder,
+                    "A folder, like C:\\Users\\you\\Downloads",
+                )
+                .width(room)
+                .enabled(!running)
+                .show(ui, text, t);
+                // Enter in the box looks at what was typed or pasted, as Analyze does.
+                let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if Button::new("Browse")
+                    .enabled(!running && !picking)
+                    .show(ui, text, t)
+                    .clicked()
+                {
+                    browse = true;
+                }
+                let parent = spacepage::parent_of(&self.state.folder);
+                if Button::new("Up")
+                    .enabled(!running && parent.is_some())
+                    .show(ui, text, t)
+                    .clicked()
+                {
+                    go = parent;
+                }
+                if running {
+                    let stopping = self.state.cancel.load(Ordering::Relaxed);
+                    let label = if stopping { "Stopping\u{2026}" } else { "Stop" };
+                    if Button::new(label)
+                        .enabled(!stopping)
+                        .show(ui, text, t)
+                        .clicked()
+                    {
+                        spacepage::stop(&self.state);
+                    }
+                } else {
+                    analyze =
+                        Button::new("Analyze").accent().show(ui, text, t).clicked() || entered;
+                }
+            });
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                text.label(
+                    ui,
+                    "Look at",
+                    Role::Caption,
+                    Ink::new(t.secondary, t.card),
+                    None,
+                );
+                if let Some(home) = spacepage::home()
+                    && Button::new("Your folder")
+                        .enabled(!running)
+                        .show(ui, text, t)
+                        .clicked()
+                {
+                    go = Some(home);
+                }
+                for drive in &self.state.drives {
+                    if Button::new(drive)
+                        .enabled(!running)
+                        .show(ui, text, t)
+                        .clicked()
+                    {
+                        go = Some(drive.clone());
+                    }
+                }
+            });
+        });
+        if let Some(problem) = &self.state.problem {
+            ui.add_space(6.0);
+            text.label(
+                ui,
+                problem,
+                Role::Body,
+                Ink::new(t.caution, ground),
+                Some(wrap),
+            );
+        }
+        crate::widgets::body(ui, |ui| {
+            if let Some(asked) = self.reserves_section(ui, text, t) {
+                action = Some(asked);
+            }
+
+            let report = self.state.report.clone();
+            match &report {
+                None => {
+                    if !running {
+                        ui.add_space(8.0);
+                        let said = "Pick a place and press Analyze. Every folder and file below it is measured.";
+                        text.label(ui, said, Role::Body, quiet, Some(wrap));
+                    }
+                }
+                Some(report) => {
+                    ui.add_space(16.0);
+                    text.label(
+                        ui,
+                        &report.root.to_string_lossy(),
+                        Role::Subtitle,
+                        ink,
+                        Some(wrap),
+                    );
+                    text.label(
+                        ui,
+                        &spacepage::summary(report),
+                        Role::Body,
+                        quiet,
+                        Some(wrap),
+                    );
+                    heading(ui, text, t, "Biggest here");
+                    let items = spacepage::map_items(report);
+                    if items.is_empty() {
+                        let said = "This folder is empty or cannot be read.";
+                        text.label(ui, said, Role::Body, quiet, None);
+                    } else {
+                        if let Some(folder) = tree_map(ui, text, t, &items) {
+                            go = Some(folder);
+                        }
+                        ui.add_space(4.0);
+                        let said = "Each box is as big as what it holds. Blue boxes are folders: click one to look inside. Grey boxes are files.";
+                        text.label(ui, said, Role::Body, quiet, Some(wrap));
+                    }
+                    if !report.kinds.is_empty() {
+                        heading(ui, text, t, "By kind of file");
+                        kinds_card(ui, text, t, report);
+                    }
+                    if !report.largest.is_empty() {
+                        heading(ui, text, t, "Largest files");
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 12.0;
+                            let names: Vec<&str> = SIZE_FILTERS.iter().map(|(l, _)| *l).collect();
+                            DropDown::new("space-size", &mut self.state.min_size, &names)
+                                .name("Size")
+                                .width(200.0)
+                                .show(ui, text, t);
+                            CheckBox::new(&mut self.state.only_old, "Not changed for over a year")
+                                .ground(ground)
+                                .show(ui, text, t);
+                        });
+                        ui.add_space(6.0);
+                        if let Some(note) = &self.state.note {
+                            text.label(
+                                ui,
+                                note,
+                                Role::Body,
+                                Ink::new(theme::AREA_FINE, ground),
+                                Some(wrap),
+                            );
+                        }
+                        let files: Vec<_> = spacepage::shown_files(&self.state, SystemTime::now())
+                            .into_iter()
+                            .cloned()
+                            .collect();
+                        if files.is_empty() {
+                            text.label(
+                                ui,
+                                "No files match these filters.",
+                                Role::Body,
+                                quiet,
+                                None,
+                            );
+                        }
+                        let mut files = files;
+                        sort_files(&mut files, self.sorted);
+                        let mut ask: Option<PathBuf> = None;
+                        let table = Table::new("space-largest", &FILE_COLUMNS).picture();
+                        if !files.is_empty() {
+                            table.heading(ui, text, t, Some(&mut self.sorted), None);
+                            table.card(ui, t, |ui| {
+                                for (index, file) in files.iter().enumerate() {
+                                    let picture = self
+                                        .type_icon(ui.ctx(), file)
+                                        .map(|icon| (icon.id(), None));
+                                    let name = file_name(file);
+                                    let tip = file.path.to_string_lossy().into_owned();
+                                    let line = Line {
+                                        name: &name,
+                                        values: file_values(file),
+                                        picture,
+                                        glyph: "\u{E8A5}",
+                                        tip: &tip,
+                                        check: None,
+                                    };
+                                    table.line(ui, text, t, index, line, |ui, text| {
+                                        let said = format!("Recycle {name}");
+                                        if Button::new("Recycle")
+                                            .spoken(&said)
+                                            .show(ui, text, t)
+                                            .clicked()
+                                        {
+                                            ask = Some(file.path.clone());
+                                        }
+                                        let said = format!("Show {name} in File Explorer");
+                                        if Button::new("Show")
+                                            .spoken(&said)
+                                            .show(ui, text, t)
+                                            .clicked()
+                                        {
+                                            self.state.problem =
+                                                spacepage::show_in_explorer(&file.path).err();
+                                        }
+                                    });
+                                }
+                            });
+                        }
+                        if let Some(path) = ask {
+                            self.state.note = None;
+                            let line = path.to_string_lossy().into_owned();
+                            self.state.asking = Some(path);
+                            action = Some(Action::Ask(Question::new(
+                                "Move this file to the Recycle Bin?",
+                                vec![line],
+                                "Move it",
+                            )));
+                        }
+                    }
+                    if report.unreadable > 0 {
+                        ui.add_space(8.0);
+                        let said = format!(
+                            "{} could not be read; they may need administrator rights.",
+                            spacepage::count(report.unreadable, "folder", "folders")
+                        );
+                        text.label(ui, &said, Role::Body, quiet, Some(wrap));
+                    }
+                }
+            }
+            if let Some(folder) = go {
+                self.state.folder = folder;
+                analyze = true;
+            }
+            if browse {
+                let title = "Choose the folder to look at";
+                self.picker
+                    .open(ui.ctx(), fusionpc_win::picker::Kind::Folder, title);
+            }
+            if analyze {
+                self.analyze(ui.ctx());
+            }
+            action
+        })
+    }
+
+    /// The space Windows keeps for itself, a switch each. Without administrator rights each
+    /// control is a shield button that offers the restart.
+    fn reserves_section(&mut self, ui: &mut Ui, text: &mut Text, t: &Theme) -> Option<Action> {
+        use fusionpc_core::reserves;
+        heading(ui, text, t, "Space Windows keeps for itself");
+        let quiet = Ink::new(t.secondary, t.window);
+        let Some(read) = self.state.reserves.clone() else {
+            text.label(ui, "Asking Windows\u{2026}", Role::Body, quiet, None);
+            return None;
+        };
+        let busy = self.state.switching.is_some();
+        let mut action = None;
+        let mut flip: Option<(Reserve, bool)> = None;
+        let elevated = self.elevated;
+        let mut control = |ui: &mut Ui, text: &mut Text, which: Reserve, on: bool| {
+            if elevated {
+                let mut value = on;
+                if Toggle::new(&mut value, "")
+                    .name(which.name())
+                    .enabled(!busy)
+                    .show(ui, text, t)
+                    .changed()
+                {
+                    flip = Some((which, value));
+                }
+            } else if Button::new(if on { "Turn off" } else { "Turn on" })
+                .shield(true)
+                .show(ui, text, t)
+                .clicked()
+            {
+                action = Some(Action::RunAsAdmin);
+            }
+        };
+        match &read.hibernation {
+            Ok(h) => {
+                let detail = reserves::hibernation_detail(h);
+                Row::new("\u{E708}", "Hibernation file", &detail).show(ui, text, t, |ui, text| {
+                    control(ui, text, Reserve::Hibernation, h.on)
+                });
+            }
+            Err(why) => {
+                let detail = format!("Windows would not say: {why}");
+                Row::new("\u{E708}", "Hibernation file", &detail)
+                    .status("Unknown")
+                    .show(ui, text, t, |_, _| ());
+            }
+        }
+        match &read.reserved {
+            Some(Ok(on)) => {
+                let detail = reserves::reserved_detail(*on);
+                Row::new("\u{E7B8}", "Reserved storage", &detail).show(ui, text, t, |ui, text| {
+                    control(ui, text, Reserve::ReservedStorage, *on)
+                });
+            }
+            Some(Err(why)) => {
+                let detail = format!("Windows would not say: {why}");
+                Row::new("\u{E7B8}", "Reserved storage", &detail)
+                    .status("Unknown")
+                    .show(ui, text, t, |_, _| ());
+            }
+            None => {
+                let detail = format!(
+                    "{} kept aside for updates. Only an administrator can see or change it.",
+                    reserves::RESERVED_STORAGE_SIZE
+                );
+                Row::new("\u{E7B8}", "Reserved storage", &detail).show(ui, text, t, |ui, text| {
+                    if Button::new("Show").shield(true).show(ui, text, t).clicked() {
+                        action = Some(Action::RunAsAdmin);
+                    }
+                });
+            }
+        }
+        if let Some((which, on)) = self.state.switching {
+            let said = format!(
+                "Turning {} {}\u{2026}",
+                which.name(),
+                if on { "on" } else { "off" }
+            );
+            text.label(ui, &said, Role::Body, quiet, None);
+        } else if let Some(note) = &self.state.reserve_note {
+            let (line, color) = match note {
+                Ok(done) => (done.as_str(), theme::AREA_FINE),
+                Err(why) => (why.as_str(), t.caution),
+            };
+            text.label(ui, line, Role::Body, Ink::new(color, t.window), None);
+        }
+        if let Some((which, on)) = flip
+            && spacepage::reserve_on(Some(&read), which).is_some_and(|now| now != on)
+        {
+            self.state.switching = Some((which, on));
+            self.state.reserve_note = None;
+            let (send, receive) = channel();
+            let ctx = ui.ctx().clone();
+            std::thread::spawn(move || {
+                let _ = send.send(spacepage::switch_reserve(which, on));
+                ctx.request_repaint();
+            });
+            self.switching = Some(receive);
+        }
+        action
+    }
+}
+
+fn heading(ui: &mut Ui, text: &mut Text, t: &Theme, title: &str) {
+    ui.add_space(20.0);
+    text.label(
+        ui,
+        title,
+        Role::BodyStrong,
+        Ink::new(t.text, t.window),
+        None,
+    );
+    ui.add_space(8.0);
+    ui.spacing_mut().item_spacing.y = row::SPACING;
+}
+
+/// The tree map: each box as big as what it holds. Returns the folder clicked.
+fn tree_map(ui: &mut Ui, text: &mut Text, t: &Theme, items: &[&space::Entry]) -> Option<String> {
+    let width = ui.available_width();
+    let (area, _) = ui.allocate_exact_size(vec2(width, MAP_HEIGHT), Sense::hover());
+    let sizes: Vec<u64> = items.iter().map(|e| e.size).collect();
+    let mut clicked = None;
+    for tile in space::treemap(&sizes, width, MAP_HEIGHT) {
+        let Some(entry) = items.get(tile.index) else {
+            continue;
+        };
+        let rect = Rect::from_min_size(
+            pos2(area.left() + tile.x, area.top() + tile.y),
+            vec2(tile.w, tile.h),
+        )
+        .shrink(MAP_GAP / 2.0);
+        if rect.width() < 1.0 || rect.height() < 1.0 {
+            continue;
+        }
+        let id = ui.scope_id().with(("map", tile.index));
+        let sense = if entry.is_dir {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let response = ui.interact(rect, id, sense);
+        let fill = match (entry.is_dir, response.hovered()) {
+            (true, true) => FOLDER_HOVER,
+            (true, false) => FOLDER,
+            _ => FILE,
+        };
+        let radius = if rect.width() > 40.0 && rect.height() > 26.0 {
+            4
+        } else {
+            2
+        };
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(radius), fill);
+        let detail = if entry.is_dir {
+            format!(
+                "{} \u{b7} {}",
+                human(entry.size),
+                spacepage::count(entry.files, "file", "files")
+            )
+        } else {
+            human(entry.size)
+        };
+        let white = Ink::new(Color32::WHITE, fill);
+        if rect.width() >= 64.0 && rect.height() >= 26.0 {
+            let room = rect.width() - 16.0;
+            let (name, _) = text.fit(ui.ctx(), &entry.name, Role::Caption, white, room);
+            let clip = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+            text.paint(
+                &clip,
+                pos2(rect.left() + 8.0, rect.top() + 6.0),
+                &name,
+                Role::Caption,
+                white,
+                None,
+            );
+            if rect.height() >= 44.0 {
+                let (line, _) = text.fit(ui.ctx(), &detail, Role::Caption, white, room);
+                text.paint(
+                    &clip,
+                    pos2(rect.left() + 8.0, rect.top() + 22.0),
+                    &line,
+                    Role::Caption,
+                    white,
+                    None,
+                );
+            }
+        }
+        let tip = if entry.is_dir {
+            format!("{}, {detail}. Click to look inside.", entry.name)
+        } else {
+            format!("{}, {detail}", entry.name)
+        };
+        crate::widgets::Tooltip::new(&tip)
+            .silent()
+            .show(ui, &response, text, t);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &tip));
+        if response.clicked() {
+            clicked = Some(entry.path.to_string_lossy().into_owned());
+        }
+    }
+    clicked
+}
+
+/// The space split by kind of file: a bar, then each kind with its size and count.
+fn kinds_card(ui: &mut Ui, text: &mut Text, t: &Theme, report: &SpaceReport) {
+    card(ui, t, |ui| {
+        let width = ui.available_width();
+        let (rect, _) = ui.allocate_exact_size(vec2(width, 12.0), Sense::hover());
+        let total: u64 = report.kinds.iter().map(|k| k.bytes).sum();
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(6), t.track);
+        let mut x = rect.left();
+        for kind in &report.kinds {
+            if total == 0 {
+                break;
+            }
+            let w = rect.width() * (kind.bytes as f32 / total as f32);
+            let piece = Rect::from_min_max(pos2(x, rect.top()), pos2(x + w, rect.bottom()));
+            ui.painter()
+                .rect_filled(piece, CornerRadius::ZERO, kind_color(kind.kind));
+            x += w;
+        }
+        ui.add_space(8.0);
+        for kind in &report.kinds {
+            ui.horizontal(|ui| {
+                let (dot, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
+                ui.painter()
+                    .rect_filled(dot, CornerRadius::same(2), kind_color(kind.kind));
+                ui.add_space(4.0);
+                ui.allocate_ui_with_layout(
+                    vec2(120.0, 20.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.set_width(120.0);
+                        text.label(
+                            ui,
+                            kind.kind.label(),
+                            Role::Body,
+                            Ink::new(t.text, t.card),
+                            None,
+                        );
+                    },
+                );
+                let said = format!(
+                    "{} \u{b7} {}",
+                    human(kind.bytes),
+                    spacepage::count(kind.files, "file", "files")
+                );
+                text.label(ui, &said, Role::Body, Ink::new(t.secondary, t.card), None);
+            });
+        }
+        if report.stale_files > 0 {
+            ui.add_space(4.0);
+            let said = format!(
+                "{} in {} not changed for over a year.",
+                human(report.stale_bytes),
+                spacepage::count(report.stale_files, "file", "files")
+            );
+            let room = ui.available_width();
+            text.label(
+                ui,
+                &said,
+                Role::Body,
+                Ink::new(t.secondary, t.card),
+                Some(room),
+            );
+        }
+    });
+}
+
+/// A file's name as the table's first column shows it.
+fn file_name(file: &BigFile) -> String {
+    file.path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+}
+
+/// A file's values under the Largest files headings: size, when it was changed, its folder.
+fn file_values(file: &BigFile) -> Vec<String> {
+    vec![
+        human(file.size),
+        changed(file).map(|d| d.to_string()).unwrap_or_default(),
+        file.path
+            .parent()
+            .map_or_else(String::new, |p| p.to_string_lossy().into_owned()),
+    ]
+}
+
+/// The day `file` was last changed; `None` when Windows did not say.
+fn changed(file: &BigFile) -> Option<Date> {
+    (file.modified > 0).then(|| Date::local_seconds(file.modified))
+}
+
+/// Puts `files` in the table's order; a tie keeps the order by name.
+fn sort_files(files: &mut [BigFile], sorted: Sorted) {
+    let down = runs_descending(&FILE_COLUMNS, sorted);
+    files.sort_by_cached_key(|file| file_name(file).to_lowercase());
+    if sorted.column == BY_NAME {
+        if down {
+            files.reverse();
+        }
+        return;
+    }
+    files.sort_by(|a, b| match sorted.column {
+        BY_SIZE => known_first(Some(a.size), Some(b.size), down),
+        BY_CHANGED => known_first(changed(a).map(Date::days), changed(b).map(Date::days), down),
+        _ => known_first(a.path.parent(), b.path.parent(), down),
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(path: &str, size: u64, modified: u64) -> BigFile {
+        BigFile {
+            path: PathBuf::from(path),
+            size,
+            modified,
+        }
+    }
+
+    fn names(files: &[BigFile]) -> Vec<String> {
+        files.iter().map(file_name).collect()
+    }
+
+    fn pressed_twice(column: usize) -> Sorted {
+        let mut by = Sorted::by(column);
+        by.press(column);
+        by
+    }
+
+    #[test]
+    fn largest_files_sort_by_each_column_and_turn_round() {
+        let mut files = vec![
+            file(r"C:\b\small.txt", 10, 200_000),
+            file(r"C:\a\Big.iso", 900, 100_000),
+            file(r"C:\c\unknown.bin", 500, 0),
+        ];
+        sort_files(&mut files, Sorted::by(BY_SIZE));
+        assert_eq!(names(&files), ["Big.iso", "unknown.bin", "small.txt"]);
+        sort_files(&mut files, pressed_twice(BY_SIZE));
+        assert_eq!(names(&files), ["small.txt", "unknown.bin", "Big.iso"]);
+        sort_files(&mut files, Sorted::by(BY_NAME));
+        assert_eq!(names(&files), ["Big.iso", "small.txt", "unknown.bin"]);
+        sort_files(&mut files, pressed_twice(BY_NAME));
+        assert_eq!(names(&files), ["unknown.bin", "small.txt", "Big.iso"]);
+        // Newest first; a file Windows gave no time for comes last either way.
+        sort_files(&mut files, Sorted::by(BY_CHANGED));
+        assert_eq!(names(&files), ["small.txt", "Big.iso", "unknown.bin"]);
+        sort_files(&mut files, pressed_twice(BY_CHANGED));
+        assert_eq!(names(&files), ["Big.iso", "small.txt", "unknown.bin"]);
+        // By folder: C:\a, C:\b, C:\c.
+        sort_files(&mut files, Sorted::by(3));
+        assert_eq!(names(&files), ["Big.iso", "small.txt", "unknown.bin"]);
+    }
+
+    #[test]
+    fn a_file_says_its_size_day_and_folder() {
+        let values = file_values(&file(r"C:\Users\me\Downloads\a.iso", 2048, 0));
+        assert_eq!(values.len(), FILE_COLUMNS.len());
+        assert_eq!(values[0], human(2048));
+        assert_eq!(values[1], "", "no time from Windows: no day");
+        assert_eq!(values[2], r"C:\Users\me\Downloads");
+    }
+}

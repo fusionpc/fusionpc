@@ -1,0 +1,33 @@
+# One grouped pull request a week for the Rust crates and one for the GitHub Actions; CI checks them
+# like any other pull request. The windows-rs crates come from a pinned git revision, which Dependabot
+# does not move: update that pin by hand (docs/development.md).
+version: 2
+updates:
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    # lofty 0.25.4 and 0.25.5 do not compile with their default features off (a missing import in
+    # id3/v2/frame/read.rs); FusionPC stays on 0.22 until a newer one does.
+    ignore:
+      - dependency-name: "lofty"
+        versions: [">= 0.23"]
+    groups:
+      cargo-dependencies:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "Dependencies:"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "CI:"

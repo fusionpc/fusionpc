@@ -1,0 +1,109 @@
+[package]
+name = "fusionpc-win"
+description = "The few Win32 calls FusionPC needs, behind safe functions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+rust-version.workspace = true
+
+# The one crate that is allowed `unsafe` (see docs/engineering.md). Everything else in the workspace
+# forbids it, so a Win32 call can only live here, wrapped in a safe function with a SAFETY note.
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+dbg_macro = "warn"
+undocumented_unsafe_blocks = "deny"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Wdk_Foundation",
+    "Wdk_Storage_FileSystem",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinHttp",
+    "Win32_Networking_WinSock",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Cryptography",
+    "Win32_Security_Cryptography_Catalog",
+    "Win32_Security_Cryptography_Sip",
+    "Win32_Security_WinTrust",
+    "Win32_System_DataExchange",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_EventLog",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+    "Win32_Storage_FileSystem",
+    "Win32_Storage_Xps",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Power",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_System_RestartManager",
+    "Win32_System_Restore",
+    "Win32_System_Services",
+    "Win32_System_Shutdown",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Accessibility",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# COM and WinRT interfaces windows-sys does not have (Task Scheduler, the package manager, UI
+# Automation for the UI tests), from the windows-rs revision the app already uses.
+windows = { git = "https://github.com/microsoft/windows-rs", rev = "c0297e588ce9754ad44f80787c918a45092d735a", features = [
+    "ApplicationModel",
+    "d2d",
+    "dwrite",
+    "wincodec",
+    "Foundation_Collections",
+    "Management_Deployment",
+    "icftypes",
+    "netfw",
+    "System",
+    "combaseapi",
+    "oaidl",
+    "objidl",
+    "oleauto",
+    "shobjidl_core",
+    "taskschd",
+    "wbemcli",
+    "uiautomationclient",
+    "uiautomationcore",
+    "wtypes",
+    "windef",
+    "wuapi",
+] }
+# What the generated WinGet bindings (`src/winget/bindings.rs`) are written against; `windows`
+# already depends on them.
+windows-collections = { git = "https://github.com/microsoft/windows-rs", rev = "c0297e588ce9754ad44f80787c918a45092d735a" }
+windows-core = { git = "https://github.com/microsoft/windows-rs", rev = "c0297e588ce9754ad44f80787c918a45092d735a" }
+windows-future = { git = "https://github.com/microsoft/windows-rs", rev = "c0297e588ce9754ad44f80787c918a45092d735a" }
+windows-reference = { git = "https://github.com/microsoft/windows-rs", rev = "c0297e588ce9754ad44f80787c918a45092d735a" }
+windows-time = { git = "https://github.com/microsoft/windows-rs", rev = "c0297e588ce9754ad44f80787c918a45092d735a" }
+# The point type Direct2D draws text at (`typeset`).
+windows-numerics = { git = "https://github.com/microsoft/windows-rs", rev = "c0297e588ce9754ad44f80787c918a45092d735a" }
+
+[dependencies]
+windows-link = "0.2.1"
+serde = { version = "1.0.229", features = ["derive"] }

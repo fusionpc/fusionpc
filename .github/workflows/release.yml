@@ -1,0 +1,180 @@
+# Builds a release and puts it in a **draft** GitHub release. Nothing is released from `main`: a push
+# to the `release` branch (fast-forwarded from `main` when a version is ready) starts it, and a person
+# publishes the draft after the checks in docs/release.md. Publishing the draft creates the `v<version>` tag.
+#
+# Run by hand (Actions > release > Run workflow) for a test run, with an optional version override such
+# as 0.2.0-rc.1. On any branch but `release` that is a dry run: everything is built and checked, and the
+# draft step is skipped. The draft step uses the `release` environment, which only the `release` branch
+# may use; the signing secrets will live there.
+name: release
+
+on:
+  push:
+    branches: [release]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version override for a test run, e.g. 0.2.0-rc.1 (empty: the one in Cargo.toml)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+# Actions are pinned to full commit SHAs (the tag is in the comment). Update them deliberately.
+jobs:
+  version:
+    name: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Read here without building anything (xtask builds only on Windows); the package jobs check an
+      # override with `cargo xtask version set`, which refuses one that is not a version.
+      - name: Read the version, refuse one that is already published
+        id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OVERRIDE: ${{ inputs.version }}
+        run: |
+          version="$OVERRIDE"
+          if [ -z "$version" ]; then
+            version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml)"
+          fi
+          if ! printf '%s' "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?'; then
+            echo "::error::'$version' is not a version like 1.2.3 or 1.2.3-rc.1"
+            exit 1
+          fi
+          if gh release view "v$version" --json isDraft --jq '.isDraft' 2>/dev/null | grep -qx false; then
+            echo "::error::v$version is already published; set a new version with cargo xtask version set"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version: $version" >> "$GITHUB_STEP_SUMMARY"
+
+  package:
+    name: package (${{ matrix.arch }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both are built on the x64 runner: the Arm64 edition is cross-compiled (the runner has the
+        # MSVC Arm64 tools), so it builds in a private repository too. Its tests run natively in
+        # ci.yml's Arm job, and the result must be tried on Arm hardware before publishing.
+        include:
+          - arch: x64
+            target: ""
+          - arch: arm64
+            target: aarch64-pc-windows-msvc
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Apply the version override
+        if: inputs.version != ''
+        env:
+          OVERRIDE: ${{ inputs.version }}
+        run: cargo xtask version set "$env:OVERRIDE"
+      - name: Check before packaging
+        if: matrix.target == ''
+        run: cargo xtask ci
+      - name: Check before packaging (Arm64 builds)
+        if: matrix.target != ''
+        run: cargo xtask arm64
+      - name: Install WiX (its Open Source Maintenance Fee EULA was accepted by the project owner)
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 7.0.1
+          wix eula accept wix7
+      - name: Build the portable zip, the MSI and the launcher
+        if: matrix.target == ''
+        run: cargo xtask package
+      - name: Build the portable zip and the MSI (Arm64)
+        if: matrix.target != ''
+        run: cargo xtask package --target ${{ matrix.target }}
+      # Only what is published: not the unpacked folder, the WiX debug file or this job's own
+      # SHA256SUMS.txt (the draft step makes one for every file). Both jobs make the same fusionpc.ps1.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.arch }}
+          path: |
+            dist/*.zip
+            dist/*.msi
+            dist/*.ps1
+          if-no-files-found: error
+          retention-days: 7
+
+  draft:
+    name: draft release
+    needs: [version, package]
+    # A dry run (a hand-started run on another branch) stops before this.
+    if: github.ref == 'refs/heads/release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: out
+          merge-multiple: true
+      - name: The parts list (CycloneDX SBOM) of the shipped programs
+        run: |
+          cargo install cargo-cyclonedx --version 0.5.10 --locked
+          cargo cyclonedx --format json --spec-version 1.5 --override-filename "fusionpc-$VERSION.cdx"
+          find crates -name "fusionpc-$VERSION.cdx.json" -path '*/cli/*' -exec cp {} "out/fusionpc-cli-$VERSION.cdx.json" \;
+          find crates -name "fusionpc-$VERSION.cdx.json" -path '*/app/*' -exec cp {} "out/fusionpc-$VERSION.cdx.json" \;
+          test -f "out/fusionpc-$VERSION.cdx.json" && test -f "out/fusionpc-cli-$VERSION.cdx.json"
+          ls out
+      - name: One checksum file for every file
+        working-directory: out
+        run: |
+          sha256sum -b -- * | grep -v ' SHA256SUMS.txt$' | sort -k2 > SHA256SUMS.txt
+          cat SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Build provenance (who built each file, from which commit)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/*
+      - name: Create or update the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$VERSION"
+          state="$(gh release view "$tag" --json isDraft --jq '.isDraft' 2>/dev/null || true)"
+          if [ "$state" = "false" ]; then
+            echo "::error::$tag was published while this ran; nothing is changed"
+            exit 1
+          fi
+          if [ -z "$state" ]; then
+            pre=""
+            case "$VERSION" in *-*) pre="--prerelease" ;; esac
+            gh release create "$tag" --draft $pre --target "$GITHUB_SHA" \
+              --title "FusionPC $tag" --generate-notes
+          fi
+          gh release upload "$tag" out/* --clobber
+          echo "Draft: $tag (publish it after the checks in docs/release.md)" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,9 @@
+[alias]
+# `cargo xtask ci`, `cargo xtask assets` and the other tasks: see xtask/src/main.rs.
+xtask = "run --quiet --package xtask --"
+# `cargo app` starts the app; `cargo run --bin fusionpc` is the command line.
+app = "run --bin fusionpc"
+
+# The C runtime is linked into the programs, so they need no Visual C++ Redistributable.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -1,0 +1,14 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+
+# Every deletion must go through the cleaner's safety checks (docs/engineering.md). Only the
+# cleaner module may call these, and it opts in with `#[allow(clippy::disallowed_methods)]`
+# plus a comment. Test helpers that remove their own scratch directories do the same.
+disallowed-methods = [
+    { path = "std::fs::remove_file", reason = "delete only through the cleaner module, which applies the safety checks" },
+    { path = "std::fs::remove_dir", reason = "delete only through the cleaner module, which applies the safety checks" },
+    { path = "std::fs::remove_dir_all", reason = "delete only through the cleaner module, which applies the safety checks" },
+    { path = "std::process::Command::new", reason = "start processes only in crates/core/src/process.rs, which resolves allowlisted programs to absolute paths" },
+]
+

@@ -1,0 +1,1237 @@
+//! Optimizations: small, well-known Windows settings that make it quieter or faster, each one
+//! reversible.
+//!
+//! The tweaks are data: `config/tweaks.json` lists each one with the registry values it sets,
+//! the Windows builds it applies to and what it costs. Every tweak is a handful of registry
+//! values. Before one is applied, the values it will change are saved (what was there, or that
+//! nothing was); switching it off puts exactly those back. Tweaks only touch documented
+//! per-user settings, plus a few machine settings that need administrator rights. Nothing here
+//! removes a program or turns off security features.
+
+use std::collections::HashSet;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use serde::{Deserialize, Serialize};
+
+use crate::registry::{Hive, Registry, Value, View};
+
+/// The tweak catalog shipped with FusionPC.
+pub const DEFAULT_TWEAKS_JSON: &str = include_str!("../../../config/tweaks.json");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Setting {
+    Dword(u32),
+    Text(&'static str),
+    /// The location of FusionPC's blank icon (`blank_icon` in the file), written to
+    /// `%ProgramData%` when the tweak is switched on, for overlays such as the shortcut arrow.
+    BlankIcon,
+}
+
+/// Where the blank icon lives: in ProgramData, so every account can read it, as the setting that
+/// points to it is machine-wide. Explorer reads it whenever it draws a shortcut, so it stays there.
+pub fn blank_icon_path() -> PathBuf {
+    let base = std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into());
+    PathBuf::from(base).join(r"FusionPC\icons\blank.ico")
+}
+
+/// A 32 by 32 icon that is fully transparent: 32-bit pixels with no alpha, and an AND mask with
+/// every bit set (transparent), so Windows draws nothing, not a black square.
+pub fn blank_icon() -> Vec<u8> {
+    const SIDE: u32 = 32;
+    let pixels = SIDE * SIDE * 4;
+    let mask = SIDE / 8 * SIDE;
+    let image = 40 + pixels + mask;
+    let mut ico = Vec::with_capacity(22 + image as usize);
+    // ICONDIR: reserved, type 1 (icon), one image.
+    for word in [0u16, 1, 1] {
+        ico.extend(word.to_le_bytes());
+    }
+    // ICONDIRENTRY: width, height, no palette, reserved, planes, bits, size, offset.
+    ico.extend([SIDE as u8, SIDE as u8, 0, 0]);
+    ico.extend(1u16.to_le_bytes());
+    ico.extend(32u16.to_le_bytes());
+    ico.extend(image.to_le_bytes());
+    ico.extend(22u32.to_le_bytes());
+    // BITMAPINFOHEADER: the height counts the image and its mask.
+    ico.extend(40u32.to_le_bytes());
+    ico.extend(SIDE.to_le_bytes());
+    ico.extend((SIDE * 2).to_le_bytes());
+    ico.extend(1u16.to_le_bytes());
+    ico.extend(32u16.to_le_bytes());
+    ico.extend([0u8; 24]);
+    ico.resize(ico.len() + pixels as usize, 0);
+    ico.resize(ico.len() + mask as usize, 0xFF);
+    ico
+}
+
+/// Writes the blank icon unless it is already there as it should be.
+fn ensure_blank_icon(path: &Path) -> io::Result<()> {
+    let icon = blank_icon();
+    if fs::read(path).is_ok_and(|found| found == icon) {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, icon)
+}
+
+impl Setting {
+    fn value(self) -> Value {
+        match self {
+            Setting::Dword(n) => Value::dword(n),
+            Setting::Text(t) => Value::string(t),
+            Setting::BlankIcon => Value::string(&format!("{},0", blank_icon_path().display())),
+        }
+    }
+
+    fn matches(self, found: &Value) -> bool {
+        self.value() == *found
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Change {
+    pub hive: Hive,
+    pub key: &'static str,
+    pub name: &'static str,
+    pub setting: Setting,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Tweak {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub description: &'static str,
+    /// What the person gives up or has to know.
+    pub note: Option<&'static str>,
+    /// Why FusionPC does not recommend it; the switch says "Not recommended". Never in a preset.
+    pub warning: Option<&'static str>,
+    pub group: &'static str,
+    pub changes: &'static [Change],
+    pub needs_admin: bool,
+    /// Needs at least this Windows build.
+    pub min_build: Option<u32>,
+    /// Does not apply to builds after this one.
+    pub max_build: Option<u32>,
+    /// A key that did not exist before and is removed again when the tweak is switched off.
+    pub created_key: Option<(Hive, &'static str)>,
+}
+
+/// A named list of existing tweaks, previewed before it is applied.
+#[derive(Debug, Clone, Copy)]
+pub struct Preset {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub description: &'static str,
+    pub tweaks: &'static [&'static str],
+}
+
+#[derive(Debug, Default)]
+pub struct TweakCatalog {
+    pub tweaks: Vec<Tweak>,
+    pub presets: Vec<Preset>,
+}
+
+// ----- the file format -----
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileCatalog {
+    #[serde(default, rename = "$schema")]
+    _schema: Option<String>,
+    tweaks: Vec<FileTweak>,
+    #[serde(default)]
+    presets: Vec<FilePreset>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileTweak {
+    id: String,
+    name: String,
+    group: String,
+    description: String,
+    note: Option<String>,
+    warning: Option<String>,
+    #[serde(default)]
+    needs_admin: bool,
+    min_build: Option<u32>,
+    max_build: Option<u32>,
+    created_key: Option<FileKey>,
+    changes: Vec<FileChange>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileKey {
+    hive: String,
+    key: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileChange {
+    hive: String,
+    key: String,
+    name: String,
+    dword: Option<u32>,
+    string: Option<String>,
+    #[serde(default)]
+    blank_icon: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FilePreset {
+    id: String,
+    name: String,
+    description: String,
+    tweaks: Vec<String>,
+}
+
+fn leak(text: String) -> &'static str {
+    Box::leak(text.into_boxed_str())
+}
+
+fn hive(text: &str, id: &str) -> Result<Hive, String> {
+    match text {
+        "current_user" => Ok(Hive::CurrentUser),
+        "local_machine" => Ok(Hive::LocalMachine),
+        other => Err(format!("{id}: unknown hive {other:?}")),
+    }
+}
+
+fn kebab(text: &str) -> bool {
+    !text.is_empty()
+        && !text.starts_with('-')
+        && !text.ends_with('-')
+        && text
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+fn check_key(id: &str, key: &str) -> Result<(), String> {
+    if key.is_empty() || key.starts_with('\\') || key.ends_with('\\') {
+        return Err(format!("{id}: bad registry key {key:?}"));
+    }
+    Ok(())
+}
+
+/// Reads and checks a tweak catalog. Unknown fields, duplicate ids, a machine-wide change that
+/// does not say it needs administrator rights, and presets naming unknown or not recommended
+/// tweaks are all errors.
+pub fn from_json(text: &str) -> Result<TweakCatalog, String> {
+    let file: FileCatalog = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let mut seen = HashSet::new();
+    let mut catalog = TweakCatalog::default();
+    for t in file.tweaks {
+        if !kebab(&t.id) || !seen.insert(t.id.clone()) {
+            return Err(format!("{}: id must be unique kebab-case", t.id));
+        }
+        if t.name.trim().is_empty() || t.description.trim().len() < 20 || t.group.trim().is_empty()
+        {
+            return Err(format!(
+                "{}: needs a name, a group and a real description",
+                t.id
+            ));
+        }
+        if t.changes.is_empty() {
+            return Err(format!("{}: no changes", t.id));
+        }
+        if let (Some(min), Some(max)) = (t.min_build, t.max_build)
+            && min > max
+        {
+            return Err(format!("{}: min_build is above max_build", t.id));
+        }
+        let mut changes = Vec::new();
+        for c in &t.changes {
+            check_key(&t.id, &c.key)?;
+            let hive = hive(&c.hive, &t.id)?;
+            if hive == Hive::LocalMachine && !t.needs_admin {
+                return Err(format!(
+                    "{}: a machine setting must say it needs administrator rights",
+                    t.id
+                ));
+            }
+            let setting = match (c.dword, &c.string, c.blank_icon) {
+                (Some(n), None, false) => Setting::Dword(n),
+                (None, Some(s), false) => Setting::Text(leak(s.clone())),
+                (None, None, true) => Setting::BlankIcon,
+                _ => {
+                    return Err(format!(
+                        "{}: each change needs exactly one of dword, string or blank_icon",
+                        t.id
+                    ));
+                }
+            };
+            changes.push(Change {
+                hive,
+                key: leak(c.key.clone()),
+                name: leak(c.name.clone()),
+                setting,
+            });
+        }
+        let created_key = match &t.created_key {
+            Some(k) => {
+                check_key(&t.id, &k.key)?;
+                Some((hive(&k.hive, &t.id)?, leak(k.key.clone())))
+            }
+            None => None,
+        };
+        catalog.tweaks.push(Tweak {
+            id: leak(t.id),
+            name: leak(t.name),
+            description: leak(t.description),
+            note: t.note.map(leak),
+            warning: t.warning.map(leak),
+            group: leak(t.group),
+            changes: Box::leak(changes.into_boxed_slice()),
+            needs_admin: t.needs_admin,
+            min_build: t.min_build,
+            max_build: t.max_build,
+            created_key,
+        });
+    }
+    // Keep each group together, in the order the groups first appear in the file.
+    let mut groups: Vec<&str> = Vec::new();
+    for t in &catalog.tweaks {
+        if !groups.contains(&t.group) {
+            groups.push(t.group);
+        }
+    }
+    catalog
+        .tweaks
+        .sort_by_key(|t| groups.iter().position(|g| *g == t.group).unwrap_or(0));
+    let mut preset_ids = HashSet::new();
+    for p in file.presets {
+        if !kebab(&p.id) || !preset_ids.insert(p.id.clone()) {
+            return Err(format!("preset {}: id must be unique kebab-case", p.id));
+        }
+        if p.tweaks.is_empty() || p.description.trim().len() < 20 {
+            return Err(format!("preset {}: needs tweaks and a description", p.id));
+        }
+        let mut members = HashSet::new();
+        for member in &p.tweaks {
+            let Some(tweak) = catalog.tweaks.iter().find(|t| t.id == member) else {
+                return Err(format!("preset {}: {member:?} is unknown", p.id));
+            };
+            if tweak.warning.is_some() {
+                return Err(format!(
+                    "preset {}: {member:?} is not recommended, so no preset may include it",
+                    p.id
+                ));
+            }
+            if !members.insert(member.clone()) {
+                return Err(format!("preset {}: {member:?} is listed twice", p.id));
+            }
+        }
+        catalog.presets.push(Preset {
+            id: leak(p.id),
+            name: leak(p.name),
+            description: leak(p.description),
+            tweaks: Box::leak(
+                p.tweaks
+                    .into_iter()
+                    .map(leak)
+                    .collect::<Vec<_>>()
+                    .into_boxed_slice(),
+            ),
+        });
+    }
+    Ok(catalog)
+}
+
+static CATALOG: OnceLock<TweakCatalog> = OnceLock::new();
+
+/// The shipped catalog. A test checks that it always parses; if it somehow did not, the
+/// Optimizations page would simply be empty.
+pub fn catalog() -> &'static TweakCatalog {
+    CATALOG.get_or_init(|| from_json(DEFAULT_TWEAKS_JSON).unwrap_or_default())
+}
+
+pub fn all() -> &'static [Tweak] {
+    &catalog().tweaks
+}
+
+pub fn presets() -> &'static [Preset] {
+    &catalog().presets
+}
+
+pub fn find(id: &str) -> Option<&'static Tweak> {
+    all().iter().find(|t| t.id == id)
+}
+
+pub fn find_preset(id: &str) -> Option<&'static Preset> {
+    presets().iter().find(|p| p.id == id)
+}
+
+impl Tweak {
+    /// Whether this tweak applies to a Windows build (unknown builds see everything).
+    pub fn fits(&self, build: Option<u32>) -> bool {
+        match build {
+            Some(have) => {
+                self.min_build.is_none_or(|min| have >= min)
+                    && self.max_build.is_none_or(|max| have <= max)
+            }
+            None => true,
+        }
+    }
+}
+
+/// The tweaks that make sense on a Windows build.
+pub fn available(build: Option<u32>) -> Vec<&'static Tweak> {
+    all().iter().filter(|t| t.fits(build)).collect()
+}
+
+fn hive_name(hive: Hive) -> &'static str {
+    match hive {
+        Hive::CurrentUser => "HKEY_CURRENT_USER",
+        Hive::LocalMachine => "HKEY_LOCAL_MACHINE",
+    }
+}
+
+fn builds(tweak: &Tweak) -> String {
+    match (tweak.min_build, tweak.max_build) {
+        (None, None) => "every supported version of Windows".to_string(),
+        (Some(min), None) => format!("Windows build {min} and newer"),
+        (None, Some(max)) => format!("Windows build {max} and older"),
+        (Some(min), Some(max)) => format!("Windows builds {min} to {max}"),
+    }
+}
+
+/// Every optimization and preset, as Markdown (this is `docs/tweaks.md`).
+pub fn markdown() -> String {
+    let mut out = String::from(
+        "# Optimizations\n\n<!-- Generated by `cargo xtask guide` from config/tweaks.json. Do not edit by hand. -->\n\nEach optimization is a few registry values. Before one is switched on, FusionPC saves what was there; switching it off puts exactly that back. Nothing here removes a program or turns off a security feature.\n\n",
+    );
+    let mut groups: Vec<&str> = Vec::new();
+    for t in all() {
+        if !groups.contains(&t.group) {
+            groups.push(t.group);
+        }
+    }
+    for group in groups {
+        out.push_str(&format!("## {group}\n\n"));
+        for t in all().iter().filter(|t| t.group == group) {
+            out.push_str(&format!("### {}\n\n{}\n\n", t.name, t.description));
+            out.push_str(&format!(
+                "- **Id:** `{}`\n- **Applies to:** {}\n",
+                t.id,
+                builds(t)
+            ));
+            if t.needs_admin {
+                out.push_str("- **Needs administrator rights:** yes\n");
+            }
+            if let Some(note) = t.note {
+                out.push_str(&format!("- **Good to know:** {note}\n"));
+            }
+            if let Some(warning) = t.warning {
+                out.push_str(&format!("- **Not recommended:** {warning}\n"));
+            }
+            out.push_str("- **Registry values it sets:**\n");
+            for c in t.changes {
+                let name = if c.name.is_empty() {
+                    "(Default)"
+                } else {
+                    c.name
+                };
+                let value = match c.setting {
+                    Setting::Dword(n) => format!("{n} (number)"),
+                    Setting::Text(s) => format!("\"{s}\" (text)"),
+                    Setting::BlankIcon => {
+                        r"`%ProgramData%\FusionPC\icons\blank.ico,0` (text; FusionPC writes the transparent icon there)".into()
+                    }
+                };
+                out.push_str(&format!(
+                    "  - `{}\\{}` \u{2192} `{name}` = {value}\n",
+                    hive_name(c.hive),
+                    c.key
+                ));
+            }
+            out.push('\n');
+        }
+    }
+    out.push_str("## Presets\n\nA preset is only a named list of the optimizations above, previewed before it is applied. Ones that need administrator rights or a newer Windows are skipped when they do not fit.\n\n");
+    for p in presets() {
+        out.push_str(&format!("### {}\n\n{}\n\n", p.name, p.description));
+        out.push_str(&format!("- **Id:** `{}`\n- **Contains:** ", p.id));
+        let names: Vec<&str> = p
+            .tweaks
+            .iter()
+            .filter_map(|id| find(id).map(|t| t.name))
+            .collect();
+        out.push_str(&names.join("; "));
+        out.push_str("\n\n");
+    }
+    out
+}
+
+/// What a preset would do on this PC: the tweaks it will apply, and the ones it must skip and why.
+pub struct PresetPlan {
+    pub apply: Vec<&'static Tweak>,
+    pub skip: Vec<(&'static Tweak, &'static str)>,
+}
+
+pub fn plan_preset(preset: &Preset, build: Option<u32>, elevated: bool) -> PresetPlan {
+    let mut plan = PresetPlan {
+        apply: Vec::new(),
+        skip: Vec::new(),
+    };
+    for id in preset.tweaks {
+        let Some(tweak) = find(id) else { continue };
+        if !tweak.fits(build) {
+            plan.skip
+                .push((tweak, "does not apply to this version of Windows"));
+        } else if tweak.needs_admin && !elevated {
+            plan.skip.push((tweak, "needs administrator rights"));
+        } else {
+            plan.apply.push(tweak);
+        }
+    }
+    plan
+}
+
+/// What happened when a preset was applied or taken back.
+#[derive(Debug, Default)]
+pub struct PresetOutcome {
+    pub done: Vec<&'static str>,
+    pub failed: Vec<(&'static str, String)>,
+    pub skipped: Vec<(&'static str, &'static str)>,
+}
+
+/// Applies every tweak of a preset that fits this PC. Each one saves its own undo record first.
+pub fn apply_preset(
+    reg: &dyn Registry,
+    preset: &Preset,
+    undo_dir: &Path,
+    build: Option<u32>,
+    elevated: bool,
+) -> PresetOutcome {
+    let plan = plan_preset(preset, build, elevated);
+    let mut outcome = PresetOutcome {
+        skipped: plan.skip.iter().map(|(t, why)| (t.id, *why)).collect(),
+        ..PresetOutcome::default()
+    };
+    for tweak in plan.apply {
+        match apply(reg, tweak, undo_dir) {
+            Ok(()) => outcome.done.push(tweak.id),
+            Err(e) => outcome.failed.push((tweak.id, e.to_string())),
+        }
+    }
+    outcome
+}
+
+/// Switches off every tweak of a preset that is on, putting each one back as it was.
+pub fn revert_preset(
+    reg: &dyn Registry,
+    preset: &Preset,
+    undo_dir: &Path,
+    build: Option<u32>,
+    elevated: bool,
+) -> PresetOutcome {
+    let plan = plan_preset(preset, build, elevated);
+    let mut outcome = PresetOutcome {
+        skipped: plan.skip.iter().map(|(t, why)| (t.id, *why)).collect(),
+        ..PresetOutcome::default()
+    };
+    for tweak in plan.apply {
+        if state(reg, tweak) == State::Off {
+            continue;
+        }
+        match revert(reg, tweak, undo_dir) {
+            Ok(()) => outcome.done.push(tweak.id),
+            Err(e) => outcome.failed.push((tweak.id, e.to_string())),
+        }
+    }
+    outcome
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum State {
+    /// Every value is set as the tweak wants.
+    On,
+    Off,
+    /// Some of the values are set (changed by hand, or by another tool).
+    Partly,
+}
+
+pub fn state(reg: &dyn Registry, tweak: &Tweak) -> State {
+    let on = tweak
+        .changes
+        .iter()
+        .filter(|c| {
+            reg.get(c.hive, View::Native, c.key, c.name)
+                .ok()
+                .flatten()
+                .is_some_and(|found| c.setting.matches(&found))
+        })
+        .count();
+    match on {
+        0 => State::Off,
+        n if n == tweak.changes.len() => State::On,
+        _ => State::Partly,
+    }
+}
+
+// ----- undo records -----
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Saved {
+    hive: Hive,
+    key: String,
+    name: String,
+    /// What was there before; `None` if there was no such value.
+    previous: Option<Value>,
+    /// The highest key that did not exist before and was created to hold the value. Switching
+    /// off removes it, and the keys between it and the value's key, if they are left empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    created: Option<String>,
+}
+
+/// The highest key on the way to `key` that does not exist, if any.
+fn first_missing(reg: &dyn Registry, hive: Hive, key: &str) -> io::Result<Option<String>> {
+    let mut missing = None;
+    let mut path = key;
+    // Never consider a top-level key such as `Software`.
+    while path.contains('\\') && !reg.key_exists(hive, View::Native, path)? {
+        missing = Some(path.to_string());
+        path = &path[..path.rfind('\\').unwrap_or(0)];
+    }
+    Ok(missing)
+}
+
+/// Removes `key` and its parents up to `created`, each only if it holds nothing.
+fn remove_if_empty(reg: &dyn Registry, hive: Hive, key: &str, created: &str) -> io::Result<()> {
+    let mut path = key;
+    loop {
+        let empty = reg.values(hive, View::Native, path)?.is_empty()
+            && reg.subkeys(hive, View::Native, path)?.is_empty();
+        if !empty || !reg.key_exists(hive, View::Native, path)? {
+            return Ok(());
+        }
+        reg.delete_key(hive, View::Native, path)?;
+        if path.eq_ignore_ascii_case(created) {
+            return Ok(());
+        }
+        match path.rfind('\\') {
+            Some(i) => path = &path[..i],
+            None => return Ok(()),
+        }
+    }
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct UndoFile {
+    /// Tweak id and what it replaced.
+    tweaks: Vec<(String, Vec<Saved>)>,
+}
+
+fn undo_path(dir: &Path) -> PathBuf {
+    dir.join("tweaks-undo.json")
+}
+
+fn load_undo(dir: &Path) -> io::Result<UndoFile> {
+    match fs::read_to_string(undo_path(dir)) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("the undo file is damaged: {e}"),
+            )
+        }),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(UndoFile::default()),
+        Err(e) => Err(e),
+    }
+}
+
+fn save_undo(dir: &Path, undo: &UndoFile) -> io::Result<()> {
+    fs::create_dir_all(dir)?;
+    let path = undo_path(dir);
+    let temporary = path.with_extension("json.tmp");
+    fs::write(
+        &temporary,
+        serde_json::to_string_pretty(undo).map_err(io::Error::other)?,
+    )?;
+    fs::rename(&temporary, path)
+}
+
+/// Refuses a tweak with a per-user setting while FusionPC runs as another account than the person
+/// at the desktop ([`crate::elevation`]): it would change that account's settings.
+fn refuse_for_another_account(tweak: &Tweak) -> io::Result<()> {
+    let per_user = tweak.changes.iter().any(|c| c.hive == Hive::CurrentUser);
+    match crate::elevation::current().note() {
+        Some(note) if per_user => Err(io::Error::new(io::ErrorKind::PermissionDenied, note)),
+        _ => Ok(()),
+    }
+}
+
+/// Switches a tweak on. What it replaces is saved first in `undo_dir`; if that cannot be saved,
+/// nothing is changed. Switching on a tweak that is already on keeps the original undo record.
+pub fn apply(reg: &dyn Registry, tweak: &Tweak, undo_dir: &Path) -> io::Result<()> {
+    refuse_for_another_account(tweak)?;
+    let mut undo = load_undo(undo_dir)?;
+    if !undo.tweaks.iter().any(|(id, _)| id == tweak.id) {
+        let mut saved = Vec::new();
+        for change in tweak.changes {
+            saved.push(Saved {
+                hive: change.hive,
+                key: change.key.to_string(),
+                name: change.name.to_string(),
+                previous: reg.get(change.hive, View::Native, change.key, change.name)?,
+                created: first_missing(reg, change.hive, change.key)?,
+            });
+        }
+        undo.tweaks.push((tweak.id.to_string(), saved));
+        save_undo(undo_dir, &undo)?;
+    }
+    // The file comes first, so the setting never points to an icon that is not there.
+    if tweak
+        .changes
+        .iter()
+        .any(|c| matches!(c.setting, Setting::BlankIcon))
+    {
+        ensure_blank_icon(&blank_icon_path())?;
+    }
+    for change in tweak.changes {
+        reg.set(
+            change.hive,
+            View::Native,
+            change.key,
+            change.name,
+            &change.setting.value(),
+        )?;
+    }
+    Ok(())
+}
+
+/// Switches a tweak off, putting back what was there before it was switched on. If there is no
+/// record (it was set some other way), the values it sets are removed, which returns Windows to
+/// its default.
+pub fn revert(reg: &dyn Registry, tweak: &Tweak, undo_dir: &Path) -> io::Result<()> {
+    refuse_for_another_account(tweak)?;
+    let mut undo = load_undo(undo_dir)?;
+    let record = undo.tweaks.iter().position(|(id, _)| id == tweak.id);
+    match record.map(|i| undo.tweaks[i].1.clone()) {
+        Some(saved) => {
+            for item in &saved {
+                match &item.previous {
+                    Some(value) => {
+                        reg.set(item.hive, View::Native, &item.key, &item.name, value)?
+                    }
+                    None => reg.delete_value(item.hive, View::Native, &item.key, &item.name)?,
+                }
+            }
+            for item in &saved {
+                if let Some(created) = &item.created {
+                    remove_if_empty(reg, item.hive, &item.key, created)?;
+                }
+            }
+        }
+        None => {
+            for change in tweak.changes {
+                reg.delete_value(change.hive, View::Native, change.key, change.name)?;
+            }
+        }
+    }
+    if let Some((hive, key)) = tweak.created_key {
+        reg.delete_key(hive, View::Native, key)?;
+    }
+    if let Some(index) = record {
+        undo.tweaks.remove(index);
+        save_undo(undo_dir, &undo)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::registry::fake::FakeRegistry;
+    use crate::testutil::TempDir;
+
+    const ADVANCED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+    const CLASSIC_MENU: &str = r"Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}";
+
+    fn tweak(id: &str) -> &'static Tweak {
+        find(id).expect("tweak exists")
+    }
+
+    #[test]
+    fn the_blank_icon_is_one_transparent_32_pixel_image() {
+        let icon = blank_icon();
+        assert_eq!(&icon[..6], &[0, 0, 1, 0, 1, 0]);
+        assert_eq!((icon[6], icon[7]), (32, 32));
+        let size = u32::from_le_bytes(icon[14..18].try_into().unwrap()) as usize;
+        let offset = u32::from_le_bytes(icon[18..22].try_into().unwrap()) as usize;
+        assert_eq!(offset + size, icon.len());
+        let pixels = &icon[offset + 40..offset + 40 + 32 * 32 * 4];
+        assert!(pixels.iter().all(|&b| b == 0));
+        assert!(icon[offset + 40 + 32 * 32 * 4..].iter().all(|&b| b == 0xFF));
+    }
+
+    #[test]
+    fn the_shortcut_arrow_points_to_the_blank_icon_and_needs_admin() {
+        let arrow = tweak("no-shortcut-arrow");
+        assert!(arrow.needs_admin);
+        assert!(matches!(arrow.changes[0].setting, Setting::BlankIcon));
+        let text = arrow.changes[0]
+            .setting
+            .value()
+            .as_string()
+            .expect("a text value");
+        assert!(text.ends_with(r"FusionPC\icons\blank.ico,0"), "{text}");
+        let both = r#"{"tweaks":[{"id":"x","name":"X","group":"G","description":"long enough description here","needs_admin":true,"changes":[{"hive":"local_machine","key":"SOFTWARE\\X","name":"29","string":"a","blank_icon":true}]}]}"#;
+        assert!(from_json(both).is_err());
+    }
+
+    #[test]
+    fn every_tweak_has_unique_id_changes_and_is_described() {
+        let mut ids: Vec<&str> = all().iter().map(|t| t.id).collect();
+        ids.sort_unstable();
+        let before = ids.len();
+        ids.dedup();
+        assert_eq!(ids.len(), before, "ids are unique");
+        for t in all() {
+            assert!(
+                !t.changes.is_empty() && !t.name.is_empty() && t.description.len() > 20,
+                "{}",
+                t.id
+            );
+            assert!(
+                t.id.chars().all(|c| c.is_ascii_lowercase() || c == '-'),
+                "{}",
+                t.id
+            );
+            for c in t.changes {
+                assert!(
+                    !c.key.is_empty() && !c.key.starts_with('\\'),
+                    "{} {}",
+                    t.id,
+                    c.key
+                );
+                assert!(
+                    t.needs_admin || c.hive == Hive::CurrentUser,
+                    "{}: a machine setting must say it needs administrator rights",
+                    t.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn applying_sets_the_values_and_reverting_puts_back_what_was_there() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let t = tweak("faster-menus");
+        // The person had set 250 by hand before.
+        reg.put_string(
+            Hive::CurrentUser,
+            View::Native,
+            r"Control Panel\Desktop",
+            "MenuShowDelay",
+            "250",
+        );
+        assert_eq!(state(&reg, t), State::Off);
+        apply(&reg, t, dir.path()).expect("applied");
+        assert_eq!(state(&reg, t), State::On);
+        revert(&reg, t, dir.path()).expect("reverted");
+        let back = reg
+            .get(
+                Hive::CurrentUser,
+                View::Native,
+                r"Control Panel\Desktop",
+                "MenuShowDelay",
+            )
+            .expect("get")
+            .and_then(|v| v.as_string());
+        assert_eq!(
+            back.as_deref(),
+            Some("250"),
+            "their own value comes back, not the default"
+        );
+        assert_eq!(state(&reg, t), State::Off);
+    }
+
+    #[test]
+    fn a_value_that_did_not_exist_is_deleted_again_on_revert() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let t = tweak("no-advertising-id");
+        apply(&reg, t, dir.path()).expect("applied");
+        assert_eq!(state(&reg, t), State::On);
+        revert(&reg, t, dir.path()).expect("reverted");
+        assert!(
+            reg.get(Hive::CurrentUser, View::Native, t.changes[0].key, "Enabled")
+                .expect("get")
+                .is_none()
+        );
+    }
+
+    const EDGE: &str = r"Software\Policies\Microsoft\Edge";
+
+    #[test]
+    fn keys_created_on_apply_are_removed_on_revert_when_left_empty() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let t = tweak("no-copilot-in-edge");
+        // Policies\Microsoft is there already; Edge is not.
+        let microsoft = r"Software\Policies\Microsoft";
+        reg.put(
+            Hive::CurrentUser,
+            View::Native,
+            microsoft,
+            "Keep",
+            Value::dword(1),
+        );
+        apply(&reg, t, dir.path()).expect("applied");
+        assert!(reg.has_key(Hive::CurrentUser, View::Native, EDGE));
+        revert(&reg, t, dir.path()).expect("reverted");
+        assert!(!reg.has_key(Hive::CurrentUser, View::Native, EDGE));
+        assert!(reg.has_key(Hive::CurrentUser, View::Native, microsoft));
+    }
+
+    #[test]
+    fn a_created_key_that_gained_other_values_stays() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let t = tweak("no-copilot-in-edge");
+        apply(&reg, t, dir.path()).expect("applied");
+        // Something else (a company policy, another tool) wrote there meanwhile.
+        reg.put(
+            Hive::CurrentUser,
+            View::Native,
+            EDGE,
+            "HomepageLocation",
+            Value::string("x"),
+        );
+        revert(&reg, t, dir.path()).expect("reverted");
+        assert!(reg.has_key(Hive::CurrentUser, View::Native, EDGE));
+        assert!(
+            reg.get(Hive::CurrentUser, View::Native, EDGE, "HubsSidebarEnabled")
+                .expect("get")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_key_that_existed_before_stays_even_when_empty() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let t = tweak("no-copilot-in-edge");
+        reg.put(
+            Hive::CurrentUser,
+            View::Native,
+            EDGE,
+            "Old",
+            Value::dword(1),
+        );
+        reg.delete_value(Hive::CurrentUser, View::Native, EDGE, "Old")
+            .expect("delete");
+        apply(&reg, t, dir.path()).expect("applied");
+        revert(&reg, t, dir.path()).expect("reverted");
+        assert!(reg.has_key(Hive::CurrentUser, View::Native, EDGE));
+    }
+
+    #[test]
+    fn undo_records_written_before_keys_were_tracked_still_read() {
+        let dir = TempDir::new();
+        fs::write(
+            undo_path(dir.path()),
+            r#"{"tweaks":[["x",[{"hive":"CurrentUser","key":"A\\B","name":"N","previous":null}]]]}"#,
+        )
+        .expect("write");
+        let undo = load_undo(dir.path()).expect("read");
+        assert!(undo.tweaks[0].1[0].created.is_none());
+    }
+
+    #[test]
+    fn applying_twice_keeps_the_first_undo_record() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let t = tweak("show-hidden-files");
+        reg.put(
+            Hive::CurrentUser,
+            View::Native,
+            ADVANCED,
+            "Hidden",
+            Value::dword(2),
+        );
+        apply(&reg, t, dir.path()).expect("first");
+        apply(&reg, t, dir.path()).expect("second");
+        revert(&reg, t, dir.path()).expect("reverted");
+        let back = reg
+            .get(Hive::CurrentUser, View::Native, ADVANCED, "Hidden")
+            .expect("get");
+        assert_eq!(
+            back.and_then(|v| v.as_dword()),
+            Some(2),
+            "the original, not the first tweak value"
+        );
+    }
+
+    #[test]
+    fn a_tweak_that_creates_a_key_removes_it_on_revert() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let t = tweak("classic-context-menu");
+        apply(&reg, t, dir.path()).expect("applied");
+        assert!(reg.has_key(Hive::CurrentUser, View::Native, CLASSIC_MENU));
+        revert(&reg, t, dir.path()).expect("reverted");
+        assert!(!reg.has_key(Hive::CurrentUser, View::Native, CLASSIC_MENU));
+    }
+
+    #[test]
+    fn partly_applied_tweaks_are_reported_as_such_and_reverting_without_a_record_restores_defaults()
+    {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let t = tweak("no-game-recording");
+        reg.put(
+            Hive::CurrentUser,
+            View::Native,
+            r"System\GameConfigStore",
+            "GameDVR_Enabled",
+            Value::dword(0),
+        );
+        assert_eq!(state(&reg, t), State::Partly);
+        revert(&reg, t, dir.path()).expect("reverted without a record");
+        assert_eq!(state(&reg, t), State::Off);
+    }
+
+    #[test]
+    fn nothing_is_changed_if_the_undo_record_cannot_be_saved() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let blocker = dir.write("blocked", 1);
+        let t = tweak("faster-menus");
+        assert!(apply(&reg, t, &blocker).is_err());
+        assert!(reg.writes.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_damaged_undo_file_stops_changes_instead_of_overwriting_it() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        fs::write(undo_path(dir.path()), "{ nope").expect("write");
+        assert!(apply(&reg, tweak("faster-menus"), dir.path()).is_err());
+        assert!(reg.writes.borrow().is_empty());
+        assert_eq!(
+            fs::read_to_string(undo_path(dir.path())).expect("read"),
+            "{ nope"
+        );
+    }
+
+    #[test]
+    fn tweaks_for_newer_windows_are_hidden_on_older_builds() {
+        let ids = |build| available(build).iter().map(|t| t.id).collect::<Vec<_>>();
+        assert!(!ids(Some(19_045)).contains(&"classic-context-menu"));
+        assert!(ids(Some(26_200)).contains(&"classic-context-menu"));
+        assert!(
+            ids(None).contains(&"classic-context-menu"),
+            "unknown build: show everything"
+        );
+    }
+
+    #[test]
+    fn the_shipped_catalog_parses_and_is_large_enough_to_be_useful() {
+        let parsed = from_json(DEFAULT_TWEAKS_JSON).expect("the shipped catalog is valid");
+        assert!(parsed.tweaks.len() >= 30, "{}", parsed.tweaks.len());
+        assert!(parsed.presets.len() >= 4);
+        assert_eq!(
+            all().len(),
+            parsed.tweaks.len(),
+            "catalog() reads the same file"
+        );
+        for group in [
+            "Explorer",
+            "Taskbar",
+            "Speed",
+            "Gaming",
+            "Privacy",
+            "Notifications",
+            "Behaviour",
+            "AI",
+            "Updates",
+        ] {
+            assert!(all().iter().any(|t| t.group == group), "{group}");
+        }
+    }
+
+    #[test]
+    fn a_catalog_with_a_mistake_is_refused_with_the_reason() {
+        let good = r#"{"tweaks":[{"id":"a-b","name":"A","group":"G","description":"A long enough description.","changes":[{"hive":"current_user","key":"Software\\X","name":"V","dword":1}]}]}"#;
+        assert!(from_json(good).is_ok());
+        let bad = [
+            (good.replace("a-b", "A_B"), "id"),
+            (good.replace("current_user", "local_machine"), "administrator"),
+            (good.replace(r#""dword":1"#, r#""dword":1,"string":"x""#), "exactly one"),
+            (good.replace("A long enough description.", "short"), "description"),
+            (good.replace(r#""changes":[{"hive":"current_user","key":"Software\\X","name":"V","dword":1}]"#, r#""changes":[]"#), "no changes"),
+            (good.replace("Software\\\\X", "\\\\Software"), "key"),
+            (good.replace(r#""description""#, r#""surprise":1,"description""#), "unknown field"),
+            (good.replace(r#""group":"G""#, r#""group":"G","min_build":200,"max_build":100"#), "min_build"),
+        ];
+        for (text, word) in bad {
+            let err = from_json(&text).expect_err("refused");
+            assert!(err.contains(word), "{word}: {err}");
+        }
+        let direct = format!(
+            "{},\"presets\":[{{\"id\":\"p\",\"name\":\"P\",\"description\":\"A long enough description.\",\"tweaks\":[\"a-b\"]}}]}}",
+            &good[..good.len() - 1]
+        );
+        assert_eq!(from_json(&direct).expect("valid preset").presets.len(), 1);
+        assert!(from_json(&direct.replace(r#"["a-b"]"#, r#"["nope"]"#)).is_err());
+        assert!(from_json(&direct.replace(r#"["a-b"]"#, r#"["a-b","a-b"]"#)).is_err());
+    }
+
+    #[test]
+    fn a_preset_may_not_include_a_tweak_that_is_not_recommended() {
+        let text = r#"{"tweaks":[{"id":"a-b","name":"A","group":"G","description":"A long enough description.","warning":"Risky.","changes":[{"hive":"current_user","key":"Software\\X","name":"V","dword":1}]}],
+            "presets":[{"id":"p","name":"P","description":"A long enough description.","tweaks":["a-b"]}]}"#;
+        let error = from_json(text).expect_err("refused");
+        assert!(error.contains("not recommended"), "{error}");
+        assert!(tweak("no-automatic-updates").warning.is_some());
+    }
+
+    #[test]
+    fn builds_outside_a_tweaks_range_hide_it() {
+        let t = tweak("taskbar-left");
+        assert!(!t.fits(Some(19_045)) && t.fits(Some(22_000)) && t.fits(None));
+        let capped = Tweak {
+            max_build: Some(22_000),
+            ..*t
+        };
+        assert!(capped.fits(Some(22_000)) && !capped.fits(Some(26_100)));
+    }
+
+    #[test]
+    fn a_preset_applies_what_fits_skips_the_rest_and_reverts_cleanly() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let preset = find_preset("privacy-first").expect("preset");
+        let plan = plan_preset(preset, Some(26_200), false);
+        let skipped: Vec<&str> = plan.skip.iter().map(|(t, _)| t.id).collect();
+        assert_eq!(
+            skipped,
+            [
+                "no-web-search-in-start",
+                "no-activity-history",
+                "minimal-diagnostics",
+                "no-steps-recorder",
+                "no-update-sharing",
+                "no-settings-sync"
+            ]
+        );
+        assert!(
+            plan.skip
+                .iter()
+                .all(|(_, why)| why.contains("administrator"))
+        );
+        let done = apply_preset(&reg, preset, dir.path(), Some(26_200), false);
+        assert!(done.failed.is_empty(), "{:?}", done.failed);
+        assert_eq!(done.done.len(), preset.tweaks.len() - skipped.len());
+        for id in &done.done {
+            assert_eq!(state(&reg, tweak(id)), State::On, "{id}");
+        }
+        let undone = revert_preset(&reg, preset, dir.path(), Some(26_200), false);
+        assert_eq!(undone.done.len(), done.done.len());
+        for id in &done.done {
+            assert_eq!(state(&reg, tweak(id)), State::Off, "{id}");
+        }
+        // As administrator everything is included.
+        let all_plan = plan_preset(preset, Some(26_200), true);
+        assert!(all_plan.skip.is_empty());
+        // A build that is too old skips the tweaks that need a newer one.
+        let faster = find_preset("tidy-explorer").expect("preset");
+        assert!(plan_preset(faster, Some(10_240), false).skip.is_empty());
+    }
+
+    #[test]
+    fn the_checked_in_tweak_list_is_up_to_date() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/tweaks.md");
+        let on_disk = fs::read_to_string(&path)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
+        assert_eq!(
+            on_disk,
+            markdown(),
+            "docs/tweaks.md is out of date: run `cargo xtask guide`"
+        );
+    }
+
+    #[test]
+    fn every_preset_member_exists_and_no_preset_is_empty() {
+        for preset in presets() {
+            assert!(!preset.tweaks.is_empty(), "{}", preset.id);
+            for id in preset.tweaks {
+                assert!(find(id).is_some(), "{} names {id}", preset.id);
+            }
+        }
+    }
+
+    mod hostile_undo_files {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(64))]
+
+            /// Whatever is in the undo file, applying either works from a sound file or stops
+            /// without touching the registry or overwriting the file.
+            #[test]
+            fn an_undo_file_with_any_content_never_panics_and_is_never_overwritten_when_unusable(
+                content in ".{0,300}"
+            ) {
+                let reg = FakeRegistry::default();
+                let dir = TempDir::new();
+                fs::write(undo_path(dir.path()), &content).expect("write");
+                let outcome = apply(&reg, tweak("faster-menus"), dir.path());
+                if outcome.is_err() {
+                    prop_assert!(reg.writes.borrow().is_empty());
+                    prop_assert_eq!(
+                        fs::read_to_string(undo_path(dir.path())).expect("read"),
+                        content
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn nasty_but_valid_looking_json_is_handled() {
+            for content in [
+                "null",
+                "[]",
+                r#"{"tweaks":null}"#,
+                r#"{"tweaks":[["x",[{"hive":"Nope","key":1}]]]}"#,
+                r#"{"tweaks":[["faster-menus",[{"hive":"CurrentUser","key":"A","name":"B","previous":{"kind":4294967295,"data":[1,2,3]}}]]]}"#,
+                "\u{feff}{\"tweaks\":[]}",
+                "{\"tweaks\":[]}\u{0}",
+            ] {
+                let reg = FakeRegistry::default();
+                let dir = TempDir::new();
+                fs::write(undo_path(dir.path()), content).expect("write");
+                // Must not panic, whatever the answer.
+                let _ = apply(&reg, tweak("faster-menus"), dir.path());
+                let _ = revert(&reg, tweak("faster-menus"), dir.path());
+            }
+        }
+    }
+
+    #[test]
+    fn tweaks_of_one_group_are_listed_together_whatever_order_the_file_has() {
+        let mut seen: Vec<&str> = Vec::new();
+        for t in all() {
+            if seen.last() != Some(&t.group) {
+                assert!(
+                    !seen.contains(&t.group),
+                    "{} appears in two places",
+                    t.group
+                );
+                seen.push(t.group);
+            }
+        }
+    }
+}

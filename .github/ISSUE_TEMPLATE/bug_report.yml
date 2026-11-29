@@ -1,0 +1,41 @@
+name: Something went wrong
+description: A cleanup, a tool or the app did not do what it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. If this could harm a PC or leak data, say so in the title and do not paste details here; ask for a private channel first.
+  - type: input
+    id: version
+    attributes:
+      label: FusionPC version
+      description: Shown on the About page, or run `fusionpc-cli version`.
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows build and processor
+      description: For example "Windows 11 25H2, x64" (run `fusionpc-cli system`).
+    validations:
+      required: true
+  - type: dropdown
+    id: account
+    attributes:
+      label: Account
+      options: ["Standard user", "Administrator"]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Name the page or command. Say whether you used a dry run or a preview first.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output of `fusionpc-cli doctor`
+      render: text

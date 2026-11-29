@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "fusionpc/cleanup.schema.json",
+  "title": "FusionPC cleanup catalog",
+  "description": "Allowlist of cleanup rules. The scanner touches only paths and commands listed here.",
+  "type": "object",
+  "required": ["version", "rules", "protected_paths"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": { "type": "integer", "minimum": 1 },
+    "protected_paths": {
+      "description": "Hard denylist. No rule target may resolve inside any of these, whatever the rule says. Environment variables are expanded.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "minItems": 1
+    },
+    "rules": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/rule" }
+    }
+  },
+  "$defs": {
+    "risk": {
+      "description": "safe: always regenerated, no visible effect. low: regenerated, may slow the next use once. medium: loses convenience data or needs an app restart. high: removes the ability to roll back or reclaim, needs explicit confirmation.",
+      "enum": ["safe", "low", "medium", "high"]
+    },
+    "category": {
+      "enum": [
+        "system-temp",
+        "system-logs",
+        "windows-update",
+        "diagnostics",
+        "shell-cache",
+        "gpu-cache",
+        "browser",
+        "apps",
+        "developer",
+        "recycle-bin",
+        "old-files",
+        "windows-features",
+        "custom"
+      ]
+    },
+    "target": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "description": "glob: delete files or folders matching path. command: run an approved tool (see command). recycle_bin: empty the Recycle Bin via SHEmptyRecycleBin.",
+          "enum": ["glob", "command", "recycle_bin"]
+        },
+        "path": {
+          "description": "For glob. Environment variables are expanded. * matches within one segment, ** matches across segments.",
+          "type": "string"
+        },
+        "contents_only": {
+          "description": "For glob matching directories: delete what is inside, keep the directory itself.",
+          "type": "boolean",
+          "default": true
+        },
+        "exclude": {
+          "description": "Glob patterns, relative to the matched path, that must be kept.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "min_age_hours": {
+          "description": "Skip items modified more recently than this.",
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        },
+        "command": {
+          "description": "For command: program and arguments. Only programs on the runner's allowlist execute.",
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1
+        },
+        "analyze_command": {
+          "description": "For command: read-only variant used during scanning to estimate size.",
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1
+        }
+      },
+      "allOf": [
+        { "if": { "properties": { "type": { "const": "glob" } } }, "then": { "required": ["path"] } },
+        { "if": { "properties": { "type": { "const": "command" } } }, "then": { "required": ["command"] } }
+      ]
+    },
+    "rule": {
+      "type": "object",
+      "required": ["id", "name", "category", "description", "risk", "default_selected", "scope", "targets", "regenerates", "source", "verified"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+        "name": { "type": "string" },
+        "category": { "$ref": "#/$defs/category" },
+        "description": { "description": "Shown in the UI.", "type": "string" },
+        "risk": { "$ref": "#/$defs/risk" },
+        "default_selected": {
+          "description": "Preselected after a scan. Must be false for medium and high risk.",
+          "type": "boolean"
+        },
+        "scope": { "enum": ["user", "machine"] },
+        "requires_elevation": { "type": "boolean", "default": false },
+        "requires_closed": {
+          "description": "Process image names that must not be running. The runner skips or asks the user to close them.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "requires_stopped_services": {
+          "description": "Services stopped during the clean and started again afterwards.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "regenerates": {
+          "description": "True if the app or Windows recreates the data on its own.",
+          "type": "boolean"
+        },
+        "side_effects": {
+          "description": "Plain-language warning shown with the rule, if any.",
+          "type": "string"
+        },
+        "delete_mode": {
+          "enum": ["recycle", "permanent"],
+          "default": "permanent",
+          "description": "Cache-like data is deleted permanently. Anything a person might want back goes to the Recycle Bin."
+        },
+        "min_windows_build": { "type": "integer" },
+        "architectures": {
+          "description": "Processor architectures the rule applies to. Empty or missing means all.",
+          "type": "array",
+          "items": { "enum": ["x86", "x64", "arm64"] },
+          "uniqueItems": true
+        },
+        "source": {
+          "description": "Where the rule came from.",
+          "enum": ["microsoft-docs", "windows-convention", "vendor-docs", "observed", "custom"]
+        },
+        "reference": { "type": "string", "description": "URL or note supporting the rule." },
+        "verified": {
+          "description": "True only after the maintainer tested the rule on a real install (app still works after the clean).",
+          "type": "boolean"
+        },
+        "targets": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/target" },
+          "minItems": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "risk": { "enum": ["medium", "high"] } } },
+          "then": { "properties": { "default_selected": { "const": false } } }
+        }
+      ]
+    }
+  }
+}

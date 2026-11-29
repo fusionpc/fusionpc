@@ -1,0 +1,414 @@
+//! How a program on this PC starts and where it lives, for the Catalog's Open and Details: the
+//! shortcut named like it (FusionPC's own install record first, then the Start menu), else the
+//! `.exe` at the top of its folder. Names are compared as letters and digits only, and short
+//! names only match exactly, so "Git" never finds "GitHub Desktop" by accident.
+
+use std::path::{Path, PathBuf};
+
+use crate::dates::Date;
+use crate::describe::{human, plural};
+use crate::installed::Record;
+use crate::uninstall::Program;
+use fusionpc_win::Architecture;
+
+/// Words in a shortcut's name that mark it as something beside the program: its uninstaller, a
+/// readme, a website.
+const NOT_THE_PROGRAM: [&str; 12] = [
+    "unins",
+    "setup",
+    "updater",
+    "eula",
+    "readme",
+    "help",
+    "manual",
+    "website",
+    "license",
+    "changelog",
+    "releasenotes",
+    "support",
+];
+
+/// The endings that mark a build for one kind of processor ("procexp64a" is Process Explorer for
+/// Arm64), longest first so "64a" is not read as "64".
+const BUILD_ENDINGS: [&str; 6] = ["arm64", "64a", "x64", "x86", "64", "32"];
+
+/// Letters and digits only, in lower case, so "Windows Terminal" and "WindowsTerminal" compare equal.
+pub fn plain(name: &str) -> String {
+    name.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect::<String>()
+        .to_lowercase()
+}
+
+fn plain_names(names: &[&str]) -> Vec<String> {
+    names
+        .iter()
+        .map(|n| plain(n))
+        .filter(|n| !n.is_empty())
+        .collect()
+}
+
+/// The installed program a name stands for, as winget or the catalog writes it: the same name
+/// first, then one whose name starts with it ("7-Zip 26.05 (x64)" for "7-Zip"), then one whose
+/// name holds it ("Microsoft Visual Studio Code" for "Visual Studio Code").
+pub fn program_named<'a>(programs: &'a [Program], name: &str) -> Option<&'a Program> {
+    let wanted = plain(name);
+    if wanted.is_empty() {
+        return None;
+    }
+    let exact = programs.iter().find(|p| plain(&p.name) == wanted);
+    if exact.is_some() || wanted.len() < 4 {
+        return exact;
+    }
+    programs
+        .iter()
+        .find(|p| plain(&p.name).starts_with(&wanted))
+        .or_else(|| programs.iter().find(|p| plain(&p.name).contains(&wanted)))
+}
+
+/// The shortcut (`.lnk`) among `shortcuts` that starts a program known by any of `names`: one
+/// named exactly like it first, then one whose name starts with it ("7-Zip File Manager" for
+/// "7-Zip") or that it starts with ("7-Zip" for "7-Zip 26.05 (x64)").
+pub fn shortcut_for<'a>(shortcuts: &'a [PathBuf], names: &[&str]) -> Option<&'a PathBuf> {
+    named(shortcuts, names, "lnk")
+}
+
+/// The file of kind `extension` among `files` named like a program known by any of `names`.
+fn named<'a>(files: &'a [PathBuf], names: &[&str], extension: &str) -> Option<&'a PathBuf> {
+    let wanted = plain_names(names);
+    let candidates = launchers(files, &wanted, extension);
+    let close = |stem: &str| {
+        wanted.iter().any(|w| {
+            (w.len() >= 4 && stem.starts_with(w.as_str()))
+                || (stem.len() >= 4 && w.starts_with(stem))
+        })
+    };
+    // A short name ("Git") still finds "Git Bash" when it sits in the program's own folder.
+    let in_own_folder = |path: &PathBuf, stem: &str| {
+        let folder = path
+            .parent()
+            .and_then(|p| p.file_name())
+            .map(|f| plain(&f.to_string_lossy()))
+            .unwrap_or_default();
+        wanted
+            .iter()
+            .any(|w| folder == *w && stem.starts_with(w.as_str()))
+    };
+    candidates
+        .iter()
+        .find(|(_, stem)| wanted.contains(stem))
+        .or_else(|| candidates.iter().find(|(_, stem)| close(stem)))
+        .or_else(|| {
+            candidates
+                .iter()
+                .find(|(path, stem)| in_own_folder(path, stem))
+        })
+        .map(|(path, _)| *path)
+}
+
+/// The files of kind `extension` that could start a program, by their plain names: not one that
+/// starts with "Uninstall" or "Help", nor one that holds such a word the program's own name does
+/// not ("BCUninstaller" is Bulk Crap Uninstaller itself; "VLC Release Notes" is not VLC).
+fn launchers<'a>(
+    files: &'a [PathBuf],
+    wanted: &[String],
+    extension: &str,
+) -> Vec<(&'a PathBuf, String)> {
+    files
+        .iter()
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case(extension))
+        })
+        .filter_map(|p| {
+            let stem = plain(&p.file_stem()?.to_string_lossy());
+            let other = NOT_THE_PROGRAM.iter().any(|word| {
+                stem.starts_with(word)
+                    || (stem.contains(word) && !wanted.iter().any(|w| w.contains(word)))
+            });
+            (!stem.is_empty() && !other).then_some((p, stem))
+        })
+        .collect()
+}
+
+/// The program among the `.exe` files of a folder with no shortcut (what winget unpacks for a
+/// "portable" program): the one named like it; else, when the files are builds of one program
+/// for several processors, the build for this PC's; else the only one.
+pub fn exe_for<'a>(
+    files: &'a [PathBuf],
+    names: &[&str],
+    arch: Architecture,
+) -> Option<&'a PathBuf> {
+    if let Some(found) = named(files, names, "exe") {
+        return Some(found);
+    }
+    let candidates = launchers(files, &plain_names(names), "exe");
+    let base = |stem: &str| -> String {
+        BUILD_ENDINGS
+            .iter()
+            .find_map(|end| stem.strip_suffix(end).filter(|b| !b.is_empty()))
+            .unwrap_or(stem)
+            .to_string()
+    };
+    let first = candidates.first()?;
+    let common = base(&first.1);
+    if candidates.len() > 1 && candidates.iter().all(|(_, stem)| base(stem) == common) {
+        let order: &[&str] = match arch {
+            Architecture::Arm64 => &["arm64", "64a", "x64", "64", ""],
+            Architecture::X64 => &["x64", "64", ""],
+            _ => &["", "x86", "32"],
+        };
+        return order.iter().find_map(|end| {
+            let wanted = format!("{common}{end}");
+            candidates
+                .iter()
+                .find(|(_, stem)| *stem == wanted)
+                .map(|(path, _)| *path)
+        });
+    }
+    (candidates.len() == 1).then_some(first.0)
+}
+
+/// The `.exe` that starts a program installed to `folder` without a shortcut, looking only at
+/// the top of the folder.
+fn exe_in(folder: &Path, names: &[&str]) -> Option<PathBuf> {
+    let files: Vec<PathBuf> = std::fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .filter(|item| item.file_type().is_ok_and(|t| t.is_file()))
+        .map(|item| item.path())
+        .collect();
+    exe_for(&files, names, fusionpc_win::platform().native).cloned()
+}
+
+/// The shortcut FusionPC's record of a program's install says starts it: the one named like the
+/// program, or else the only Start menu shortcut it added that is not an uninstaller or a readme.
+fn recorded_launcher(recorded: &[PathBuf], names: &[&str]) -> Option<PathBuf> {
+    if let Some(found) = shortcut_for(recorded, names) {
+        return Some(found.clone());
+    }
+    match launchers(recorded, &plain_names(names), "lnk")
+        .into_iter()
+        .filter(|(p, _)| p.to_string_lossy().contains(r"\Start Menu\"))
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        [(only, _)] => Some((*only).clone()),
+        _ => None,
+    }
+}
+
+/// What is known about a Catalog program on this PC.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Found {
+    /// The shortcut or program file that starts it.
+    pub start: Option<PathBuf>,
+    /// The folder it is installed in.
+    pub folder: Option<PathBuf>,
+    /// Labelled facts, in the order shown: when it was installed, version, publisher, size.
+    pub facts: Vec<(&'static str, String)>,
+    /// What FusionPC's own install of it added, when FusionPC installed it.
+    pub record: Option<String>,
+}
+
+/// What the installed list, FusionPC's install `record` and the Start menu's `shortcuts` say about
+/// a program known by `names` (the catalog's name, then the name winget lists it under).
+pub fn about(
+    programs: &[Program],
+    record: Option<&Record>,
+    shortcuts: &[PathBuf],
+    names: &[&str],
+) -> Found {
+    let program = names
+        .iter()
+        .rev()
+        .find_map(|name| program_named(programs, name));
+    let mut found = Found {
+        record: record.map(record_line),
+        ..Found::default()
+    };
+    let recorded: Vec<PathBuf> = record
+        .map(|r| r.added.shortcuts.iter().map(PathBuf::from).collect())
+        .unwrap_or_default();
+    let mut names = names.to_vec();
+    if let Some(program) = program {
+        if let Some(date) = Date::parse(&program.installed) {
+            found.facts.push(("Installed", date.to_string()));
+        }
+        if !program.version.is_empty() {
+            found.facts.push(("Version", program.version.clone()));
+        }
+        if !program.publisher.is_empty() {
+            found.facts.push(("Publisher", program.publisher.clone()));
+        }
+        if let Some(size) = program.size {
+            found.facts.push(("Size", human(size)));
+        }
+        found.folder = program
+            .location
+            .clone()
+            .or_else(|| record.and_then(|r| r.added.folders.iter().next().map(PathBuf::from)));
+        names.push(&program.name);
+    }
+    // What its own install created comes first: that is exact.
+    found.start = recorded_launcher(&recorded, &names)
+        .or_else(|| shortcut_for(shortcuts, &names).cloned())
+        .filter(|p| p.is_file())
+        .or_else(|| exe_in(found.folder.as_deref()?, &names));
+    found
+}
+
+/// What a FusionPC install added, in a few words per kind.
+pub fn record_line(record: &Record) -> String {
+    let added = &record.added;
+    let mut parts: Vec<String> = added.folders.iter().cloned().collect();
+    for (count, one, many) in [
+        (added.shortcuts.len(), "shortcut", "shortcuts"),
+        (
+            added.uninstall_keys.len(),
+            "uninstall entry",
+            "uninstall entries",
+        ),
+        (added.app_paths.len(), "app path", "app paths"),
+        (added.run_entries.len(), "startup entry", "startup entries"),
+        (added.services.len(), "service", "services"),
+        (added.tasks.len(), "scheduled task", "scheduled tasks"),
+    ] {
+        if count > 0 {
+            parts.push(plural(count, one, many));
+        }
+    }
+    let when = Date::local_seconds(record.time);
+    if parts.is_empty() {
+        format!("Installed by FusionPC on {when}. Its install added nothing FusionPC looks for.")
+    } else {
+        format!(
+            "Installed by FusionPC on {when}. Its install added: {}.",
+            parts.join("; ")
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn paths(list: &[&str]) -> Vec<PathBuf> {
+        list.iter().map(PathBuf::from).collect()
+    }
+
+    #[test]
+    fn a_portable_program_starts_from_its_build_for_this_processor() {
+        let files = paths(&["Eula.txt", "procexp.exe", "procexp64.exe", "procexp64a.exe"]);
+        let names = ["Process Explorer"];
+        let pick = |arch| exe_for(&files, &names, arch).map(|p| p.display().to_string());
+        assert_eq!(pick(Architecture::X64).as_deref(), Some("procexp64.exe"));
+        assert_eq!(pick(Architecture::Arm64).as_deref(), Some("procexp64a.exe"));
+        assert_eq!(pick(Architecture::X86).as_deref(), Some("procexp.exe"));
+        // Named like the program wins; an uninstaller never starts; two unrelated files, neither.
+        let files = paths(&["unins000.exe", "helper.exe", "Rufus.exe"]);
+        assert_eq!(
+            exe_for(&files, &["Rufus"], Architecture::X64),
+            Some(&files[2])
+        );
+        let files = paths(&["a.exe", "b.exe"]);
+        assert_eq!(exe_for(&files, &["Thing"], Architecture::X64), None);
+    }
+
+    #[test]
+    fn a_program_starts_from_the_shortcut_named_like_it_not_its_uninstaller() {
+        let shortcuts = paths(&[
+            r"C:\Start\7-Zip\Uninstall 7-Zip.lnk",
+            r"C:\Start\7-Zip\7-Zip Help.lnk",
+            r"C:\Start\7-Zip\7-Zip File Manager.lnk",
+            r"C:\Start\VLC\VideoLAN website.url",
+            r"C:\Start\VLC\VLC media player.lnk",
+            r"C:\Start\Git\Git Bash.lnk",
+        ]);
+        let start =
+            |names: &[&str]| shortcut_for(&shortcuts, names).map(|p| p.display().to_string());
+        // The catalog's name, or the longer name winget lists it under.
+        assert_eq!(
+            start(&["7-Zip"]).as_deref(),
+            Some(r"C:\Start\7-Zip\7-Zip File Manager.lnk")
+        );
+        assert_eq!(
+            start(&["Nope", "VLC media player 3.0.21"]).as_deref(),
+            Some(r"C:\Start\VLC\VLC media player.lnk")
+        );
+        // A short name finds a shortcut in its own folder, and nothing else.
+        assert_eq!(
+            start(&["Git"]).as_deref(),
+            Some(r"C:\Start\Git\Git Bash.lnk")
+        );
+        assert_eq!(start(&["Gi"]), None);
+        assert_eq!(start(&["Firefox"]), None);
+        // A program whose own name holds "uninstall" still starts; its uninstaller does not.
+        let bcu = paths(&[
+            r"C:\Start\BCUninstaller\Uninstall BCUninstaller.lnk",
+            r"C:\Start\BCUninstaller\BCUninstaller.lnk",
+        ]);
+        let names = ["Bulk Crap Uninstaller", "BCUninstaller 6.3.0.0"];
+        assert_eq!(
+            shortcut_for(&bcu, &names),
+            Some(&PathBuf::from(r"C:\Start\BCUninstaller\BCUninstaller.lnk"))
+        );
+        // A record whose one Start menu shortcut is not named like the program still finds it.
+        let recorded = paths(&[
+            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\X\Run Y.lnk",
+            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\X\Y Help.lnk",
+        ]);
+        assert_eq!(
+            recorded_launcher(&recorded, &["Something Else"]),
+            Some(recorded[0].clone())
+        );
+    }
+
+    #[test]
+    fn a_name_finds_the_program_it_stands_for_and_short_names_only_exactly() {
+        let program = |name: &str| Program {
+            key: name.to_string(),
+            name: name.to_string(),
+            ..Program::default()
+        };
+        let programs = vec![
+            program("7-Zip 26.05 (x64)"),
+            program("Microsoft Visual Studio Code"),
+            program("GitHub Desktop"),
+        ];
+        let name = |n: &str| program_named(&programs, n).map(|p| p.name.as_str());
+        assert_eq!(name("7-Zip"), Some("7-Zip 26.05 (x64)"));
+        assert_eq!(
+            name("Visual Studio Code"),
+            Some("Microsoft Visual Studio Code")
+        );
+        assert_eq!(name("Git"), None);
+        assert_eq!(name(""), None);
+    }
+
+    #[test]
+    fn what_is_known_comes_from_the_installed_list() {
+        let programs = vec![Program {
+            key: "k".to_string(),
+            name: "Thing 2.0".to_string(),
+            version: "2.0".to_string(),
+            publisher: "Maker".to_string(),
+            installed: "20261101".to_string(),
+            size: Some(2048),
+            location: Some(PathBuf::from(r"C:\nowhere-fusionpc-test\Thing")),
+            ..Program::default()
+        }];
+        let found = about(&programs, None, &[], &["Thing", "Thing 2.0"]);
+        let labels: Vec<&str> = found.facts.iter().map(|(l, _)| *l).collect();
+        assert_eq!(labels, ["Installed", "Version", "Publisher", "Size"]);
+        assert_eq!(
+            found.folder.as_deref(),
+            Some(Path::new(r"C:\nowhere-fusionpc-test\Thing"))
+        );
+        // A shortcut that is not there, and a folder that cannot be read, start nothing.
+        assert_eq!(found.start, None);
+        assert_eq!(found.record, None);
+        // Not on this PC: nothing known.
+        assert_eq!(about(&[], None, &[], &["Other"]), Found::default());
+    }
+}

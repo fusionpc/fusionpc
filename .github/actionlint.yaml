@@ -1,0 +1,5 @@
+# actionlint (run in .github/workflows/ci.yml): the runner labels these workflows use besides
+# GitHub's standard ones.
+self-hosted-runner:
+  labels:
+    - windows-11-arm

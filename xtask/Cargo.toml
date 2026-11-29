@@ -1,0 +1,19 @@
+[package]
+name = "xtask"
+description = "Developer tasks for FusionPC: the CI gate, the asset check, screenshots"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+fusionpc-core = { version = "0.1.0", path = "../crates/core" }
+fusionpc-win = { version = "0.1.0", path = "../crates/win" }
+png = "0.18.1"
+serde_json = "1.0.154"
+sha2 = "0.11.1"

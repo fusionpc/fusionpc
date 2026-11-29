@@ -1,0 +1,33 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>FusionPC icon</title>
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<script>
+// The FusionPC icon: a fusion reactor's glowing plasma ring with the copper central column through
+// its hole, in bold flat colours so it stays crisp down to 16 px. Drawn on a 64 square; the ring's
+// back half is drawn behind the column and its front half in front; the column stands in the
+// ring's hole, its base showing, with a margin all round. The column is a cylinder: its top is an
+// ellipse as wide as the column, with the lit face inside it, so nothing looks cut off.
+// Render it at ?size=1024 with a transparent background, then scale it to each icon size.
+const size = +(new URLSearchParams(location.search).get("size") || 256);
+const back = (cx, cy, rx, ry) => `M ${cx - rx} ${cy} A ${rx} ${ry} 0 0 1 ${cx + rx} ${cy}`;
+const front = (cx, cy, rx, ry) => `M ${cx - rx} ${cy} A ${rx} ${ry} 0 0 0 ${cx + rx} ${cy}`;
+document.body.innerHTML = `
+<svg width="${size}" height="${size}" viewBox="-3 -3 70 70">
+  <path d="${back(32, 37, 25, 13)}" fill="none" stroke="#e04fc4" stroke-width="13" stroke-linecap="round"/>
+  <rect x="25.5" y="11.6" width="13" height="28.4" fill="#e98a66"/>
+  <ellipse cx="32" cy="40" rx="6.5" ry="2.9" fill="#e98a66"/>
+  <ellipse cx="32" cy="11.6" rx="6.5" ry="2.9" fill="#e98a66"/>
+  <ellipse cx="32" cy="11.6" rx="5.5" ry="2.2" fill="#ffd2c2"/>
+  <path d="${front(32, 37, 25, 13)}" fill="none" stroke="#ff6fd2" stroke-width="13" stroke-linecap="round"/>
+</svg>`;
+</script>
+</body>
+</html>

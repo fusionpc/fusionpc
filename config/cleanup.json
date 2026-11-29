@@ -1,0 +1,2188 @@
+{
+  "$schema": "./cleanup.schema.json",
+  "version": 1,
+  "protected_paths": [
+    "%SystemRoot%\\System32",
+    "%SystemRoot%\\SysWOW64",
+    "%SystemRoot%\\WinSxS",
+    "%SystemRoot%\\assembly",
+    "%SystemRoot%\\servicing",
+    "%SystemRoot%\\Installer",
+    "%SystemRoot%\\Boot",
+    "%SystemDrive%\\Boot",
+    "%SystemDrive%\\Recovery",
+    "%SystemDrive%\\System Volume Information",
+    "%ProgramFiles%",
+    "%ProgramFiles(x86)%",
+    "%USERPROFILE%\\Documents",
+    "%USERPROFILE%\\Desktop",
+    "%USERPROFILE%\\Pictures",
+    "%USERPROFILE%\\Videos",
+    "%USERPROFILE%\\Music",
+    "%USERPROFILE%\\OneDrive",
+    "%APPDATA%\\Microsoft\\Crypto",
+    "%APPDATA%\\Microsoft\\Protect",
+    "%LOCALAPPDATA%\\Microsoft\\Credentials"
+  ],
+  "rules": [
+    {
+      "id": "user-temp",
+      "name": "User temporary files",
+      "category": "system-temp",
+      "description": "Scratch files left in your temp folder by apps and installers. Items modified in the last 24 hours are kept so running installers are not disturbed.",
+      "risk": "safe",
+      "default_selected": true,
+      "scope": "user",
+      "regenerates": true,
+      "source": "windows-convention",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%TEMP%\\**",
+          "min_age_hours": 24
+        }
+      ]
+    },
+    {
+      "id": "windows-temp",
+      "name": "Windows temporary files",
+      "category": "system-temp",
+      "description": "Scratch files in the system temp folder. Items modified in the last 24 hours are kept.",
+      "risk": "safe",
+      "default_selected": true,
+      "scope": "machine",
+      "requires_elevation": true,
+      "regenerates": true,
+      "source": "windows-convention",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%SystemRoot%\\Temp\\**",
+          "min_age_hours": 24
+        }
+      ]
+    },
+    {
+      "id": "user-crash-dumps",
+      "name": "App crash dumps",
+      "category": "diagnostics",
+      "description": "Memory dumps written when an app crashes. Useful only if you are debugging the crash.",
+      "risk": "safe",
+      "default_selected": true,
+      "scope": "user",
+      "regenerates": true,
+      "source": "microsoft-docs",
+      "reference": "https://learn.microsoft.com/windows/win32/wer/collecting-user-mode-dumps",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\CrashDumps\\**"
+        }
+      ]
+    },
+    {
+      "id": "system-minidumps",
+      "name": "System crash minidumps",
+      "category": "diagnostics",
+      "description": "Small dumps written after a blue screen. Keep them if you are still diagnosing a crash.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "machine",
+      "requires_elevation": true,
+      "regenerates": true,
+      "side_effects": "You lose the data needed to analyze past blue screens.",
+      "source": "microsoft-docs",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%SystemRoot%\\Minidump\\**"
+        }
+      ]
+    },
+    {
+      "id": "system-memory-dump",
+      "name": "Full system memory dump",
+      "category": "diagnostics",
+      "description": "MEMORY.DMP, a full or kernel dump from a past blue screen. Often several GB.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "machine",
+      "requires_elevation": true,
+      "regenerates": true,
+      "side_effects": "You lose the data needed to analyze that blue screen.",
+      "source": "microsoft-docs",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%SystemRoot%\\MEMORY.DMP"
+        }
+      ]
+    },
+    {
+      "id": "wer-user-reports",
+      "name": "Error reports (your account)",
+      "category": "diagnostics",
+      "description": "Queued and archived Windows Error Reporting files for your apps.",
+      "risk": "safe",
+      "default_selected": true,
+      "scope": "user",
+      "regenerates": true,
+      "source": "microsoft-docs",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\Windows\\WER\\**"
+        }
+      ]
+    },
+    {
+      "id": "wer-system-reports",
+      "name": "Error reports (system)",
+      "category": "diagnostics",
+      "description": "Queued and archived Windows Error Reporting files for the whole machine.",
+      "risk": "safe",
+      "default_selected": true,
+      "scope": "machine",
+      "requires_elevation": true,
+      "regenerates": true,
+      "source": "microsoft-docs",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%ProgramData%\\Microsoft\\Windows\\WER\\**"
+        }
+      ]
+    },
+    {
+      "id": "cbs-logs",
+      "name": "Component servicing logs",
+      "category": "system-logs",
+      "description": "Old CBS log files written by Windows servicing. The current CBS.log is kept.",
+      "risk": "safe",
+      "default_selected": true,
+      "scope": "machine",
+      "requires_elevation": true,
+      "regenerates": true,
+      "source": "windows-convention",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%SystemRoot%\\Logs\\CBS\\*.log",
+          "exclude": [
+            "CBS.log"
+          ],
+          "min_age_hours": 168
+        },
+        {
+          "type": "glob",
+          "path": "%SystemRoot%\\Logs\\CBS\\*.cab",
+          "min_age_hours": 168
+        }
+      ]
+    },
+    {
+      "id": "thumbnail-cache",
+      "name": "Thumbnail cache",
+      "category": "shell-cache",
+      "description": "Cached picture and video previews that File Explorer shows. Rebuilt the next time you open a folder. Explorer keeps these files open, so FusionPC only cleans them while Explorer is not running, and never closes Explorer for you.",
+      "risk": "low",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "explorer.exe"
+      ],
+      "regenerates": true,
+      "side_effects": "Folders with many images are slower to show once.",
+      "source": "windows-convention",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\Windows\\Explorer\\thumbcache_*.db"
+        }
+      ]
+    },
+    {
+      "id": "icon-cache",
+      "name": "Icon cache",
+      "category": "shell-cache",
+      "description": "Cached icons. Use this if icons look wrong or outdated. Explorer keeps these files open, so FusionPC only cleans them while Explorer is not running; it never closes Explorer for you.",
+      "risk": "low",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "explorer.exe"
+      ],
+      "regenerates": true,
+      "side_effects": "Desktop and folder icons may blank for a moment while they rebuild.",
+      "source": "windows-convention",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\IconCache.db"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\Windows\\Explorer\\iconcache_*.db"
+        }
+      ]
+    },
+    {
+      "id": "inet-cache",
+      "name": "Internet cache (WinINet)",
+      "category": "shell-cache",
+      "description": "Cached web content used by Windows components and older apps.",
+      "risk": "safe",
+      "default_selected": true,
+      "scope": "user",
+      "regenerates": true,
+      "source": "windows-convention",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\Windows\\INetCache\\**"
+        }
+      ]
+    },
+    {
+      "id": "d3d-shader-cache",
+      "name": "DirectX shader cache",
+      "category": "gpu-cache",
+      "description": "Compiled shaders that games and apps cache. Rebuilt on next launch.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "user",
+      "regenerates": true,
+      "side_effects": "Games may stutter or load slower the first time after clearing.",
+      "source": "vendor-docs",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\D3DSCache\\**"
+        }
+      ]
+    },
+    {
+      "id": "nvidia-shader-cache",
+      "name": "NVIDIA shader cache",
+      "category": "gpu-cache",
+      "description": "Shader caches written by the NVIDIA driver.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "user",
+      "regenerates": true,
+      "side_effects": "Games may stutter or load slower the first time after clearing.",
+      "source": "vendor-docs",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\NVIDIA\\DXCache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\NVIDIA\\GLCache\\**"
+        }
+      ]
+    },
+    {
+      "id": "amd-shader-cache",
+      "name": "AMD shader cache",
+      "category": "gpu-cache",
+      "description": "Shader caches written by the AMD driver.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "user",
+      "regenerates": true,
+      "side_effects": "Games may stutter or load slower the first time after clearing.",
+      "source": "vendor-docs",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\AMD\\DxCache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\AMD\\GLCache\\**"
+        }
+      ]
+    },
+    {
+      "id": "windows-update-download",
+      "name": "Windows Update download cache",
+      "category": "windows-update",
+      "description": "Update files already downloaded and installed. Windows downloads again if it needs them.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "machine",
+      "requires_elevation": true,
+      "requires_stopped_services": [
+        "wuauserv",
+        "bits"
+      ],
+      "regenerates": true,
+      "side_effects": "A pending update may re-download.",
+      "source": "microsoft-docs",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%SystemRoot%\\SoftwareDistribution\\Download\\**"
+        }
+      ]
+    },
+    {
+      "id": "delivery-optimization-cache",
+      "name": "Delivery Optimization cache",
+      "category": "windows-update",
+      "description": "Update and Store files cached for sharing with other PCs.",
+      "risk": "safe",
+      "default_selected": true,
+      "scope": "machine",
+      "requires_elevation": true,
+      "regenerates": true,
+      "source": "microsoft-docs",
+      "reference": "https://learn.microsoft.com/powershell/module/deliveryoptimization/delete-deliveryoptimizationcache",
+      "verified": false,
+      "targets": [
+        {
+          "type": "command",
+          "command": [
+            "fusionpc",
+            "disk-cleanup",
+            "Delivery Optimization Files"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "component-store-cleanup",
+      "name": "Windows component store cleanup",
+      "category": "windows-update",
+      "description": "Removes superseded versions of Windows components through DISM. Never delete WinSxS by hand.",
+      "risk": "low",
+      "default_selected": false,
+      "scope": "machine",
+      "requires_elevation": true,
+      "regenerates": false,
+      "side_effects": "Takes several minutes. Without /ResetBase, installed updates stay uninstallable.",
+      "source": "microsoft-docs",
+      "reference": "https://learn.microsoft.com/windows-hardware/manufacture/desktop/clean-up-the-winsxs-folder",
+      "verified": false,
+      "targets": [
+        {
+          "type": "command",
+          "command": [
+            "dism.exe",
+            "/Online",
+            "/Cleanup-Image",
+            "/StartComponentCleanup"
+          ],
+          "analyze_command": [
+            "dism.exe",
+            "/Online",
+            "/Cleanup-Image",
+            "/AnalyzeComponentStore"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "previous-windows",
+      "name": "Previous Windows installation",
+      "category": "windows-features",
+      "description": "Windows.old, kept after an upgrade so you can roll back. Windows removes it automatically after about 10 days.",
+      "risk": "high",
+      "default_selected": false,
+      "scope": "machine",
+      "requires_elevation": true,
+      "regenerates": false,
+      "side_effects": "You can no longer roll back to the previous Windows version.",
+      "source": "microsoft-docs",
+      "verified": false,
+      "targets": [
+        {
+          "type": "command",
+          "command": [
+            "fusionpc",
+            "disk-cleanup",
+            "Previous Installations"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "recycle-bin",
+      "name": "Recycle Bin",
+      "category": "recycle-bin",
+      "description": "Files you already deleted and can still restore.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "regenerates": false,
+      "side_effects": "Files in the bin cannot be restored afterwards.",
+      "source": "microsoft-docs",
+      "reference": "https://learn.microsoft.com/windows/win32/api/shellapi/nf-shellapi-shemptyrecyclebinw",
+      "verified": false,
+      "targets": [
+        {
+          "type": "recycle_bin"
+        }
+      ]
+    },
+    {
+      "id": "prefetch",
+      "name": "Prefetch files",
+      "category": "system-temp",
+      "description": "Launch hints Windows uses to start apps faster. Rebuilt automatically.",
+      "risk": "low",
+      "default_selected": false,
+      "scope": "machine",
+      "requires_elevation": true,
+      "regenerates": true,
+      "side_effects": "Apps start slightly slower until Windows relearns your usage. Freed space is usually tiny.",
+      "source": "windows-convention",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%SystemRoot%\\Prefetch\\*.pf"
+        }
+      ]
+    },
+    {
+      "id": "chrome-cache",
+      "name": "Google Chrome cache",
+      "category": "browser",
+      "description": "Cached pages, scripts, and compiled code. Does not touch passwords, cookies, history, or bookmarks.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "user",
+      "requires_closed": [
+        "chrome.exe"
+      ],
+      "regenerates": true,
+      "side_effects": "Sites load slower once after clearing.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Cache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Code Cache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\GPUCache\\**"
+        }
+      ]
+    },
+    {
+      "id": "edge-cache",
+      "name": "Microsoft Edge cache",
+      "category": "browser",
+      "description": "Cached pages, scripts, and compiled code. Does not touch passwords, cookies, history, or favorites.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "user",
+      "requires_closed": [
+        "msedge.exe"
+      ],
+      "regenerates": true,
+      "side_effects": "Sites load slower once after clearing.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Cache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Code Cache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\GPUCache\\**"
+        }
+      ]
+    },
+    {
+      "id": "brave-cache",
+      "name": "Brave cache",
+      "category": "browser",
+      "description": "Cached pages, scripts, and compiled code. Does not touch passwords, cookies, history, or bookmarks.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "user",
+      "requires_closed": [
+        "brave.exe"
+      ],
+      "regenerates": true,
+      "side_effects": "Sites load slower once after clearing.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Cache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Code Cache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\GPUCache\\**"
+        }
+      ]
+    },
+    {
+      "id": "firefox-cache",
+      "name": "Firefox cache",
+      "category": "browser",
+      "description": "Cached pages and media. Does not touch passwords, cookies, history, or bookmarks.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "user",
+      "requires_closed": [
+        "firefox.exe"
+      ],
+      "regenerates": true,
+      "side_effects": "Sites load slower once after clearing.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles\\*\\cache2\\**"
+        }
+      ]
+    },
+    {
+      "id": "vscode-cache",
+      "name": "Visual Studio Code cache",
+      "category": "apps",
+      "description": "Cached data and compiled code. Settings, extensions, and workspaces are not touched.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "user",
+      "requires_closed": [
+        "Code.exe"
+      ],
+      "regenerates": true,
+      "side_effects": "VS Code starts a little slower once.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Code\\Cache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Code\\CachedData\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Code\\Code Cache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Code\\GPUCache\\**"
+        }
+      ]
+    },
+    {
+      "id": "discord-cache",
+      "name": "Discord cache",
+      "category": "apps",
+      "description": "Cached images and compiled code. Your account and settings are not touched.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "user",
+      "requires_closed": [
+        "Discord.exe"
+      ],
+      "regenerates": true,
+      "side_effects": "Images reload from the network once.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\discord\\Cache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\discord\\Code Cache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\discord\\GPUCache\\**"
+        }
+      ]
+    },
+    {
+      "id": "npm-cache",
+      "name": "npm package cache",
+      "category": "developer",
+      "description": "Downloaded npm packages. npm fetches them again when needed.",
+      "risk": "low",
+      "default_selected": false,
+      "scope": "user",
+      "regenerates": true,
+      "side_effects": "Offline installs stop working until packages are downloaded again.",
+      "source": "vendor-docs",
+      "reference": "https://docs.npmjs.com/cli/commands/npm-cache",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\npm-cache\\**"
+        }
+      ]
+    },
+    {
+      "id": "pip-cache",
+      "name": "pip package cache",
+      "category": "developer",
+      "description": "Downloaded Python wheels and HTTP responses.",
+      "risk": "low",
+      "default_selected": false,
+      "scope": "user",
+      "regenerates": true,
+      "side_effects": "Offline installs stop working until packages are downloaded again.",
+      "source": "vendor-docs",
+      "reference": "https://pip.pypa.io/en/stable/cli/pip_cache/",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\pip\\Cache\\**"
+        }
+      ]
+    },
+    {
+      "id": "nuget-http-cache",
+      "name": "NuGet HTTP cache",
+      "category": "developer",
+      "description": "Cached NuGet feed responses. Installed packages are in the global packages folder and are kept.",
+      "risk": "low",
+      "default_selected": false,
+      "scope": "user",
+      "regenerates": true,
+      "source": "vendor-docs",
+      "reference": "https://learn.microsoft.com/nuget/consume-packages/managing-the-global-packages-and-cache-folders",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\NuGet\\v3-cache\\**"
+        }
+      ]
+    },
+    {
+      "id": "cargo-registry-cache",
+      "name": "Cargo downloaded crates (archives)",
+      "category": "developer",
+      "description": "Downloaded .crate archives. Extracted sources and your builds are kept; Cargo downloads archives again if needed.",
+      "risk": "low",
+      "default_selected": false,
+      "scope": "user",
+      "regenerates": true,
+      "side_effects": "Offline builds may fail until crates are downloaded again.",
+      "source": "vendor-docs",
+      "reference": "https://doc.rust-lang.org/cargo/guide/cargo-home.html",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%USERPROFILE%\\.cargo\\registry\\cache\\**"
+        }
+      ]
+    },
+    {
+      "id": "hibernation-file",
+      "name": "Hibernation file",
+      "category": "windows-features",
+      "description": "hiberfil.sys, roughly the size of your RAM. Disabling it also turns off hibernate and Fast Startup.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "machine",
+      "requires_elevation": true,
+      "regenerates": false,
+      "side_effects": "Hibernate and Fast Startup stop working. Re-enable with powercfg /hibernate on.",
+      "source": "microsoft-docs",
+      "reference": "https://learn.microsoft.com/windows-hardware/design/device-experiences/powercfg-command-line-options",
+      "verified": false,
+      "targets": [
+        {
+          "type": "command",
+          "command": [
+            "fusionpc",
+            "hibernate",
+            "off"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "opera-cache",
+      "name": "Opera cache",
+      "category": "browser",
+      "description": "Cached pages, scripts, and compiled code. Does not touch passwords, cookies, history, or bookmarks.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "user",
+      "requires_closed": [
+        "opera.exe"
+      ],
+      "regenerates": true,
+      "side_effects": "Sites load slower once after clearing.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Opera Software\\Opera Stable\\Cache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Opera Software\\Opera Stable\\Code Cache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Opera Software\\Opera Stable\\GPUCache\\**"
+        }
+      ]
+    },
+    {
+      "id": "opera-gx-cache",
+      "name": "Opera GX cache",
+      "category": "browser",
+      "description": "Cached pages, scripts, and compiled code. Does not touch passwords, cookies, history, or bookmarks.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "user",
+      "requires_closed": [
+        "opera.exe"
+      ],
+      "regenerates": true,
+      "side_effects": "Sites load slower once after clearing.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Opera Software\\Opera GX Stable\\Cache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Opera Software\\Opera GX Stable\\Code Cache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Opera Software\\Opera GX Stable\\GPUCache\\**"
+        }
+      ]
+    },
+    {
+      "id": "vivaldi-cache",
+      "name": "Vivaldi cache",
+      "category": "browser",
+      "description": "Cached pages, scripts, and compiled code. Does not touch passwords, cookies, history, or bookmarks.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "user",
+      "requires_closed": [
+        "vivaldi.exe"
+      ],
+      "regenerates": true,
+      "side_effects": "Sites load slower once after clearing.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\Cache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\Code Cache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\GPUCache\\**"
+        }
+      ]
+    },
+    {
+      "id": "browser-crash-reports",
+      "name": "Browser crash reports",
+      "category": "browser",
+      "description": "Crash reports that Chrome, Edge and Brave keep after a crash.",
+      "risk": "safe",
+      "default_selected": true,
+      "scope": "user",
+      "regenerates": true,
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\Crashpad\\reports\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\Crashpad\\reports\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\Crashpad\\reports\\**"
+        }
+      ]
+    },
+    {
+      "id": "recent-documents",
+      "name": "Recent files shortcuts",
+      "category": "shell-cache",
+      "description": "The shortcuts behind Recent files in File Explorer and the Start menu. Your files are not touched, only the list of what you opened.",
+      "risk": "low",
+      "default_selected": false,
+      "scope": "user",
+      "regenerates": true,
+      "side_effects": "Recent files lists start empty.",
+      "source": "windows-convention",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Microsoft\\Windows\\Recent\\*.lnk"
+        }
+      ]
+    },
+    {
+      "id": "jump-lists",
+      "name": "Jump lists",
+      "category": "shell-cache",
+      "description": "The recent and pinned items that appear when you right-click an app in the taskbar. Pinned items are removed too.",
+      "risk": "low",
+      "default_selected": false,
+      "scope": "user",
+      "regenerates": true,
+      "side_effects": "Pinned items in jump lists are lost.",
+      "source": "windows-convention",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Microsoft\\Windows\\Recent\\AutomaticDestinations\\*"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Microsoft\\Windows\\Recent\\CustomDestinations\\*"
+        }
+      ]
+    },
+    {
+      "id": "windows-update-logs",
+      "name": "Windows Update logs",
+      "category": "system-logs",
+      "description": "Trace logs Windows Update writes while it works.",
+      "risk": "safe",
+      "default_selected": true,
+      "scope": "machine",
+      "requires_elevation": true,
+      "regenerates": true,
+      "source": "windows-convention",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%SystemRoot%\\Logs\\WindowsUpdate\\**",
+          "min_age_hours": 24
+        }
+      ]
+    },
+    {
+      "id": "dism-logs",
+      "name": "DISM logs",
+      "category": "system-logs",
+      "description": "Logs from Windows component servicing. Kept for a week.",
+      "risk": "safe",
+      "default_selected": true,
+      "scope": "machine",
+      "requires_elevation": true,
+      "regenerates": true,
+      "source": "windows-convention",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%SystemRoot%\\Logs\\DISM\\*.log",
+          "min_age_hours": 168
+        }
+      ]
+    },
+    {
+      "id": "live-kernel-reports",
+      "name": "Live kernel reports",
+      "category": "diagnostics",
+      "description": "Diagnostic snapshots Windows takes when a driver misbehaves without crashing.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "machine",
+      "requires_elevation": true,
+      "regenerates": true,
+      "source": "windows-convention",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%SystemRoot%\\LiveKernelReports\\**",
+          "min_age_hours": 24
+        }
+      ]
+    },
+    {
+      "id": "store-cache",
+      "name": "Microsoft Store cache",
+      "category": "apps",
+      "description": "Temporary files of the Microsoft Store app. Your apps and purchases are not touched.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "user",
+      "requires_closed": [
+        "WinStore.App.exe"
+      ],
+      "regenerates": true,
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Packages\\Microsoft.WindowsStore_8wekyb3d8bbwe\\LocalCache\\**"
+        }
+      ]
+    },
+    {
+      "id": "onedrive-logs",
+      "name": "OneDrive logs",
+      "category": "apps",
+      "description": "Log files OneDrive writes about syncing. Your files and settings are not touched.",
+      "risk": "safe",
+      "default_selected": true,
+      "scope": "user",
+      "regenerates": true,
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\OneDrive\\logs\\**"
+        }
+      ]
+    },
+    {
+      "id": "teams-cache",
+      "name": "Microsoft Teams cache",
+      "category": "apps",
+      "description": "Cached images, scripts and compiled code of the classic Teams app. Your account is not touched.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "user",
+      "requires_closed": [
+        "Teams.exe"
+      ],
+      "regenerates": true,
+      "side_effects": "Images reload once.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Microsoft\\Teams\\Cache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Microsoft\\Teams\\Code Cache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Microsoft\\Teams\\GPUCache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Microsoft\\Teams\\blob_storage\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Microsoft\\Teams\\tmp\\**"
+        }
+      ]
+    },
+    {
+      "id": "slack-cache",
+      "name": "Slack cache",
+      "category": "apps",
+      "description": "Cached images, scripts and compiled code. Your account is not touched.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "user",
+      "requires_closed": [
+        "slack.exe"
+      ],
+      "regenerates": true,
+      "side_effects": "Images reload once.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Slack\\Cache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Slack\\Code Cache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Slack\\GPUCache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Slack\\Service Worker\\CacheStorage\\**"
+        }
+      ]
+    },
+    {
+      "id": "zoom-logs",
+      "name": "Zoom logs",
+      "category": "apps",
+      "description": "Log files Zoom writes about meetings.",
+      "risk": "safe",
+      "default_selected": true,
+      "scope": "user",
+      "requires_closed": [
+        "Zoom.exe"
+      ],
+      "regenerates": true,
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Zoom\\logs\\**"
+        }
+      ]
+    },
+    {
+      "id": "spotify-cache",
+      "name": "Spotify cache",
+      "category": "apps",
+      "description": "Streaming cache that Spotify keeps to replay songs quickly. Offline downloads and your account are not touched.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "user",
+      "requires_closed": [
+        "Spotify.exe"
+      ],
+      "regenerates": true,
+      "side_effects": "Recently played songs stream again once.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Spotify\\Data\\**"
+        }
+      ]
+    },
+    {
+      "id": "steam-web-cache",
+      "name": "Steam web cache",
+      "category": "apps",
+      "description": "Pages and images cached by the Steam client's built-in browser. Games and saves are not touched.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "user",
+      "requires_closed": [
+        "steam.exe"
+      ],
+      "regenerates": true,
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Steam\\htmlcache\\**"
+        }
+      ]
+    },
+    {
+      "id": "epic-launcher-cache",
+      "name": "Epic Games Launcher cache",
+      "category": "apps",
+      "description": "Web cache and logs of the Epic Games Launcher. Games and saves are not touched.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "user",
+      "requires_closed": [
+        "EpicGamesLauncher.exe"
+      ],
+      "regenerates": true,
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\webcache*\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\Logs\\**"
+        }
+      ]
+    },
+    {
+      "id": "adobe-media-cache",
+      "name": "Adobe media cache",
+      "category": "apps",
+      "description": "Preview and audio peak files that Premiere Pro, After Effects and Media Encoder rebuild when a project is opened.",
+      "risk": "low",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "Adobe Premiere Pro.exe",
+        "AfterFX.exe",
+        "Adobe Media Encoder.exe"
+      ],
+      "regenerates": true,
+      "side_effects": "Projects take longer to open once while previews are rebuilt.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Adobe\\Common\\Media Cache Files\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Adobe\\Common\\Media Cache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Adobe\\Common\\Peak Files\\**"
+        }
+      ]
+    },
+    {
+      "id": "java-cache",
+      "name": "Java cache",
+      "category": "apps",
+      "description": "Applets and Web Start downloads that Java keeps.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "user",
+      "regenerates": true,
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%USERPROFILE%\\AppData\\LocalLow\\Sun\\Java\\Deployment\\cache\\**"
+        }
+      ]
+    },
+    {
+      "id": "yarn-cache",
+      "name": "Yarn package cache",
+      "category": "developer",
+      "description": "Downloaded Yarn packages. Yarn fetches them again when needed.",
+      "risk": "low",
+      "default_selected": false,
+      "scope": "user",
+      "regenerates": true,
+      "side_effects": "Offline installs stop working until packages are downloaded again.",
+      "source": "vendor-docs",
+      "reference": "https://classic.yarnpkg.com/en/docs/cli/cache",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Yarn\\Cache\\**"
+        }
+      ]
+    },
+    {
+      "id": "go-build-cache",
+      "name": "Go build cache",
+      "category": "developer",
+      "description": "Compiled packages that the Go tool reuses. Rebuilt on the next build.",
+      "risk": "low",
+      "default_selected": false,
+      "scope": "user",
+      "regenerates": true,
+      "side_effects": "The next build is slower.",
+      "source": "vendor-docs",
+      "reference": "https://pkg.go.dev/cmd/go#hdr-Build_and_test_caching",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\go-build\\**"
+        }
+      ]
+    },
+    {
+      "id": "composer-cache",
+      "name": "Composer cache",
+      "category": "developer",
+      "description": "Downloaded PHP packages. Composer fetches them again when needed.",
+      "risk": "low",
+      "default_selected": false,
+      "scope": "user",
+      "regenerates": true,
+      "side_effects": "Offline installs stop working until packages are downloaded again.",
+      "source": "vendor-docs",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Composer\\cache\\**"
+        }
+      ]
+    },
+    {
+      "id": "gradle-caches",
+      "name": "Gradle caches",
+      "category": "developer",
+      "description": "Downloaded dependencies and build outputs of Gradle. Rebuilt or downloaded again on the next build.",
+      "risk": "low",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "java.exe"
+      ],
+      "regenerates": true,
+      "side_effects": "The next build is much slower and needs the network.",
+      "source": "vendor-docs",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%USERPROFILE%\\.gradle\\caches\\**"
+        }
+      ]
+    },
+    {
+      "id": "visual-studio-cache",
+      "name": "Visual Studio caches",
+      "category": "developer",
+      "description": "Component model and designer caches that Visual Studio rebuilds at the next start.",
+      "risk": "low",
+      "default_selected": true,
+      "scope": "user",
+      "requires_closed": [
+        "devenv.exe"
+      ],
+      "regenerates": true,
+      "side_effects": "Visual Studio starts slower once.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\VisualStudio\\*\\ComponentModelCache\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\VisualStudio\\*\\Designer\\ShadowCache\\**"
+        }
+      ]
+    },
+    {
+      "id": "jetbrains-caches",
+      "name": "JetBrains IDE caches",
+      "category": "developer",
+      "description": "Index and compilation caches of IntelliJ-based IDEs. Rebuilt when a project is opened. Settings are not touched.",
+      "risk": "low",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "idea64.exe",
+        "pycharm64.exe",
+        "webstorm64.exe",
+        "rider64.exe",
+        "clion64.exe",
+        "goland64.exe",
+        "studio64.exe"
+      ],
+      "regenerates": true,
+      "side_effects": "Projects re-index when opened, which takes a while.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\JetBrains\\*\\caches\\**"
+        }
+      ]
+    },
+    {
+      "id": "dns-cache",
+      "name": "DNS cache",
+      "category": "system-logs",
+      "description": "The list of website addresses Windows remembers. Rebuilt as you browse; useful when a site will not load after a change.",
+      "risk": "safe",
+      "default_selected": false,
+      "scope": "machine",
+      "requires_elevation": true,
+      "regenerates": true,
+      "side_effects": "The first visit to each site looks the address up again.",
+      "source": "microsoft-docs",
+      "verified": false,
+      "targets": [
+        {
+          "type": "command",
+          "command": [
+            "fusionpc",
+            "flush-dns"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "chrome-history",
+      "name": "Google Chrome browsing history",
+      "category": "browser",
+      "description": "The list of pages you visited, your download list and the most-visited sites on the new-tab page. Bookmarks and passwords are not touched.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "chrome.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "Address-bar suggestions from your history are lost.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\History*"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Top Sites*"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Visited Links"
+        }
+      ]
+    },
+    {
+      "id": "chrome-cookies",
+      "name": "Google Chrome cookies",
+      "category": "browser",
+      "description": "Cookies that sites use to remember you. Bookmarks, history and passwords are not touched.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "chrome.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "You are signed out of most websites.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Network\\Cookies*"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Cookies*"
+        }
+      ]
+    },
+    {
+      "id": "chrome-sessions",
+      "name": "Google Chrome open-tab sessions",
+      "category": "browser",
+      "description": "The saved list of tabs used to restore your last session after a crash or restart.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "chrome.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "Restoring the previous session no longer works.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Sessions\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Current Session"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Current Tabs"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Last Session"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Last Tabs"
+        }
+      ]
+    },
+    {
+      "id": "edge-history",
+      "name": "Microsoft Edge browsing history",
+      "category": "browser",
+      "description": "The list of pages you visited, your download list and the most-visited sites on the new-tab page. Bookmarks and passwords are not touched.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "msedge.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "Address-bar suggestions from your history are lost.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\History*"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Top Sites*"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Visited Links"
+        }
+      ]
+    },
+    {
+      "id": "edge-cookies",
+      "name": "Microsoft Edge cookies",
+      "category": "browser",
+      "description": "Cookies that sites use to remember you. Bookmarks, history and passwords are not touched.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "msedge.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "You are signed out of most websites.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Network\\Cookies*"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Cookies*"
+        }
+      ]
+    },
+    {
+      "id": "edge-sessions",
+      "name": "Microsoft Edge open-tab sessions",
+      "category": "browser",
+      "description": "The saved list of tabs used to restore your last session after a crash or restart.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "msedge.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "Restoring the previous session no longer works.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Sessions\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Current Session"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Current Tabs"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Last Session"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Last Tabs"
+        }
+      ]
+    },
+    {
+      "id": "brave-history",
+      "name": "Brave browsing history",
+      "category": "browser",
+      "description": "The list of pages you visited, your download list and the most-visited sites on the new-tab page. Bookmarks and passwords are not touched.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "brave.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "Address-bar suggestions from your history are lost.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\History*"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Top Sites*"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Visited Links"
+        }
+      ]
+    },
+    {
+      "id": "brave-cookies",
+      "name": "Brave cookies",
+      "category": "browser",
+      "description": "Cookies that sites use to remember you. Bookmarks, history and passwords are not touched.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "brave.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "You are signed out of most websites.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Network\\Cookies*"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Cookies*"
+        }
+      ]
+    },
+    {
+      "id": "brave-sessions",
+      "name": "Brave open-tab sessions",
+      "category": "browser",
+      "description": "The saved list of tabs used to restore your last session after a crash or restart.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "brave.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "Restoring the previous session no longer works.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Sessions\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Current Session"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Current Tabs"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Last Session"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Last Tabs"
+        }
+      ]
+    },
+    {
+      "id": "xta-cache",
+      "name": "x86 and x64 emulation cache",
+      "category": "system-temp",
+      "description": "Translated copies of x86 and x64 programs that Windows on Arm keeps so they start faster. Windows rebuilds them the next time each program runs.",
+      "risk": "low",
+      "default_selected": false,
+      "scope": "machine",
+      "requires_elevation": true,
+      "architectures": [
+        "arm64"
+      ],
+      "regenerates": true,
+      "side_effects": "Emulated programs start a little slower the first time afterwards.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%SystemRoot%\\XtaCache\\**"
+        }
+      ]
+    },
+    {
+      "id": "opera-history",
+      "name": "Opera browsing history",
+      "category": "browser",
+      "description": "The list of pages you visited and your download list. Bookmarks and passwords are not touched.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "opera.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "Address-bar suggestions from your history are lost.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Opera Software\\Opera Stable\\History*"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Opera Software\\Opera Stable\\Top Sites*"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Opera Software\\Opera Stable\\Visited Links"
+        }
+      ]
+    },
+    {
+      "id": "opera-cookies",
+      "name": "Opera cookies",
+      "category": "browser",
+      "description": "Cookies that sites use to remember you. Bookmarks, history and passwords are not touched.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "opera.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "You are signed out of most websites.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Opera Software\\Opera Stable\\Network\\Cookies*"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Opera Software\\Opera Stable\\Cookies*"
+        }
+      ]
+    },
+    {
+      "id": "opera-sessions",
+      "name": "Opera open-tab sessions",
+      "category": "browser",
+      "description": "The saved list of tabs used to restore your last session.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "opera.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "Restoring the previous session no longer works.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Opera Software\\Opera Stable\\Sessions\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Opera Software\\Opera Stable\\Current Session"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Opera Software\\Opera Stable\\Current Tabs"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Opera Software\\Opera Stable\\Last Session"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Opera Software\\Opera Stable\\Last Tabs"
+        }
+      ]
+    },
+    {
+      "id": "opera-gx-history",
+      "name": "Opera GX browsing history",
+      "category": "browser",
+      "description": "The list of pages you visited and your download list. Bookmarks and passwords are not touched.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "opera.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "Address-bar suggestions from your history are lost.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Opera Software\\Opera GX Stable\\History*"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Opera Software\\Opera GX Stable\\Top Sites*"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Opera Software\\Opera GX Stable\\Visited Links"
+        }
+      ]
+    },
+    {
+      "id": "opera-gx-cookies",
+      "name": "Opera GX cookies",
+      "category": "browser",
+      "description": "Cookies that sites use to remember you. Bookmarks, history and passwords are not touched.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "opera.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "You are signed out of most websites.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Opera Software\\Opera GX Stable\\Network\\Cookies*"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Opera Software\\Opera GX Stable\\Cookies*"
+        }
+      ]
+    },
+    {
+      "id": "opera-gx-sessions",
+      "name": "Opera GX open-tab sessions",
+      "category": "browser",
+      "description": "The saved list of tabs used to restore your last session.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "opera.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "Restoring the previous session no longer works.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Opera Software\\Opera GX Stable\\Sessions\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Opera Software\\Opera GX Stable\\Current Session"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Opera Software\\Opera GX Stable\\Current Tabs"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Opera Software\\Opera GX Stable\\Last Session"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Opera Software\\Opera GX Stable\\Last Tabs"
+        }
+      ]
+    },
+    {
+      "id": "vivaldi-history",
+      "name": "Vivaldi browsing history",
+      "category": "browser",
+      "description": "The list of pages you visited and your download list. Bookmarks and passwords are not touched.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "vivaldi.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "Address-bar suggestions from your history are lost.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\History*"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\Top Sites*"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\Visited Links"
+        }
+      ]
+    },
+    {
+      "id": "vivaldi-cookies",
+      "name": "Vivaldi cookies",
+      "category": "browser",
+      "description": "Cookies that sites use to remember you. Bookmarks, history and passwords are not touched.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "vivaldi.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "You are signed out of most websites.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\Network\\Cookies*"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\Cookies*"
+        }
+      ]
+    },
+    {
+      "id": "vivaldi-sessions",
+      "name": "Vivaldi open-tab sessions",
+      "category": "browser",
+      "description": "The saved list of tabs used to restore your last session.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "vivaldi.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "Restoring the previous session no longer works.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\Sessions\\**"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\Current Session"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\Current Tabs"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\Last Session"
+        },
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\Last Tabs"
+        }
+      ]
+    },
+    {
+      "id": "firefox-cookies",
+      "name": "Firefox cookies",
+      "category": "browser",
+      "description": "Cookies that sites use to remember you. Bookmarks, history and passwords are not touched.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "firefox.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "You are signed out of most websites.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Mozilla\\Firefox\\Profiles\\*\\cookies.sqlite*"
+        }
+      ]
+    },
+    {
+      "id": "firefox-sessions",
+      "name": "Firefox open-tab sessions",
+      "category": "browser",
+      "description": "The saved list of tabs used to restore your last session.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "firefox.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "Restoring the previous session no longer works.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Mozilla\\Firefox\\Profiles\\*\\sessionstore.jsonlz4"
+        },
+        {
+          "type": "glob",
+          "path": "%APPDATA%\\Mozilla\\Firefox\\Profiles\\*\\sessionstore-backups\\**"
+        }
+      ]
+    },
+    {
+      "id": "chrome-form-data",
+      "name": "Google Chrome autofill data",
+      "category": "browser",
+      "description": "Saved form entries, addresses, cards you let the browser fill in, and custom search engines. Passwords and bookmarks are not in this file.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "chrome.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "Autofill suggestions, saved addresses and added search engines are lost.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Web Data*"
+        }
+      ]
+    },
+    {
+      "id": "edge-form-data",
+      "name": "Microsoft Edge autofill data",
+      "category": "browser",
+      "description": "Saved form entries, addresses, cards you let the browser fill in, and custom search engines. Passwords and bookmarks are not in this file.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "msedge.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "Autofill suggestions, saved addresses and added search engines are lost.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Web Data*"
+        }
+      ]
+    },
+    {
+      "id": "brave-form-data",
+      "name": "Brave autofill data",
+      "category": "browser",
+      "description": "Saved form entries, addresses, cards you let the browser fill in, and custom search engines. Passwords and bookmarks are not in this file.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "requires_closed": [
+        "brave.exe"
+      ],
+      "regenerates": false,
+      "side_effects": "Autofill suggestions, saved addresses and added search engines are lost.",
+      "source": "observed",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Web Data*"
+        }
+      ]
+    },
+    {
+      "id": "event-logs",
+      "name": "Windows event logs",
+      "category": "system-logs",
+      "description": "The Application, System, Setup, PowerShell and Windows Update event logs. The Security log is never cleared.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "machine",
+      "requires_elevation": true,
+      "regenerates": false,
+      "side_effects": "Past errors and warnings are gone, which makes troubleshooting an earlier problem harder.",
+      "source": "microsoft-docs",
+      "verified": false,
+      "targets": [
+        {
+          "type": "command",
+          "command": [
+            "fusionpc",
+            "clear-event-log",
+            "Application"
+          ]
+        },
+        {
+          "type": "command",
+          "command": [
+            "fusionpc",
+            "clear-event-log",
+            "System"
+          ]
+        },
+        {
+          "type": "command",
+          "command": [
+            "fusionpc",
+            "clear-event-log",
+            "Setup"
+          ]
+        },
+        {
+          "type": "command",
+          "command": [
+            "fusionpc",
+            "clear-event-log",
+            "Windows PowerShell"
+          ]
+        },
+        {
+          "type": "command",
+          "command": [
+            "fusionpc",
+            "clear-event-log",
+            "Microsoft-Windows-WindowsUpdateClient/Operational"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "old-downloads",
+      "name": "Old downloads",
+      "category": "old-files",
+      "description": "Files and folders in your Downloads folder that have not changed for over a year (installers are listed separately). They go to the Recycle Bin, so you can still get them back.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "regenerates": false,
+      "side_effects": "These are your own files. Look through the list before you select this rule; anything you still want should be moved out of Downloads or added to your exclusions.",
+      "delete_mode": "recycle",
+      "source": "windows-convention",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%USERPROFILE%\\Downloads\\*",
+          "contents_only": false,
+          "min_age_hours": 8760,
+          "exclude": [
+            "*.exe",
+            "*.msi",
+            "*.msix",
+            "*.appx"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "old-installers",
+      "name": "Old installers in Downloads",
+      "category": "old-files",
+      "description": "Installer files (.exe, .msi, .msix) in your Downloads folder that have not changed for three months. Most are no longer needed once the program is installed. They go to the Recycle Bin.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "regenerates": false,
+      "side_effects": "You will need to download an installer again to reinstall that program.",
+      "delete_mode": "recycle",
+      "source": "windows-convention",
+      "verified": false,
+      "targets": [
+        {
+          "type": "glob",
+          "path": "%USERPROFILE%\\Downloads\\*.exe",
+          "min_age_hours": 2160
+        },
+        {
+          "type": "glob",
+          "path": "%USERPROFILE%\\Downloads\\*.msi",
+          "min_age_hours": 2160
+        },
+        {
+          "type": "glob",
+          "path": "%USERPROFILE%\\Downloads\\*.msix",
+          "min_age_hours": 2160
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+[package]
+name = "fusionpc-app"
+description = "The FusionPC desktop app on egui, with text drawn by DirectWrite"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+rust-version.workspace = true
+
+[[bin]]
+name = "fusionpc"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+fusionpc-core = { path = "../core" }
+fusionpc-win = { path = "../win" }
+# Without egui's bundled fonts: text fields use fonts read from Windows (`text::install_egui_fonts`),
+# and every label is drawn by DirectWrite.
+eframe = { version = "0.37", default-features = false, features = ["wgpu", "accesskit", "clipboard"] }
+# The window handle eframe gives, for the title bar colour (same major version as eframe's).
+raw-window-handle = "0.6"
+# The title bar and taskbar icon, decoded from the app's PNG.
+png = "0.18.1"
+
+[build-dependencies]
+embed-resource = "3.0.12"

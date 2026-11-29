@@ -1,0 +1,10 @@
+/target
+*.log
+
+/dist
+
+# local files, never published
+/ROADMAP.md
+/AGENTS.md
+/CLAUDE.md
+/docs/references/

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- WiX v4 source for the per-user installer. Built in CI:
+       wix build installer/fusionpc.wxs -arch x64   -d Version=0.1.0 -d Source=dist\fusionpc-0.1.0-windows-x64   -o dist\fusionpc-0.1.0-x64.msi
+       wix build installer/fusionpc.wxs -arch arm64 -d Version=0.1.0 -d Source=dist\fusionpc-0.1.0-windows-arm64 -o dist\fusionpc-0.1.0-arm64.msi
+     Everything else in the package folder (licences, notices, guide) is taken whole by the Files
+     element below. Both programs stand alone: nothing else needs installing. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="FusionPC" Manufacturer="FusionPC" Version="$(Version)"
+           UpgradeCode="6c0b9c1e-5a63-4e1d-9f0e-2b7a4b1a7d10" Scope="perUser">
+    <MediaTemplate EmbedCab="yes" />
+    <!-- The app icon, for the Start menu shortcut and Installed apps. -->
+    <Icon Id="fusionpc.ico" SourceFile="$(sys.SOURCEFILEDIR)..\crates\app\assets\fusionpc.ico" />
+    <Property Id="ARPPRODUCTICON" Value="fusionpc.ico" />
+    <!-- A newer installer replaces the installed version (what FusionPC's self-update relies on), and so
+         does one of the same version (a rebuilt or test build), instead of installing a second copy beside it.
+         An older one is refused. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of FusionPC is already installed." />
+    <!-- %LOCALAPPDATA%\Programs\FusionPC, Windows' place for per-user programs; FusionPC's own data stays in
+         %APPDATA%\FusionPC and %LOCALAPPDATA%\FusionPC, which uninstalling leaves alone. -->
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+      <Directory Id="INSTALLFOLDER" Name="FusionPC">
+        <Component Id="AppExe" Guid="*">
+          <File Id="FusionPCApp" Source="$(Source)\fusionpc.exe" KeyPath="yes">
+            <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="FusionPC" Advertise="yes" Icon="fusionpc.ico" />
+          </File>
+          <!-- FusionPC copies WinGet's interface description next to itself when it first uses WinGet
+               (win::winget::metadata_ready); the installer did not put it there, so it removes it by name.
+               Then the folder, so uninstalling leaves nothing. -->
+          <RemoveFile Id="WingetMetadata" Name="Microsoft.Management.Deployment.winmd" On="uninstall" />
+          <RemoveFolder Id="InstallFolder" On="uninstall" />
+        </Component>
+        <Component Id="CliExe" Guid="*">
+          <File Id="FusionPCCli" Source="$(Source)\fusionpc-cli.exe" KeyPath="yes" />
+          <Environment Id="PathEntry" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set" System="no" />
+        </Component>
+      </Directory>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="Everything" Title="FusionPC" Level="1">
+      <ComponentRef Id="AppExe" />
+      <ComponentRef Id="CliExe" />
+      <Files Directory="INSTALLFOLDER" Include="$(Source)\**">
+        <Exclude Files="$(Source)\fusionpc.exe" />
+        <Exclude Files="$(Source)\fusionpc-cli.exe" />
+      </Files>
+    </Feature>
+  </Package>
+</Wix>

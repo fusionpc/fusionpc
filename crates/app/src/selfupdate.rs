@@ -1,0 +1,251 @@
+//! FusionPC's own updates on the About page, as the WinUI app shows them
+//! (`fusionpc_core::updatepage`): the state in a line, one button for the next step (Check for
+//! updates, Download, Install now, or Get it from the release page while releases are not
+//! signed), What's new, and the older unpacked copies an update left behind, removed after the
+//! one question. At start, older copies are trimmed and the feed is asked at most once a day.
+
+use std::sync::mpsc::{Receiver, channel};
+
+use eframe::egui::{self, Ui};
+use fusionpc_core::selfupdate::{OldCopy, State, Status};
+use fusionpc_core::updatepage::{self, UpdateState};
+
+use crate::text::{Ink, Role, Text};
+use crate::theme::Theme;
+use crate::widgets::{Button, Question, card};
+
+/// What the section asks the shell to do.
+pub enum Action {
+    /// Ask this question; a yes goes back through [`SelfUpdate::remove_old`].
+    Ask(Question),
+}
+
+pub struct SelfUpdate {
+    state: UpdateState,
+    job: Option<Receiver<Status>>,
+    trimmed: Option<Receiver<Vec<OldCopy>>>,
+}
+
+impl SelfUpdate {
+    /// What this page is doing that closing FusionPC would cut short, in a few words; `None`
+    /// when nothing is running or only reading.
+    pub fn running_now(&self) -> Option<&'static str> {
+        // Checking for a newer version only reads; anything else it runs changes FusionPC.
+        self.state
+            .busy
+            .filter(|busy| !busy.starts_with("Checking"))
+            .map(|_| "updating FusionPC")
+    }
+
+    /// A newer FusionPC, in a few words, once the check found one.
+    pub fn notice(&self) -> Option<String> {
+        fusionpc_core::updatepage::notice(&self.state)
+    }
+
+    /// Reads what earlier runs remembered, trims older copies and asks the feed if it is due.
+    pub fn start(ctx: &egui::Context) -> Self {
+        let mut page = Self {
+            state: updatepage::load(),
+            job: None,
+            trimmed: None,
+        };
+        let (send, receive) = channel();
+        let repaint = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = send.send(updatepage::trim_old());
+            repaint.request_repaint();
+        });
+        page.trimmed = Some(receive);
+        if updatepage::due(&page.state) {
+            page.run(ctx, "Checking for updates\u{2026}", updatepage::check);
+        }
+        page
+    }
+
+    fn run(&mut self, ctx: &egui::Context, busy: &'static str, job: fn() -> Status) {
+        if self.state.busy.is_some() {
+            return;
+        }
+        self.state.busy = Some(busy);
+        self.state.note = None;
+        let (send, receive) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = send.send(job());
+            ctx.request_repaint();
+        });
+        self.job = Some(receive);
+    }
+
+    /// Moves the older copies to the Recycle Bin, after the person said yes.
+    pub fn remove_old(&mut self) {
+        self.state.note = updatepage::remove_old(&self.state.old);
+        self.state.old = updatepage::read_old();
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, text: &mut Text, t: &Theme) -> Option<Action> {
+        if let Some(job) = &self.job
+            && let Ok(status) = job.try_recv()
+        {
+            self.job = None;
+            self.state.busy = None;
+            self.state.status = status;
+        }
+        if let Some(job) = &self.trimmed
+            && let Ok(old) = job.try_recv()
+        {
+            self.trimmed = None;
+            self.state.old = old;
+        }
+        let idle = self.state.busy.is_none();
+        let installs = updatepage::installs();
+        let page = self
+            .state
+            .status
+            .available()
+            .filter(|r| r.page.starts_with("https://"))
+            .map(|r| (r.version.clone(), r.page.clone()));
+        let mut action = None;
+        ui.add_space(20.0);
+        text.label(
+            ui,
+            "Updates",
+            Role::BodyStrong,
+            Ink::new(t.text, t.window),
+            None,
+        );
+        ui.add_space(8.0);
+        card(ui, t, |ui| {
+            let room = ui.available_width();
+            let on_card = Ink::new(t.text, t.card);
+            let quiet = Ink::new(t.secondary, t.card);
+            let line = self.state.busy.map_or_else(
+                || updatepage::line(&self.state.status, installs),
+                str::to_string,
+            );
+            text.label(ui, &line, Role::Body, on_card, Some(room));
+            let checked = match self.state.status.last_checked {
+                0 => "Never checked.".to_string(),
+                seconds => format!(
+                    "Last checked {}.",
+                    fusionpc_core::dates::Date::local_seconds(seconds.max(0) as u64)
+                ),
+            };
+            let how = if installs {
+                format!(
+                    "{checked} An update is downloaded only when you ask, its checksum and signature are checked, and it installs only when you press Install now."
+                )
+            } else {
+                format!(
+                    "{checked} FusionPC asks its release page once a day whether a newer version exists. Its releases are not signed yet, so it does not download or install them itself: you get the new version from the release page."
+                )
+            };
+            text.label(ui, &how, Role::Caption, quiet, Some(room));
+            if let Some(note) = &self.state.note {
+                text.label(
+                    ui,
+                    note,
+                    Role::Caption,
+                    Ink::new(t.caution, t.card),
+                    Some(room),
+                );
+            }
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let open_page = |url: &str| {
+                    let _ = fusionpc_win::shell_open(url, "");
+                };
+                // One button for the next step, each with its own condition.
+                #[allow(clippy::collapsible_match)]
+                match self.state.status.state {
+                    State::ReadyToDownload | State::ErrorDownloading(_) if !installs => {
+                        if let Some((version, url)) = &page {
+                            let label = format!("Get FusionPC {version}");
+                            if Button::new(&label).accent().show(ui, text, t).clicked() {
+                                open_page(url);
+                            }
+                        }
+                    }
+                    State::ReadyToDownload | State::ErrorDownloading(_) => {
+                        if Button::new("Download")
+                            .accent()
+                            .enabled(idle)
+                            .show(ui, text, t)
+                            .clicked()
+                        {
+                            self.run(
+                                ui.ctx(),
+                                "Downloading and checking the update\u{2026}",
+                                updatepage::download,
+                            );
+                        }
+                    }
+                    State::ReadyToInstall => {
+                        if Button::new("Install now")
+                            .accent()
+                            .enabled(idle)
+                            .show(ui, text, t)
+                            .clicked()
+                        {
+                            match updatepage::install() {
+                                // The installer replaces FusionPC's files, so FusionPC gets out of its way.
+                                Ok(()) => std::process::exit(0),
+                                Err(why) => self.state.note = Some(why),
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                if Button::new("Check for updates")
+                    .enabled(idle)
+                    .show(ui, text, t)
+                    .clicked()
+                {
+                    self.run(ui.ctx(), "Checking for updates\u{2026}", updatepage::check);
+                }
+                if installs
+                    && let Some((_, url)) = &page
+                    && Button::new("What\u{2019}s new").show(ui, text, t).clicked()
+                {
+                    open_page(url);
+                }
+            });
+            if !self.state.old.is_empty() {
+                ui.add_space(10.0);
+                let versions: Vec<&str> =
+                    self.state.old.iter().map(|c| c.version.as_str()).collect();
+                let how = match versions.as_slice() {
+                    [one] => format!(
+                        "FusionPC {one} is kept beside this one, in case you need to go back to it."
+                    ),
+                    _ => format!(
+                        "Older copies of FusionPC are still on this PC: {}.",
+                        versions.join(", ")
+                    ),
+                };
+                text.label(ui, &how, Role::Caption, quiet, Some(room));
+                ui.add_space(6.0);
+                if Button::new("Remove older copies")
+                    .enabled(idle)
+                    .show(ui, text, t)
+                    .clicked()
+                {
+                    let lines = self
+                        .state
+                        .old
+                        .iter()
+                        .map(|c| format!("FusionPC {}", c.version))
+                        .chain(["They go to the Recycle Bin. The copy you are using stays.".into()])
+                        .collect();
+                    action = Some(Action::Ask(Question::new(
+                        "Remove older copies of FusionPC?",
+                        lines,
+                        "Move to Recycle Bin",
+                    )));
+                }
+            }
+        });
+        action
+    }
+}
