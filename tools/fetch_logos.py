@@ -46,6 +46,16 @@ AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) FusionPC-logo-fetch"
 PREFIX = "- `crates/app/assets/logos/"
 
 
+def widths(text):
+    """The widths of the WxH sizes in `text` ("16x16 32x32" gives 16 and 32)."""
+    found = []
+    for word in re.split(r"[^0-9A-Za-z]+", text):
+        width, x, height = word.lower().partition("x")
+        if x and width.isdigit() and height.isdigit():
+            found.append(int(width))
+    return found
+
+
 def notice_line(line):
     """A logo's line in THIRD-PARTY-NOTICES.md as file, name, url and rest, or None for any other line.
 
@@ -139,13 +149,11 @@ def page_icons(homepage):
             try:
                 manifest = json.loads(get(url, 500_000)[0])
                 for icon in manifest.get("icons", []):
-                    sizes = re.findall(r"(?<!\d)(\d+)x\d", icon.get("sizes", ""))
-                    found.append((urllib.parse.urljoin(url, icon["src"]), max(map(int, sizes), default=0)))
+                    found.append((urllib.parse.urljoin(url, icon["src"]), max(widths(icon.get("sizes", "")), default=0)))
             except Exception:
                 pass
         elif "icon" in rel:
-            sizes = re.findall(r"(?<!\d)(\d+)x\d", tag)
-            found.append((url, max(map(int, sizes), default=0)))
+            found.append((url, max(widths(tag), default=0)))
     return found
 
 
