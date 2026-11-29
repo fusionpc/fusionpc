@@ -70,7 +70,7 @@ Pull requests go to `main`; the template lists what a reviewer checks. Releases 
 by a maintainer (`docs/release.md`). Security problems are reported privately (`SECURITY.md`), never in an issue.
 
 Useful commands: `cargo xtask arm64` (Arm64 type-check), `cargo xtask package` (release zip and MSI),
-`cargo xtask version [set V]`, `cargo xtask notices`, `cargo xtask guide`, `cargo xtask cli-reference`.
+`cargo xtask coverage` (LCOV report in `target/coverage`), `cargo xtask version [set V]`, `cargo xtask notices`, `cargo xtask guide`, `cargo xtask cli-reference`.
 
 The running app locks `target\debug\fusionpc.exe`; to build while it runs, build into another folder
 (`set CARGO_TARGET_DIR=...`).

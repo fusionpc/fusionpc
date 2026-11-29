@@ -251,8 +251,10 @@ fn shred_file(path: &Path, passes: u8, cancel: &AtomicBool) -> io::Result<Shredd
     }
     let mut permissions = fs::metadata(path)?.permissions();
     if permissions.readonly() {
+        // Only the read-only attribute of the one file being shredded is cleared, so it can be
+        // overwritten; on Windows this grants nobody else any access.
         #[allow(clippy::permissions_set_readonly_false)]
-        permissions.set_readonly(false);
+        permissions.set_readonly(false); // NOSONAR: see above
         fs::set_permissions(path, permissions)?;
     }
     let length = fs::metadata(path)?.len();

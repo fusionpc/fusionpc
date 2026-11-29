@@ -5,6 +5,7 @@
 //! - `guide`: write `docs/guide.md` from the built-in guide.
 //! - `notices`: the list of shipped crates and licences; `package`: a portable zip with checksums.
 //! - `arm64`: check that the workspace builds for Windows on Arm.
+//! - `coverage`: the tests with coverage instrumentation, as an LCOV report for SonarQube.
 //! - `version`: print or set the release version (`[workspace.package]` in `Cargo.toml`).
 //!
 //! This is developer tooling, not the product, so it may start programs directly; the "one door"
@@ -15,6 +16,7 @@ mod arm64;
 mod assets;
 mod ci;
 mod cli_reference;
+mod coverage;
 mod fuzz;
 mod guide;
 mod notices;
@@ -38,10 +40,11 @@ fn main() -> ExitCode {
         "package" => package::run(&root, &rest),
         "arm64" => arm64::run(&root),
         "fuzz" => fuzz::run(&root, &rest),
+        "coverage" => coverage::run(&root, &rest),
         "version" => version::run(&root, &rest),
         _ => {
             eprintln!(
-                "usage: cargo xtask <ci | assets | guide | cli-reference | notices | package | arm64 | fuzz | version>"
+                "usage: cargo xtask <ci | assets | guide | cli-reference | notices | package | arm64 | fuzz | coverage | version>"
             );
             eprintln!("  ci [--keep-going]   format, clippy, tests, dependency policy, assets");
             eprintln!(
@@ -58,6 +61,9 @@ fn main() -> ExitCode {
             eprintln!();
             eprintln!(
                 "  fuzz [--cases N]    the parsers' hostile-input properties with many more cases (default 100,000)"
+            );
+            eprintln!(
+                "  coverage [--html]   the tests with coverage instrumentation; LCOV report in target/coverage/lcov.info"
             );
             eprintln!(
                 "  version [set V]     print the release version, or set it (1.2.3 or 1.2.3-rc.1) in Cargo.toml and Cargo.lock"

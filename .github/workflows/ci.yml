@@ -71,6 +71,46 @@ jobs:
       - name: Check
         run: cargo xtask ci
 
+  coverage:
+    name: test coverage and SonarCloud
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # SonarCloud reads the history to tell new code from old.
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+          components: llvm-tools-preview
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-llvm-cov,cargo-nextest
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: coverage
+      - name: Coverage
+        run: cargo xtask coverage
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-lcov
+          path: target/coverage/lcov.info
+          if-no-files-found: error
+      # Only the public repository is analysed (sonar-project.properties names its project), and
+      # never a pull request from a fork, which gets no secrets.
+      - name: SonarCloud
+        if: >-
+          github.repository == 'fusionpc/fusionpc' &&
+          (github.event_name != 'pull_request' ||
+          github.event.pull_request.head.repo.full_name == github.repository)
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
   deny:
     name: dependency licences and advisories
     runs-on: ubuntu-latest
@@ -93,7 +133,7 @@ jobs:
           SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
         run: |
           file="actionlint_${VERSION}_linux_amd64.tar.gz"
-          curl -sSfLo "$file" "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/${file}"
+          curl --proto '=https' --tlsv1.2 -sSfLo "$file" "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/${file}"
           echo "${SHA256}  ${file}" | sha256sum -c -
           tar -xzf "$file" actionlint
           ./actionlint -color

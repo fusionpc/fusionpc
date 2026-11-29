@@ -37,13 +37,27 @@ import io
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LOGOS = ROOT / "crates" / "ui" / "assets" / "logos"
+LOGOS = ROOT / "crates" / "app" / "assets" / "logos"
 NOTICES = ROOT / "THIRD-PARTY-NOTICES.md"
 CATALOG = ROOT / "config" / "programs.json"
 SIZE = 256
 SMALL = 128
 AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) FusionPC-logo-fetch"
-LINE = re.compile(r"^- `crates/app/assets/logos/(?P<file>[^`]+)`: (?P<name>.+?), from (?P<url>\S+)(?P<rest>.*)$")
+PREFIX = "- `crates/app/assets/logos/"
+
+
+def notice_line(line):
+    """A logo's line in THIRD-PARTY-NOTICES.md as file, name, url and rest, or None for any other line.
+
+    Split by hand rather than with one regular expression, which backtracks on long lines."""
+    if not line.startswith(PREFIX):
+        return None
+    file, sep, rest = line[len(PREFIX):].partition("`: ")
+    name, sep2, tail = rest.partition(", from ")
+    if not (file and sep and name and sep2 and tail and not tail[0].isspace()):
+        return None
+    url = tail.split(maxsplit=1)[0]
+    return {"file": file, "name": name, "url": url, "rest": tail[len(url):]}
 
 
 def get(url, limit=4_000_000):
@@ -125,12 +139,12 @@ def page_icons(homepage):
             try:
                 manifest = json.loads(get(url, 500_000)[0])
                 for icon in manifest.get("icons", []):
-                    sizes = re.findall(r"(\d+)x\d+", icon.get("sizes", ""))
+                    sizes = re.findall(r"(?<!\d)(\d+)x\d", icon.get("sizes", ""))
                     found.append((urllib.parse.urljoin(url, icon["src"]), max(map(int, sizes), default=0)))
             except Exception:
                 pass
         elif "icon" in rel:
-            sizes = re.findall(r"(\d+)x\d+", tag)
+            sizes = re.findall(r"(?<!\d)(\d+)x\d", tag)
             found.append((url, max(map(int, sizes), default=0)))
     return found
 
@@ -200,9 +214,15 @@ def installer_urls(package):
     number = lambda v: [int(n) if n.isdigit() else -1 for n in re.split(r"[.\-]", v)]
     newest = max(versions, key=number)
     manifest = get(f"{WINGET}/{'/'.join(folder.split('/')[1:])}/{newest}/{package}.installer.yaml")[0].decode("utf-8", "replace")
-    found = re.findall(r"Architecture:\s*(\w+)[\s\S]*?InstallerUrl:\s*(\S+)", manifest)
-    if not found:
-        found = [("any", url) for url in re.findall(r"InstallerUrl:\s*(\S+)", manifest)]
+    # Each InstallerUrl belongs to the Architecture named before it in the same installer entry.
+    found, architecture = [], "any"
+    for line in manifest.splitlines():
+        key, _, value = line.strip().removeprefix("- ").partition(":")
+        value = value.strip()
+        if key == "Architecture" and value:
+            architecture = value
+        elif key == "InstallerUrl" and value:
+            found.append((architecture, value.split()[0]))
     order = {"x64": 0, "neutral": 1, "x86": 2}
     urls = [url for _, url in sorted(found, key=lambda pair: order.get(pair[0], 3))]
     return list(dict.fromkeys(map(sourceforge_file, urls)))
@@ -485,7 +505,7 @@ def main():
     write = "--write" in sys.argv
     only = {a.lower() for a in sys.argv[sys.argv.index("--only") + 1:]} if "--only" in sys.argv else None
     notices = NOTICES.read_text(encoding="utf-8")
-    entries = [m.groupdict() for m in map(LINE.match, notices.splitlines()) if m]
+    entries = [e for e in map(notice_line, notices.splitlines()) if e]
     homepages = {p["id"].lower(): p.get("homepage") for p in json.loads(CATALOG.read_text(encoding="utf-8"))["programs"]}
     if only:
         entries = [e for e in entries if e["file"][:-4].lower() in only]
@@ -519,4 +539,5 @@ def main():
     print(f"\n{len(entries)} logos, {small} from an original under {SMALL} px" + ("" if write else " (nothing written; add --write)"))
 
 
-main()
+if __name__ == "__main__":
+    main()

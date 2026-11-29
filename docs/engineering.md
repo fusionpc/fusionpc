@@ -197,6 +197,12 @@ means defaults.
 - `cargo xtask fuzz [--cases N]`: the parsers' hostile-input properties (`crates/core/tests/parsers.rs`,
   `properties.rs`) with 100,000 cases each instead of the gate's 256, in release mode. A failure is saved in the
   `.proptest-regressions` file beside the test; keep it with the fix.
+- `cargo xtask coverage [--html]`: the workspace tests (not `xtask`) with coverage instrumentation through
+  cargo-llvm-cov, written as an LCOV report to `target/coverage/lcov.info` (the file SonarQube reads) with a summary
+  per file; `--html` adds `target/coverage/html`. It is not in the gate, because the instrumented build recompiles
+  everything; CI runs it as its own job, keeps the report and, in the public repository, sends it with the code to
+  SonarCloud (`sonar-project.properties`, the `SONAR_TOKEN` secret). It needs `cargo install cargo-llvm-cov --locked` and
+  llvm-cov/llvm-profdata matching rustc (the `llvm-tools-preview` component, or `LLVM_COV` and `LLVM_PROFDATA`).
 - The gate runs the tests with cargo-nextest when it is installed (then the doctests on their own), otherwise
   with `cargo test`, which runs both.
 - The tasks are developer tooling, so `xtask` is allowed to start programs; the "one door" rule is for the cleaner.
