@@ -48,6 +48,9 @@ impl Sandbox {
             .env("APPDATA", self.dir.join("appdata"))
             .env("LOCALAPPDATA", self.dir.join("localappdata"))
             .env("ProgramData", self.dir.join("programdata"))
+            // The profile too: its AppData is never searched for duplicates, and the real one
+            // holds this sandbox (under %TEMP%).
+            .env("USERPROFILE", self.dir.join("profile"))
             // No events in the real Application log from a test.
             .env("FUSIONPC_NO_EVENTS", "1")
             .stdin(Stdio::null());

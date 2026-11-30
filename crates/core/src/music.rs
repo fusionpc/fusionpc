@@ -203,8 +203,8 @@ pub fn find(
     let mut files: Vec<(PathBuf, u64, u64)> = Vec::new();
     let mut stack: Vec<PathBuf> = roots
         .iter()
+        .filter_map(|r| crate::paths::search_root(r))
         .filter(|r| !is_inside(r, &off_limits))
-        .cloned()
         .collect();
     while let Some(dir) = stack.pop() {
         if cancel.load(Ordering::Relaxed) {
@@ -224,7 +224,10 @@ pub fn find(
                 continue;
             }
             if meta.is_dir() {
-                stack.push(path);
+                // A tool's folder (a repository store, downloaded packages, a build cache).
+                if !crate::paths::is_tool_folder(&path) {
+                    stack.push(path);
+                }
             } else if meta.is_file()
                 && !is_cloud_placeholder(&meta)
                 && path.extension().is_some_and(|e| {

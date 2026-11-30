@@ -108,7 +108,7 @@ Rules that hold for all of them:
 - **Back up, then change, then offer undo.** Registry cleaner and Optimizations save what they replace before
   they write, and refuse to change anything if that cannot be saved or the saved file is damaged.
 - **Allowlists, not trust.** `regclean::fix` re-checks that each entry is in one of its four places and that the
-  file is still missing; `duplicates::remove` re-hashes before moving a file; `startup` never deletes folder items.
+  file is still missing; `duplicates::remove` re-hashes before moving a file, and every removal search skips `paths::never_searched` (Windows, program folders, `AppData`, profile tool folders) and `paths::is_tool_folder` (`.git`, `node_modules`, `CACHEDIR.TAG` caches), and Duplicates neither offers nor removes `paths::is_program_part` files in a folder that `paths::holds_program`; `startup` never deletes folder items.
 - **Read-only tools stay read-only.** Space, drivers, health and system info never write.
 - **Pages are drawn from their state.** Each page module holds its state, the decisions as plain functions
   (tested without a window), and a `page` function that draws the state; what a button does reaches the app

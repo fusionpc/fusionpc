@@ -149,9 +149,179 @@ pub fn first_link_component(path: &Path) -> Option<PathBuf> {
     None
 }
 
+/// Folders a search for files to remove (duplicates, similar pictures, songs) never looks in,
+/// whatever the person picked: Windows, the program folders, and the person's own `AppData`
+/// (Roaming, Local, LocalLow) and tool folders, where programs installed per person (Slack, VS
+/// Code, PowerToys) keep their own files. Two programs ship the same library, which is no
+/// duplicate of the person's, and removing one breaks that program.
+pub fn never_searched(env: &dyn Fn(&str) -> Option<String>) -> Vec<PathBuf> {
+    let mut folders: Vec<PathBuf> = [
+        "SystemRoot",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramW6432",
+        "ProgramData",
+        "APPDATA",
+        "LOCALAPPDATA",
+    ]
+    .iter()
+    .filter_map(|name| env(name).map(PathBuf::from))
+    .collect();
+    if let Some(home) = env("USERPROFILE").map(PathBuf::from) {
+        folders.push(home.join("AppData"));
+        for tool in PROFILE_TOOL_FOLDERS {
+            folders.push(home.join(tool));
+        }
+    }
+    folders
+}
+
+/// Folders in the person's profile that hold tools and their downloads, not the person's files.
+const PROFILE_TOOL_FOLDERS: &[&str] = &[
+    ".cargo", ".rustup", ".nuget", ".gradle", ".m2", ".npm", ".local", ".vscode", ".dotnet",
+    "scoop", "go",
+];
+
+/// Folders a removal search skips wherever they are, by name: a repository's own store and the
+/// packages a project downloads.
+const TOOL_FOLDER_NAMES: &[&str] = &[
+    ".git",
+    ".svn",
+    ".hg",
+    "node_modules",
+    "__pycache__",
+    ".venv",
+];
+
+/// Whether the folder `dir` is a tool's, which a search for files to remove skips: named like one
+/// ([`TOOL_FOLDER_NAMES`]), or marked as a cache with `CACHEDIR.TAG` (Cargo's `target` folders,
+/// among others).
+pub fn is_tool_folder(dir: &Path) -> bool {
+    let named = dir
+        .file_name()
+        .map(|n| n.to_string_lossy())
+        .is_some_and(|n| TOOL_FOLDER_NAMES.iter().any(|t| t.eq_ignore_ascii_case(&n)));
+    named || dir.join("CACHEDIR.TAG").is_file()
+}
+
+/// Kinds of file a program loads from its own folder: code, and the data files programs built on
+/// Chromium or Electron ship (`icudtl.dat`, `.pak`, `.asar`).
+const PROGRAM_PARTS: &[&str] = &[
+    "exe", "dll", "sys", "ocx", "cpl", "drv", "mui", "winmd", "pri", "tlb", "node", "pak", "asar",
+    "dat", "bin",
+];
+
+fn extension_is(path: &Path, kinds: &[&str]) -> bool {
+    path.extension()
+        .map(|e| e.to_string_lossy())
+        .is_some_and(|e| kinds.iter().any(|k| k.eq_ignore_ascii_case(&e)))
+}
+
+/// Whether the files of a folder (`items`) are a program's: a program (`.exe`) with libraries
+/// beside it (`.dll`, `.pak`, `.asar`). A lone installer among downloads is not one.
+pub fn holds_program(items: &[PathBuf]) -> bool {
+    items.iter().any(|p| extension_is(p, &["exe"]))
+        && items
+            .iter()
+            .any(|p| extension_is(p, &["dll", "pak", "asar"]))
+}
+
+/// Whether `file`, in a program's folder ([`holds_program`]) or below it, is one of the files the
+/// program loads ([`PROGRAM_PARTS`]): never offered for removal, since two programs may ship the
+/// same one and each needs its own.
+pub fn is_program_part(file: &Path) -> bool {
+    extension_is(file, PROGRAM_PARTS)
+}
+
+/// Whether `file` is a file a program loads ([`is_program_part`]) in a program's folder or below
+/// one: each folder above it is read again, for the check just before a removal.
+pub fn inside_program(file: &Path) -> bool {
+    is_program_part(file) && file.parent().is_some_and(in_program_folder)
+}
+
+/// Whether `dir` is a program's folder ([`holds_program`]) or inside one.
+pub fn in_program_folder(dir: &Path) -> bool {
+    dir.ancestors()
+        .any(|d| fs_items(d).is_some_and(|items| holds_program(&items)))
+}
+
+/// A folder the person chose to search for files to remove, ready for the walk: made absolute, so
+/// `.` compares with [`never_searched`]'s folders, or `None` when it is a tool's folder or inside
+/// one ([`is_tool_folder`]).
+pub fn search_root(root: &Path) -> Option<PathBuf> {
+    let root = std::path::absolute(root).ok()?;
+    (!root.ancestors().any(is_tool_folder)).then_some(root)
+}
+
+fn fs_items(dir: &Path) -> Option<Vec<PathBuf>> {
+    let read = std::fs::read_dir(dir).ok()?;
+    Some(read.flatten().map(|item| item.path()).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_with_a_program_and_its_libraries_is_a_programs() {
+        let files = |names: &[&str]| names.iter().map(PathBuf::from).collect::<Vec<_>>();
+        assert!(holds_program(&files(&[
+            "slack.exe",
+            "ffmpeg.dll",
+            "icudtl.dat"
+        ])));
+        assert!(holds_program(&files(&["Obsidian.EXE", "resources.pak"])));
+        // Downloads: installers and documents, no libraries.
+        assert!(!holds_program(&files(&[
+            "setup.exe",
+            "setup (1).exe",
+            "report.pdf"
+        ])));
+        assert!(!holds_program(&files(&["library.dll", "notes.txt"])));
+        assert!(is_program_part(Path::new("icudtl.dat")));
+        assert!(is_program_part(Path::new("app.ASAR")));
+        assert!(!is_program_part(Path::new("photo.jpg")));
+    }
+
+    #[test]
+    fn program_and_tool_folders_are_never_searched() {
+        let env = |name: &str| match name {
+            "USERPROFILE" => Some(r"C:\Users\u".to_string()),
+            "LOCALAPPDATA" => Some(r"C:\Users\u\AppData\Local".to_string()),
+            "ProgramFiles" => Some(r"C:\Program Files".to_string()),
+            _ => None,
+        };
+        let off = never_searched(&env);
+        for folder in [
+            r"C:\Users\u\AppData\Local",
+            r"C:\Users\u\AppData",
+            r"C:\Users\u\.cargo",
+            r"C:\Program Files",
+        ] {
+            assert!(off.contains(&PathBuf::from(folder)), "{folder}");
+        }
+        assert!(!off.contains(&PathBuf::from(r"C:\Users\u")));
+    }
+
+    #[test]
+    fn tool_folders_are_known_by_name_or_cache_mark() {
+        let dir = crate::testutil::TempDir::new();
+        let target = dir.path().join("target");
+        std::fs::create_dir_all(&target).expect("made");
+        assert!(
+            !is_tool_folder(&target),
+            "a folder named target may be the person's"
+        );
+        std::fs::write(
+            target.join("CACHEDIR.TAG"),
+            "Signature: 8a477f597d28d172789f06886806bc55",
+        )
+        .expect("written");
+        assert!(is_tool_folder(&target));
+        assert!(is_tool_folder(&dir.path().join("node_modules")));
+        assert!(is_tool_folder(&dir.path().join(".GIT")));
+        assert!(!is_tool_folder(&dir.path().join("Photos")));
+    }
 
     fn env(name: &str) -> Option<String> {
         match name.to_lowercase().as_str() {

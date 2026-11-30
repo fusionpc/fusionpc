@@ -141,17 +141,7 @@ pub fn duplicates(
     if paths.is_empty() {
         return Err("give at least one folder to search".to_string());
     }
-    let mut off_limits = exclude_cmd::saved()?;
-    for variable in [
-        "SystemRoot",
-        "ProgramFiles",
-        "ProgramFiles(x86)",
-        "ProgramData",
-    ] {
-        if let Some(value) = std::env::var_os(variable) {
-            off_limits.push(PathBuf::from(value));
-        }
-    }
+    let off_limits = search_off_limits()?;
     let report = duplicates::find(
         paths,
         &DuplicateOptions {
@@ -245,19 +235,11 @@ pub fn duplicates(
     Ok(())
 }
 
-/// Folders that are never searched: the user's exclusions plus Windows and program folders.
+/// Folders that are never searched: the user's exclusions plus Windows, program folders,
+/// `AppData` and tool folders ([`fusionpc_core::paths::never_searched`]).
 fn search_off_limits() -> Result<Vec<PathBuf>, String> {
     let mut off_limits = exclude_cmd::saved()?;
-    for variable in [
-        "SystemRoot",
-        "ProgramFiles",
-        "ProgramFiles(x86)",
-        "ProgramData",
-    ] {
-        if let Some(value) = std::env::var_os(variable) {
-            off_limits.push(PathBuf::from(value));
-        }
-    }
+    off_limits.extend(fusionpc_core::paths::never_searched(&system_env));
     Ok(off_limits)
 }
 

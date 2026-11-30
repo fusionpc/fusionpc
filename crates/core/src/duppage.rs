@@ -152,20 +152,12 @@ fn within(path: &Path, folder: &Path) -> bool {
     parts(path).starts_with(&parts(folder))
 }
 
-/// The folders never searched: Windows, the program folders, and the person's exclusions.
+/// The folders never searched: the person's exclusions and [`crate::paths::never_searched`]
+/// (Windows, program folders, `AppData` and tool folders).
 pub fn off_limits() -> Vec<PathBuf> {
     // `begin` refuses to search when the list cannot be read, so it is known to be fine here.
     let mut folders = crate::exclusions::read_saved().unwrap_or_default();
-    for variable in [
-        "SystemRoot",
-        "ProgramFiles",
-        "ProgramFiles(x86)",
-        "ProgramData",
-    ] {
-        if let Some(value) = std::env::var_os(variable) {
-            folders.push(PathBuf::from(value));
-        }
-    }
+    folders.extend(crate::paths::never_searched(&crate::scan::system_env));
     folders
 }
 

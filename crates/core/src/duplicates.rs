@@ -111,13 +111,18 @@ pub fn find(
 
     // 1. List files by size.
     let mut by_size: HashMap<u64, Vec<PathBuf>> = HashMap::new();
-    let mut stack: Vec<PathBuf> = roots
+    // Each folder to read, with whether it is in a program's folder (see `paths::holds_program`).
+    let mut stack: Vec<(PathBuf, bool)> = roots
         .iter()
+        .filter_map(|r| crate::paths::search_root(r))
         .filter(|r| !is_inside(r, &off_limits))
-        .cloned()
+        .map(|r| {
+            let in_program = crate::paths::in_program_folder(&r);
+            (r, in_program)
+        })
         .collect();
     let mut listed = 0u64;
-    while let Some(dir) = stack.pop() {
+    while let Some((dir, in_program)) = stack.pop() {
         if cancel.load(Ordering::Relaxed) {
             report.cancelled = true;
             return report;
@@ -126,8 +131,9 @@ pub fn find(
             report.unreadable += 1;
             continue;
         };
-        for item in read.flatten() {
-            let path = item.path();
+        let items: Vec<PathBuf> = read.flatten().map(|item| item.path()).collect();
+        let in_program = in_program || crate::paths::holds_program(&items);
+        for path in items {
             let Ok(meta) = fs::symlink_metadata(&path) else {
                 continue;
             };
@@ -135,10 +141,16 @@ pub fn find(
                 continue;
             }
             if meta.is_dir() {
-                stack.push(path);
+                // A tool's folder (a repository store, downloaded packages, a build cache).
+                if !crate::paths::is_tool_folder(&path) {
+                    stack.push((path, in_program));
+                }
             } else if meta.is_file()
                 && meta.len() >= opts.min_size.max(1)
                 && !is_cloud_placeholder(&meta)
+                // What a program loads, kept anywhere (a portable app in D:\Tools): two
+                // programs may ship the same file, and each needs its own.
+                && !(in_program && crate::paths::is_program_part(&path))
             {
                 by_size.entry(meta.len()).or_default().push(path);
                 listed += 1;
@@ -365,6 +377,9 @@ pub fn remove(
                 if !meta.is_file() || is_link(&meta) || is_cloud_placeholder(&meta) {
                     return RemoveStatus::Refused("not a plain local file".to_string());
                 }
+                if crate::paths::inside_program(path) {
+                    return RemoveStatus::Refused("a program in that folder needs it".to_string());
+                }
                 match hash_file(path, None) {
                     Ok(hash) if hash == keep_hash => {}
                     Ok(_) => {
@@ -407,6 +422,130 @@ mod tests {
         fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
         fs::write(&path, bytes).expect("write");
         path
+    }
+
+    #[test]
+    fn files_programs_keep_in_the_profile_are_never_offered() {
+        // As on 2026-11-24: a search of the whole profile found Slack's, Obsidian's and VS
+        // Code's identical icudtl.dat and offered all but one, which broke Slack and Obsidian.
+        let home = TempDir::new();
+        let env = |name: &str| match name {
+            "USERPROFILE" => Some(home.path().to_string_lossy().into_owned()),
+            "LOCALAPPDATA" => Some(
+                home.path()
+                    .join(r"AppData\Local")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            _ => None,
+        };
+        let icu = b"the same ICU data in every Electron program";
+        write_bytes(&home, r"AppData\Local\slack\app-4\icudtl.dat", icu);
+        write_bytes(&home, r"AppData\Local\Programs\Obsidian\icudtl.dat", icu);
+        write_bytes(&home, r".cargo\registry\a.rs", icu);
+        write_bytes(&home, r"code\site\node_modules\x\a.js", icu);
+        write_bytes(&home, r"code\app\target\debug\a.exe", icu);
+        write_bytes(
+            &home,
+            r"code\app\target\CACHEDIR.TAG",
+            b"Signature: 8a477f597d28d172789f06886806bc55",
+        );
+        // The person's own copies are still found.
+        let mine = write_bytes(&home, r"Documents\report.pdf", b"the person's own file");
+        let copy = write_bytes(&home, r"Downloads\report.pdf", b"the person's own file");
+        let report = search(&home, 1, &crate::paths::never_searched(&env));
+        assert_eq!(report.groups.len(), 1, "{:?}", report.groups);
+        assert_eq!(report.groups[0].files, vec![mine, copy]);
+    }
+
+    #[test]
+    fn what_portable_programs_load_is_never_offered_but_duplicate_installers_are() {
+        let dir = TempDir::new();
+        for app in ["Tools/EditorA", "Tools/EditorB"] {
+            write_bytes(&dir, &format!("{app}/editor.exe"), b"the same program");
+            write_bytes(&dir, &format!("{app}/ffmpeg.dll"), b"the same library");
+            write_bytes(&dir, &format!("{app}/icudtl.dat"), b"the same ICU data");
+            write_bytes(&dir, &format!("{app}/resources/app.asar"), b"the same app");
+            // The person's own file kept beside a program is still theirs.
+            write_bytes(&dir, &format!("{app}/notes.txt"), b"the same notes");
+        }
+        let one = write_bytes(&dir, "Downloads/setup.exe", b"the same installer");
+        let two = write_bytes(&dir, "Downloads/setup (1).exe", b"the same installer");
+        let report = search(&dir, 1, &[]);
+        let groups: Vec<Vec<String>> = report
+            .groups
+            .iter()
+            .map(|g| {
+                g.files
+                    .iter()
+                    .map(|f| f.file_name().unwrap().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .collect();
+        assert_eq!(groups.len(), 2, "{groups:?}");
+        assert!(
+            report
+                .groups
+                .iter()
+                .any(|g| g.files == vec![two.clone(), one.clone()]
+                    || g.files == vec![one.clone(), two.clone()])
+        );
+        assert!(
+            groups
+                .iter()
+                .any(|g| g == &vec!["notes.txt".to_string(), "notes.txt".to_string()])
+        );
+    }
+
+    #[test]
+    fn a_programs_file_is_refused_at_removal_even_from_an_old_list() {
+        let dir = TempDir::new();
+        let keep = write_bytes(&dir, "A/icudtl.dat", b"the same ICU data");
+        let theirs = write_bytes(&dir, "B/icudtl.dat", b"the same ICU data");
+        write_bytes(&dir, "B/slack.exe", b"a program");
+        write_bytes(&dir, "B/ffmpeg.dll", b"its library");
+        let deep = write_bytes(&dir, "B/resources/app.dat", b"the same ICU data");
+        let removed = RefCell::new(Vec::new());
+        let recycle = |p: &Path| {
+            removed.borrow_mut().push(p.to_path_buf());
+            Ok(())
+        };
+        let said = remove(&keep, &[theirs, deep], &recycle);
+        assert!(removed.borrow().is_empty(), "{said:?}");
+        assert!(
+            said.iter()
+                .all(|(_, s)| matches!(s, RemoveStatus::Refused(why) if why.contains("program")))
+        );
+    }
+
+    #[test]
+    fn a_search_started_inside_a_program_or_a_tool_folder_offers_none_of_its_files() {
+        let dir = TempDir::new();
+        write_bytes(&dir, "App/app.exe", b"a program");
+        write_bytes(&dir, "App/ffmpeg.dll", b"its library");
+        write_bytes(&dir, "App/resources/a/icudtl.dat", b"the same data");
+        write_bytes(&dir, "App/resources/b/icudtl.dat", b"the same data");
+        write_bytes(&dir, "site/node_modules/pkg/a.js", b"the same script");
+        write_bytes(&dir, "site/node_modules/pkg/lib/a.js", b"the same script");
+        for root in [
+            "App/resources",
+            "site/node_modules/pkg",
+            "site/node_modules",
+        ] {
+            let report = find(
+                &[dir.path().join(root)],
+                &Options {
+                    min_size: 1,
+                    off_limits: &[],
+                },
+                &AtomicBool::new(false),
+                None,
+            );
+            assert!(report.groups.is_empty(), "{root}: {:?}", report.groups);
+        }
+        // A relative folder is compared as the absolute one it names.
+        let here = crate::paths::search_root(Path::new(".")).expect("not a tool folder");
+        assert!(here.is_absolute());
     }
 
     #[test]
