@@ -453,6 +453,28 @@ pub fn controlled_folder_access_on(reg: &dyn crate::registry::Registry) -> bool 
     read(CONTROLLED_FOLDER_ACCESS_POLICY).or_else(|| read(CONTROLLED_FOLDER_ACCESS)) == Some(1)
 }
 
+/// Whether Controlled folder access lets `program` through: its path is among the allowed apps,
+/// in Windows Security's list or a policy's. Windows may hide the list from a program without
+/// administrator rights, so `false` can also mean "not known".
+pub fn controlled_folder_access_allows(
+    reg: &dyn crate::registry::Registry,
+    program: &std::path::Path,
+) -> bool {
+    use crate::registry::{Hive, View};
+    let wanted = program.to_string_lossy();
+    [CONTROLLED_FOLDER_ACCESS, CONTROLLED_FOLDER_ACCESS_POLICY]
+        .iter()
+        .flat_map(|key| {
+            reg.values(
+                Hive::LocalMachine,
+                View::Native,
+                &format!(r"{key}\AllowedApplications"),
+            )
+            .unwrap_or_default()
+        })
+        .any(|(name, _)| name.eq_ignore_ascii_case(&wanted))
+}
+
 /// Why a force delete failed when no program holds the path. With Controlled folder access on,
 /// that is the likely cause: it blocks programs it does not know from changing Documents,
 /// Pictures, the Desktop and other folders, and Windows only says "access denied".
@@ -840,6 +862,32 @@ mod tests {
             assert_eq!(controlled_folder_access_on(&reg), on, "policy {value}");
         }
         assert!(not_removed(true).contains("Controlled folder access"));
+
+        // Allowed by its path, in either list, whatever the letter case.
+        let me = std::path::Path::new(r"C:\Tools\FusionPC\fusionpc.exe");
+        assert!(!controlled_folder_access_allows(&reg, me));
+        let allowed = format!(r"{CONTROLLED_FOLDER_ACCESS_POLICY}\AllowedApplications");
+        let other = r"C:\Tools\FusionPC\fusionpc-cli.exe";
+        reg.put(
+            Hive::LocalMachine,
+            View::Native,
+            &allowed,
+            other,
+            Value::dword(0),
+        );
+        assert!(
+            !controlled_folder_access_allows(&reg, me),
+            "another program"
+        );
+        let named = r"c:\tools\fusionpc\FUSIONPC.EXE";
+        reg.put(
+            Hive::LocalMachine,
+            View::Native,
+            &allowed,
+            named,
+            Value::dword(0),
+        );
+        assert!(controlled_folder_access_allows(&reg, me));
         assert!(!not_removed(false).contains("Controlled folder access"));
         assert!(not_removed(false).starts_with("It "));
     }

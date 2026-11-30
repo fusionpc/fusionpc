@@ -234,7 +234,7 @@ mod tests {
 
     #[test]
     fn a_hovered_tab_shows_and_its_text_stays_readable() {
-        let blue = Color32::from_rgb(0x00, 0x78, 0xD7);
+        let blue = crate::theme::WINDOWS_BLUE;
         for t in [Theme::light(blue), Theme::dark(blue)] {
             for state in [State::Hover, State::Pressed] {
                 let f = fill(&t, state);
@@ -251,7 +251,7 @@ mod tests {
     fn screen_readers_hear_each_tab_and_which_is_open() {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        let t = Theme::light(Color32::from_rgb(0x00, 0x78, 0xD7));
+        let t = Theme::light(crate::theme::WINDOWS_BLUE);
         let mut text = Text::new();
         let mut open = 1;
         let tabs = [

@@ -409,6 +409,7 @@
       "scope": "machine",
       "requires_elevation": true,
       "regenerates": false,
+      "restore_point": false,
       "side_effects": "You can no longer roll back to the previous Windows version.",
       "source": "microsoft-docs",
       "verified": false,
@@ -419,6 +420,13 @@
             "fusionpc",
             "disk-cleanup",
             "Previous Installations"
+          ]
+        },
+        {
+          "type": "command",
+          "command": [
+            "fusionpc",
+            "remove-windows-old"
           ]
         }
       ]
@@ -2079,6 +2087,7 @@
       "scope": "machine",
       "requires_elevation": true,
       "regenerates": false,
+      "restore_point": false,
       "side_effects": "Past errors and warnings are gone, which makes troubleshooting an earlier problem harder.",
       "source": "microsoft-docs",
       "verified": false,

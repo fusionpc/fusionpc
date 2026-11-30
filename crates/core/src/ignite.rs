@@ -416,6 +416,7 @@ mod tests {
             recommended: true,
             paths: Vec::new(),
             handler: None,
+            needs_admin: false,
         }
     }
 

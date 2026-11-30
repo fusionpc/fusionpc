@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit's review of pull requests. The rules it checks are the project's own: AGENTS.md,
+# CLAUDE.md and docs/engineering.md. Every review thread must be resolved before a merge (the
+# branch rule), so a finding is answered or fixed, never left open.
+language: en-US
+tone_instructions: "Plain and short. Name the input that breaks the code, and the fix. No praise, no summaries of what the code does."
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: true
+  sequence_diagrams: false
+  auto_review:
+    enabled: true
+    drafts: false
+  path_filters:
+    - "!Cargo.lock"
+    - "!docs/tweaks.md"
+    - "!docs/guide.md"
+    - "!licences/**"
+    - "!crates/app/assets/**"
+  path_instructions:
+    - path: "**/*.rs"
+      instructions: |
+        FusionPC changes Windows for people who are not experts, and must always be able to put it back.
+        - Every change to Windows goes through crates/core with an undo record and an audit entry, has a CLI command and a test.
+        - crates/core never depends on the UI; only crates/win has unsafe code, each unsafe block with a // SAFETY: comment.
+        - No PowerShell and no external programs where a Windows API exists; programs run only through the allowlisted runner.
+        - Files are deleted only through crates/core/src/delete.rs, which never follows links (junctions, symlinks).
+        - Prefer checked arithmetic, get() over indexing, char-boundary-safe slicing.
+        - A bug fix needs a test that fails without the fix.
+    - path: "crates/app/**"
+      instructions: |
+        The UI layer. Pages draw with crate::widgets and take colours from crate::theme (clippy enforces it).
+        Every question is a modal dialog; titles never scroll away; buttons and content never move when text or state changes.
+        Words: say select/selected/clear/check box, never tick.
+    - path: "config/*.json"
+      instructions: |
+        Catalogs of cleanup rules, tweaks and programs. A new cleanup rule starts with "verified": false.
+        A tweak lists every registry value it changes so it can be undone; created keys are removed only when empty.
+    - path: ".github/workflows/**"
+      instructions: |
+        Actions are pinned to full commit SHAs with the version in a comment; permissions are the least each job needs.
+chat:
+  auto_reply: true

@@ -12,7 +12,7 @@ use fusionpc_core::updatepage::{self, UpdateState};
 
 use crate::text::{Ink, Role, Text};
 use crate::theme::Theme;
-use crate::widgets::{Button, Question, card};
+use crate::widgets::{Button, Question, Toggle, card};
 
 /// What the section asks the shell to do.
 pub enum Action {
@@ -24,6 +24,10 @@ pub struct SelfUpdate {
     state: UpdateState,
     job: Option<Receiver<Status>>,
     trimmed: Option<Receiver<Vec<OldCopy>>>,
+    /// Whether the person allowed the daily check; `None` until they answered.
+    checks: Option<bool>,
+    /// The question about the daily check was put this run.
+    asked: bool,
 }
 
 impl SelfUpdate {
@@ -48,6 +52,8 @@ impl SelfUpdate {
             state: updatepage::load(),
             job: None,
             trimmed: None,
+            checks: updatepage::checks_allowed(),
+            asked: false,
         };
         let (send, receive) = channel();
         let repaint = ctx.clone();
@@ -75,6 +81,47 @@ impl SelfUpdate {
             ctx.request_repaint();
         });
         self.job = Some(receive);
+    }
+
+    /// The question about the daily check, once, while the person has not answered it: FusionPC
+    /// asks nothing on the internet on its own before they agree.
+    pub fn consent_question(&mut self) -> Option<Question> {
+        if self.checks.is_some() || self.asked {
+            return None;
+        }
+        self.asked = true;
+        Some(Question::new(
+            "Check for a newer FusionPC once a day?",
+            vec![
+                "FusionPC would ask its release page on GitHub once a day whether a newer version exists. It sends nothing about you or this PC.".into(),
+                "Cancel keeps the check off. You can change this any time in About.".into(),
+            ],
+            "Check once a day",
+        ))
+    }
+
+    /// Remembers the answer about the daily check, and checks now if it is on and due.
+    pub fn consent_answered(&mut self, ctx: &egui::Context, on: bool) {
+        self.set_checks(ctx, on);
+    }
+
+    /// Remembers the choice; with it on, saved and a check due, checks now. Only the choice just
+    /// made starts a check: a saved "on" that "off" could not replace never does.
+    /// When the choice cannot be saved, the switch goes back to what is saved, which is what the
+    /// next start goes by.
+    fn set_checks(&mut self, ctx: &egui::Context, on: bool) {
+        let before = self.checks;
+        self.checks = Some(on);
+        match updatepage::set_checks_allowed(on) {
+            Ok(()) if on && updatepage::due(&self.state) => {
+                self.run(ctx, "Checking for updates\u{2026}", updatepage::check);
+            }
+            Ok(()) => {}
+            Err(why) => {
+                self.checks = before;
+                self.state.note = Some(format!("FusionPC could not remember this: {why}"));
+            }
+        }
     }
 
     /// Moves the older copies to the Recycle Bin, after the person said yes.
@@ -131,16 +178,26 @@ impl SelfUpdate {
                     fusionpc_core::dates::Date::local_seconds(seconds.max(0) as u64)
                 ),
             };
+            // One sentence for both settings, so the switch below never moves when it changes.
+            let when = "With the switch below on, FusionPC asks its release page on GitHub once a day whether a newer version exists; otherwise only when you press Check for updates.";
             let how = if installs {
                 format!(
-                    "{checked} An update is downloaded only when you ask, its checksum and signature are checked, and it installs only when you press Install now."
+                    "{checked} {when} An update is downloaded only when you ask, its checksum and signature are checked, and it installs only when you press Install now."
                 )
             } else {
                 format!(
-                    "{checked} FusionPC asks its release page once a day whether a newer version exists. Its releases are not signed yet, so it does not download or install them itself: you get the new version from the release page."
+                    "{checked} {when} Its releases are not signed yet, so it does not download or install them itself: you get the new version from the release page."
                 )
             };
             text.label(ui, &how, Role::Caption, quiet, Some(room));
+            ui.add_space(6.0);
+            let mut daily = self.checks == Some(true);
+            if Toggle::new(&mut daily, "Check for a newer FusionPC once a day")
+                .show(ui, text, t)
+                .changed()
+            {
+                self.set_checks(ui.ctx(), daily);
+            }
             if let Some(note) = &self.state.note {
                 text.label(
                     ui,

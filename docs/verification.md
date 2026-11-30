@@ -102,6 +102,7 @@ Columns: *Before* (size in the review), *After* (the app still works, y/n), *Win
 
 - [ ] `component-store-cleanup`: `DISM /AnalyzeComponentStore` before, `/StartComponentCleanup` after; Windows Update still works; the restore point exists
 - [ ] `previous-windows`: needs a PC that was upgraded (has `C:\Windows.old`); the Disk Cleanup registry value `StateFlags0065` is gone afterwards
+  - and one whose Windows.old Windows' cleanup does not list (Settings > Storage > Temporary files > Cleanup system files): FusionPC removes it itself; `C:\Windows.old` is gone and nothing outside it changed (take a VM snapshot first)
 - [ ] `hibernation-file`: `powercfg /a` before and after; `hiberfil.sys` is gone; turning it back on works (`powercfg /hibernate on`)
 - [ ] `delivery-optimization-cache`: Settings, Delivery Optimization shows the cache emptied
 - [ ] `dns-cache`: `ipconfig /displaydns` before and after

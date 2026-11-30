@@ -425,6 +425,18 @@ pub fn shell_open(file: &str, parameters: &str) -> io::Result<()> {
     imp::shell_open(file, parameters)
 }
 
+/// Starts the program `file` (a shortcut or an `.exe`) as the person signed in, the way the Start
+/// menu does: from an elevated FusionPC it goes through Explorer, so the program does not inherit
+/// administrator rights (Slack, among others, quits at once when started elevated). Otherwise as
+/// [`shell_open`].
+pub fn open_as_user(file: &str) -> io::Result<()> {
+    if is_elevated() == Some(true) && std::path::Path::new(file).is_file() {
+        imp::open_through_explorer(file)
+    } else {
+        shell_open(file, "")
+    }
+}
+
 /// A program started by [`shell_open_process`]: its process id, and how it ended.
 #[derive(Debug)]
 pub struct Launched {
@@ -1373,6 +1385,84 @@ mod imp {
         first
     }
 
+    /// Opens `file` through the desktop's own shell object (`IShellDispatch2::ShellExecute` of the
+    /// desktop window), so it starts in Explorer's process, as the person signed in, without
+    /// starting a program to do it. On a thread of its own: the desktop's objects want a
+    /// single-threaded apartment, whatever the calling thread has. Waits for Explorer's answer, so
+    /// callers with a window to keep drawing call it from a background thread (the app's Catalog
+    /// does).
+    pub fn open_through_explorer(file: &str) -> io::Result<()> {
+        let file = file.to_string();
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            const APARTMENT_THREADED: u32 = 2;
+            // SAFETY: initializes COM on this new thread, which nothing else uses; undone below
+            // after every COM object made here has been released.
+            let started = unsafe { windows::Win32::CoInitializeEx(None, APARTMENT_THREADED) };
+            let result = desktop_shell_execute(&file);
+            if started.is_ok() {
+                // SAFETY: pairs the successful CoInitializeEx above, on the same thread.
+                unsafe { windows::Win32::CoUninitialize() };
+            }
+            let _ = send.send(result);
+        });
+        receive
+            .recv()
+            .unwrap_or_else(|_| Err(io::Error::other("opening through the desktop failed")))
+    }
+
+    fn desktop_shell_execute(file: &str) -> io::Result<()> {
+        use windows::Win32::{
+            CoCreateInstance, IDispatch, IServiceProvider, IShellBrowser, IShellDispatch2,
+            IShellFolderViewDual, IShellWindows, SID_STopLevelBrowser, SVGIO_BACKGROUND,
+            SWC_DESKTOP, SWFO_NEEDDISPATCH, ShellWindows, VARIANT,
+        };
+        use windows::core::{BSTR, Interface};
+        const LOCAL_SERVER: u32 = 4;
+
+        let fail = io::Error::other;
+        // SAFETY: ShellWindows is the CLSID of IShellWindows' class, served by Explorer.
+        let windows: IShellWindows =
+            unsafe { CoCreateInstance(&ShellWindows, None, LOCAL_SERVER) }.map_err(fail)?;
+        let empty = VARIANT::default();
+        let mut window = 0_i32;
+        // SAFETY: empty VARIANTs ask for the desktop window itself; `window` is writable.
+        let desktop: IDispatch = unsafe {
+            windows.FindWindowSW(
+                &raw const empty,
+                &raw const empty,
+                SWC_DESKTOP,
+                &raw mut window,
+                SWFO_NEEDDISPATCH,
+            )
+        }
+        .map_err(fail)?;
+        let provider: IServiceProvider = desktop.cast().map_err(fail)?;
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: asks for IShellBrowser by its own IID into `raw`, which takes the reference.
+        unsafe { provider.QueryService(&SID_STopLevelBrowser, &IShellBrowser::IID, &raw mut raw) }
+            .ok()
+            .map_err(fail)?;
+        // SAFETY: a successful QueryService put an IShellBrowser with one reference in `raw`.
+        let browser = unsafe { IShellBrowser::from_raw(raw) };
+        // SAFETY: the desktop's browser has an active view.
+        let view = unsafe { browser.QueryActiveShellView() }.map_err(fail)?;
+        // SAFETY: the background of the desktop's view gives its dispatch object.
+        let background: IDispatch =
+            unsafe { view.GetItemObject(SVGIO_BACKGROUND as u32) }.map_err(fail)?;
+        let folder: IShellFolderViewDual = background.cast().map_err(fail)?;
+        // SAFETY: the folder view's Shell.Application object.
+        let shell: IShellDispatch2 = unsafe { folder.Application() }
+            .map_err(fail)?
+            .cast()
+            .map_err(fail)?;
+        // SAFETY: a valid BSTR and empty VARIANTs: no arguments, its own folder, the default verb
+        // and window.
+        unsafe { shell.ShellExecute(&BSTR::from(file), &empty, &empty, &empty, &empty) }
+            .ok()
+            .map_err(fail)
+    }
+
     pub fn exit_code(handle: usize) -> Option<u32> {
         use windows_sys::Win32::System::Threading::GetExitCodeProcess;
 
@@ -1981,6 +2071,10 @@ mod imp {
     }
 
     pub fn shell_open(_file: &str, _parameters: &str) -> io::Result<()> {
+        unsupported()
+    }
+
+    pub fn open_through_explorer(_file: &str) -> io::Result<()> {
         unsupported()
     }
 

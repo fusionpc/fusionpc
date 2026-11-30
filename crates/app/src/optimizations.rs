@@ -219,7 +219,8 @@ impl OptimizationsPage {
                 }
                 ui.spacing_mut().item_spacing.y = row::SPACING;
                 let can = optimizations::can_change(entry, elevated, undo_dir.is_some());
-                let mut on = entry.state == State::On;
+                // Partly on shows on (with "Partly on" beside it), so it can be switched off.
+                let mut on = entry.state != State::Off;
                 let detail = optimizations::detail(entry);
                 let (_, response) = Row::new(group_glyph(&entry.group), &entry.name, &detail)
                     .status(status(entry))

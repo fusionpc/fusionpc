@@ -106,7 +106,8 @@ pub fn set(reg: &dyn Registry, undo_dir: &Path, entries: &mut [Entry], index: us
     let Some(tweak) = tweaks::find(entry.id) else {
         return;
     };
-    if (entry.state == State::On) == on {
+    // A setting only partly on shows its switch on, so switching it off puts back what it changed.
+    if (entry.state != State::Off) == on {
         return;
     }
     let result = if on {
@@ -243,7 +244,7 @@ mod tests {
     fn real_entry() -> Entry {
         let tweak = tweaks::all()
             .iter()
-            .find(|t| !t.needs_admin && t.created_key.is_none())
+            .find(|t| !t.needs_admin && t.created_keys.is_empty())
             .expect("a simple tweak");
         Entry {
             id: tweak.id,
@@ -357,6 +358,33 @@ mod tests {
             reg.values.borrow().is_empty(),
             "nothing was there before, so nothing is left"
         );
+    }
+
+    #[test]
+    fn a_setting_only_partly_on_switches_off_directly() {
+        // After an update gave "No delay for startup apps" a second value, the first is set and
+        // the second is not: the switch shows on, and switching off removes what is set.
+        let reg = Memory::default();
+        let dir = undo_dir("partly");
+        let tweak = tweaks::find("no-startup-delay").expect("tweak");
+        let first = &tweak.changes[0];
+        reg.set(
+            first.hive,
+            View::Native,
+            first.key,
+            first.name,
+            &Value::dword(0),
+        )
+        .expect("set");
+        let mut list = vec![Entry {
+            id: tweak.id,
+            state: tweaks::state(&reg, tweak),
+            ..real_entry()
+        }];
+        assert_eq!(list[0].state, State::Partly);
+        set(&reg, &dir, &mut list, 0, false);
+        assert_eq!(list[0].state, State::Off);
+        assert!(reg.values.borrow().is_empty());
     }
 
     #[test]

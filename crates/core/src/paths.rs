@@ -208,7 +208,7 @@ pub fn is_tool_folder(dir: &Path) -> bool {
 /// Chromium or Electron ship (`icudtl.dat`, `.pak`, `.asar`).
 const PROGRAM_PARTS: &[&str] = &[
     "exe", "dll", "sys", "ocx", "cpl", "drv", "mui", "winmd", "pri", "tlb", "node", "pak", "asar",
-    "dat", "bin",
+    "dat", "bin", "pyd",
 ];
 
 fn extension_is(path: &Path, kinds: &[&str]) -> bool {
@@ -218,12 +218,12 @@ fn extension_is(path: &Path, kinds: &[&str]) -> bool {
 }
 
 /// Whether the files of a folder (`items`) are a program's: a program (`.exe`) with libraries
-/// beside it (`.dll`, `.pak`, `.asar`). A lone installer among downloads is not one.
+/// beside it (`.dll`, `.pak`, `.asar`, Python's `.pyd`). A lone installer among downloads is not one.
 pub fn holds_program(items: &[PathBuf]) -> bool {
     items.iter().any(|p| extension_is(p, &["exe"]))
         && items
             .iter()
-            .any(|p| extension_is(p, &["dll", "pak", "asar"]))
+            .any(|p| extension_is(p, &["dll", "pak", "asar", "pyd"]))
 }
 
 /// Whether `file`, in a program's folder ([`holds_program`]) or below it, is one of the files the
@@ -239,10 +239,12 @@ pub fn inside_program(file: &Path) -> bool {
     is_program_part(file) && file.parent().is_some_and(in_program_folder)
 }
 
-/// Whether `dir` is a program's folder ([`holds_program`]) or inside one.
+/// Whether `dir` is a program's folder ([`holds_program`]) or inside one. A folder that cannot be
+/// read in full counts as possibly a program's: the check guards removals, so it refuses when it
+/// cannot tell.
 pub fn in_program_folder(dir: &Path) -> bool {
     dir.ancestors()
-        .any(|d| fs_items(d).is_some_and(|items| holds_program(&items)))
+        .any(|d| fs_items(d).is_none_or(|items| holds_program(&items)))
 }
 
 /// A folder the person chose to search for files to remove, ready for the walk: made absolute, so
@@ -253,9 +255,10 @@ pub fn search_root(root: &Path) -> Option<PathBuf> {
     (!root.ancestors().any(is_tool_folder)).then_some(root)
 }
 
+/// The paths in `dir`, or `None` when it, or any entry of it, cannot be read.
 fn fs_items(dir: &Path) -> Option<Vec<PathBuf>> {
     let read = std::fs::read_dir(dir).ok()?;
-    Some(read.flatten().map(|item| item.path()).collect())
+    read.map(|item| item.map(|i| i.path()).ok()).collect()
 }
 
 #[cfg(test)]
@@ -271,6 +274,10 @@ mod tests {
             "icudtl.dat"
         ])));
         assert!(holds_program(&files(&["Obsidian.EXE", "resources.pak"])));
+        assert!(
+            holds_program(&files(&["tool.exe", "_ssl.pyd"])),
+            "a portable Python app"
+        );
         // Downloads: installers and documents, no libraries.
         assert!(!holds_program(&files(&[
             "setup.exe",
@@ -281,6 +288,20 @@ mod tests {
         assert!(is_program_part(Path::new("icudtl.dat")));
         assert!(is_program_part(Path::new("app.ASAR")));
         assert!(!is_program_part(Path::new("photo.jpg")));
+        assert!(
+            is_program_part(Path::new("_ssl.pyd")),
+            "a portable Python app's module"
+        );
+    }
+
+    #[test]
+    fn a_program_part_is_protected_when_an_ancestor_cannot_be_listed() {
+        let dir = crate::testutil::TempDir::new();
+        let blocked = dir.path().join("not-a-folder");
+        std::fs::write(&blocked, b"x").expect("written");
+        assert!(inside_program(&blocked.join("icudtl.dat")));
+        // A folder that reads fine and holds no program still allows it.
+        assert!(!inside_program(&dir.path().join("icudtl.dat")));
     }
 
     #[test]
@@ -292,15 +313,14 @@ mod tests {
             _ => None,
         };
         let off = never_searched(&env);
-        for folder in [
-            r"C:\Users\u\AppData\Local",
-            r"C:\Users\u\AppData",
-            r"C:\Users\u\.cargo",
-            r"C:\Program Files",
-        ] {
+        for folder in [r"C:\Users\u\AppData\Local", r"C:\Program Files"] {
             assert!(off.contains(&PathBuf::from(folder)), "{folder}");
         }
-        assert!(!off.contains(&PathBuf::from(r"C:\Users\u")));
+        // Joined as the function joins them, so the test holds on any platform.
+        let home = PathBuf::from(r"C:\Users\u");
+        assert!(off.contains(&home.join("AppData")));
+        assert!(off.contains(&home.join(".cargo")));
+        assert!(!off.contains(&home));
     }
 
     #[test]

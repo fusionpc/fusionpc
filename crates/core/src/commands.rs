@@ -359,7 +359,9 @@ fn plan_rule(rule: &Rule, opts: &CommandOptions<'_>) -> Result<CommandPlan, Comm
     }
     Ok(CommandPlan {
         rule_id: rule.id.clone(),
-        needs_restore_point: matches!(rule.risk, Risk::Medium | Risk::High) && !commands.is_empty(),
+        needs_restore_point: matches!(rule.risk, Risk::Medium | Risk::High)
+            && rule.restore_point
+            && !commands.is_empty(),
         commands,
         empty_recycle_bin,
         risk: rule.risk,
@@ -785,6 +787,40 @@ mod tests {
             panic!("confirmed");
         };
         assert!(p.needs_restore_point);
+    }
+
+    #[test]
+    fn a_rule_system_restore_cannot_undo_makes_no_restore_point() {
+        let dir = fake_system_root();
+        let old_windows = rule_with(
+            "old",
+            json!({"type": "command", "command": ["fusionpc", "disk-cleanup", "Previous Installations"]}),
+            json!({"risk": "high", "default_selected": false, "restore_point": false}),
+        );
+        let cat = catalog(dir.path(), &[], json!([old_windows]));
+        let knobs = Knobs {
+            confirm_high_risk: true,
+            ..Knobs::default()
+        };
+        let CommandStatus::WouldRun(p) = plan(&dir, &cat, "old", knobs) else {
+            panic!("confirmed");
+        };
+        assert!(!p.needs_restore_point);
+    }
+
+    #[test]
+    fn the_shipped_catalog_skips_the_restore_point_only_where_it_undoes_nothing() {
+        let cat: crate::catalog::Catalog =
+            serde_json::from_str(include_str!("../../../config/cleanup.json")).expect("catalog");
+        let mut without: Vec<&str> = cat
+            .rules
+            .iter()
+            .filter(|r| !r.restore_point)
+            .map(|r| r.id.as_str())
+            .collect();
+        without.sort_unstable();
+        // Hibernation keeps its point: System Restore brings the setting back.
+        assert_eq!(without, ["event-logs", "previous-windows"]);
     }
 
     #[test]

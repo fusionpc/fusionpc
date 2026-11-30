@@ -116,6 +116,8 @@ impl WinApps {
                                 image,
                                 TextureOptions::LINEAR,
                             );
+                            // The plate colour the app's own manifest names.
+                            #[allow(clippy::disallowed_methods)]
                             let plate = plate.map(|[r, g, b]| Color32::from_rgb(r, g, b));
                             self.logos.insert(name, (texture, plate));
                         }

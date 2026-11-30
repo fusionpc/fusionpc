@@ -21,6 +21,8 @@ use crate::widgets::{Button, CheckBox, ProgressBar, Question, Row, row};
 pub enum Action {
     /// Ask this question; a yes goes back through [`JunkPage::clean`].
     Ask(Question),
+    /// Start FusionPC again as administrator, for what needs those rights.
+    RunAsAdmin,
 }
 
 enum Arrived {
@@ -44,6 +46,11 @@ pub struct JunkPage {
     scanned: bool,
     cleaning: Option<Receiver<Arrived>>,
     note: Option<CleanNote>,
+    /// FusionPC runs as administrator; read when a scan starts.
+    elevated: bool,
+    /// Windows Security's ransomware protection (Controlled folder access) is on and FusionPC is
+    /// not among the apps it allows, so it may block a clean partway; read when a scan starts.
+    guarded: bool,
 }
 
 impl JunkPage {
@@ -64,6 +71,16 @@ impl JunkPage {
             return;
         }
         let choices = saved_choices();
+        self.elevated = fusionpc_win::is_elevated() == Some(true);
+        self.guarded = {
+            use fusionpc_core::files::{
+                controlled_folder_access_allows, controlled_folder_access_on,
+            };
+            let reg = fusionpc_core::registry::SystemRegistry;
+            controlled_folder_access_on(&reg)
+                && !std::env::current_exe()
+                    .is_ok_and(|me| controlled_folder_access_allows(&reg, &me))
+        };
         let (send, receive) = channel();
         let stop = Arc::new(AtomicBool::new(false));
         self.stop = stop.clone();
@@ -92,7 +109,8 @@ impl JunkPage {
         if self.cleaning.is_some() || self.scanning.is_some() {
             return;
         }
-        let rows = self.rows.clone();
+        // What needs administrator rights FusionPC lacks is left out rather than tried.
+        let rows = junk::cleanable(&self.rows, self.elevated);
         let (send, receive) = channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
@@ -174,6 +192,12 @@ impl JunkPage {
                 ProgressBar::new(share).show(ui, t);
             });
         }
+        // Said whenever Windows.old is in the list, so nothing moves when a clean starts or ends.
+        if self.rows.iter().any(|r| !r.is_junk()) {
+            ui.add_space(8.0);
+            let said = "Removing the previous Windows installation takes several minutes; FusionPC keeps working until it is done.";
+            text.label(ui, said, Role::Body, quiet, Some(wrap));
+        }
         if let Some(note) = &self.note {
             ui.add_space(8.0);
             text.label(ui, &note.headline, Role::Body, ink, Some(wrap));
@@ -185,9 +209,45 @@ impl JunkPage {
             ui.add_space(8.0);
             text.label(ui, why, Role::Body, Ink::new(t.caution, ground), Some(wrap));
         }
+        let (need, need_size) = junk::needing_admin(&self.rows, self.elevated);
+        if need > 0 {
+            ui.add_space(8.0);
+            let said = if need == 1 {
+                format!(
+                    "1 place needs administrator rights ({}), so Clean leaves it out.",
+                    human(need_size)
+                )
+            } else {
+                format!(
+                    "{need} places need administrator rights ({}), so Clean leaves them out.",
+                    human(need_size)
+                )
+            };
+            text.label(ui, &said, Role::Body, ink, Some(wrap));
+            ui.add_space(6.0);
+            if Button::new("Run as administrator")
+                .shield(true)
+                .show(ui, text, t)
+                .clicked()
+            {
+                action = Some(Action::RunAsAdmin);
+            }
+        }
+        if self.guarded && !self.rows.is_empty() {
+            ui.add_space(8.0);
+            let said = "Windows Security's ransomware protection (Controlled folder access) is on and may stop FusionPC partway through a clean. Allow FusionPC once: Virus & threat protection settings, Manage Controlled folder access, Allow an app through Controlled folder access. Then press Scan again.";
+            text.label(ui, said, Role::Body, ink, Some(wrap));
+            ui.add_space(6.0);
+            if Button::new("Open Windows Security")
+                .show(ui, text, t)
+                .clicked()
+            {
+                let _ = fusionpc_win::shell_open(fusionpc_core::security::DEFENDER_PAGE, "");
+            }
+        }
         ui.add_space(16.0);
         let busy = self.scanning.is_some() || self.cleaning.is_some();
-        let selected = junk::selected_size(&self.rows);
+        let selected = junk::cleanable_size(&self.rows, self.elevated);
         let mut changed = false;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
@@ -198,10 +258,11 @@ impl JunkPage {
             };
             let go = Button::new(&label).accent().enabled(!busy && selected > 0);
             if go.show(ui, text, t).clicked() {
-                let (title, lines) = junk::confirm_lines(&self.rows);
+                let cleanable = junk::cleanable(&self.rows, self.elevated);
+                let (title, lines) = junk::confirm_lines(&cleanable);
                 let mut question = Question::new(title, lines, "Clean");
                 // High risk is selected: the person must say so, and Enter alone does nothing.
-                if self.rows.iter().any(|r| r.selected && r.risk == Risk::High) {
+                if cleanable.iter().any(|r| r.selected && r.risk == Risk::High) {
                     question.final_step = true;
                 }
                 action = Some(Action::Ask(question));
@@ -265,8 +326,13 @@ impl JunkPage {
         crate::widgets::body(ui, |ui| {
             ui.spacing_mut().item_spacing.y = row::SPACING;
             for found in &mut self.rows {
+                let rights = if found.can_clean(self.elevated) {
+                    ""
+                } else {
+                    " \u{00B7} Needs administrator"
+                };
                 let detail = format!(
-                    "{} \u{00B7} {} \u{00B7} {}",
+                    "{} \u{00B7} {}{rights} \u{00B7} {}",
                     human(found.size),
                     risk_word(found.risk),
                     found.description
@@ -394,6 +460,7 @@ mod tests {
             recommended: true,
             paths: Vec::new(),
             handler: None,
+            needs_admin: false,
         }
     }
 

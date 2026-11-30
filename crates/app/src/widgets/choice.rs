@@ -368,13 +368,7 @@ mod tests {
     use super::*;
     use crate::theme::contrast;
 
-    const ACCENTS: [Color32; 5] = [
-        Color32::from_rgb(0x00, 0x78, 0xD7),
-        Color32::from_rgb(0xFF, 0xB9, 0x00),
-        Color32::from_rgb(0x10, 0x7C, 0x10),
-        Color32::from_rgb(0x88, 0x17, 0x98),
-        Color32::from_rgb(0x00, 0xCC, 0x6A),
-    ];
+    const ACCENTS: [Color32; 5] = crate::theme::SAMPLE_ACCENTS;
 
     fn themes() -> Vec<Theme> {
         let mut all: Vec<Theme> = ACCENTS

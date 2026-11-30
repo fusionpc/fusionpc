@@ -33,7 +33,10 @@ each call in a small safe function with a doc comment stating the invariant it r
 `crates/core/src/delete.rs` may call them (a module-level `#![allow(clippy::disallowed_methods)]`
 with a comment). `delete.rs` makes no policy decisions; `clean.rs` runs every safety check first and
 repeats the filesystem checks immediately before calling it. Never call `delete_path` from anywhere
-else. Test helpers that remove their own scratch directory under the system temp
+else. Its one variant past Windows' permissions, `delete_path_past_permissions` (backup and restore
+privileges on the cleaning thread only; no owner or permission changed), is only for
+`junk::remove_previous_windows`, which first checks the folder is the system drive's own
+`Windows.old` and not a link. Test helpers that remove their own scratch directory under the system temp
 dir may do the same. A reviewer should reject any other `allow` of this lint.
 
 ## Starting programs goes through one door
@@ -63,7 +66,8 @@ A plan is only produced if:
 - FusionPC is not known to lack the administrator rights the rule needs.
 
 A run then adds, in this order: a cancel check between steps (a running program is never killed for a cancel,
-only for its timeout); a system restore point before the first medium or high risk rule (if it cannot be created
+only for its timeout); a system restore point before the first medium or high risk rule that System Restore can undo (rules it
+cannot, such as Windows.old and the event logs, say `"restore_point": false`; if one cannot be created
 the rule is not run, unless the person passed `--no-restore-point`); the steps in order, where a failed step
 stops the rule but tidy-up steps still run; then emptying the Recycle Bin if the rule says so.
 
@@ -146,6 +150,11 @@ Arm jobs are what proves it. The app has not been run on Arm.
 - **Controls.** `crates/app` is an egui window with its text drawn by DirectWrite. Shared pieces (buttons,
   rows, cards, the page header, the Run as administrator button, bars) live in `widgets/`; the menu and its
   groups in `menu.rs`. One accent button per page.
+- **The design rule.** Pages draw with `widgets/` and take every colour from `theme.rs` (the theme's fields,
+  and named palettes such as `theme::reactor` and `theme::space`). `clippy.toml` makes this a gate failure: it
+  disallows egui's stock controls (`egui::Button`, `TextEdit`, `ui.button`, ...) and building a `Color32` from
+  numbers. Only `theme.rs` builds colours; a widget that wraps an egui control, or code that turns a picture's
+  pixels into colours, opts in with an `#[allow]` on that one statement and a comment saying why.
 - **Show what Windows does not.** FusionPC links to Task Manager instead of copying it. Text wraps instead of
   clipping, and charts stay centred at any window size, maximised or not.
 - **Each page owns its state and its messages.** A page module (`disk.rs`, `security.rs`, ...) has its state, a

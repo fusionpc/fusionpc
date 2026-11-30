@@ -32,14 +32,18 @@
         "needs_admin": { "type": "boolean", "default": false },
         "min_build": { "type": "integer", "minimum": 1, "description": "Needs at least this Windows build." },
         "max_build": { "type": "integer", "minimum": 1, "description": "Does not apply to builds after this one." },
-        "created_key": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["hive", "key"],
-          "description": "A key that did not exist before and is removed again when the tweak is switched off.",
-          "properties": {
-            "hive": { "$ref": "#/definitions/hive" },
-            "key": { "type": "string", "minLength": 1 }
+        "created_keys": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Keys the tweak creates. Switching it off removes each one, and the keys below it that hold its values, if nothing else was put there.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["hive", "key"],
+            "properties": {
+              "hive": { "$ref": "#/definitions/hive" },
+              "key": { "type": "string", "minLength": 1 }
+            }
           }
         },
         "changes": {

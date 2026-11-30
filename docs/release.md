@@ -100,7 +100,8 @@ feed's SHA-256, and the signature) before anything starts:
 - **Portable zip and the one-line start:** downloads the zip for this PC's processor, unpacks it into
   a new `%LOCALAPPDATA%\FusionPC\Portable\<version>` folder, starts it, and never overwrites the running copy.
 - **WinGet:** once FusionPC is in WinGet's catalog (`WINGET_ID`), it updates there like any other program.
-The check runs at most once a day, only asks the release feed for the newest version, and downloads only when
-the person asks (see `docs/privacy.md`). `FEED` is GitHub's latest-release address. While releases are not
+The check runs at most once a day and only once the person allowed it (asked once at first start; a switch in
+About), only asks the release feed for the newest version, and downloads only when the person asks (see
+`docs/privacy.md`). `FEED` is GitHub's latest-release address. While releases are not
 signed, `PUBLISHER` is empty: FusionPC still checks once a day, says a newer version is available and links to
 its release page, and downloads and starts nothing.

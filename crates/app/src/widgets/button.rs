@@ -168,7 +168,7 @@ impl<'a> Button<'a> {
                     let tint = if self.enabled {
                         Color32::WHITE
                     } else {
-                        Color32::from_white_alpha(110)
+                        crate::theme::with_alpha(Color32::WHITE, 110)
                     };
                     ui.painter().image(picture, spot, uv, tint);
                 }
@@ -273,14 +273,7 @@ fn colors(t: &Theme, accent: bool, state: State) -> Colors {
 mod tests {
     use super::*;
 
-    /// Windows' default blue, and accents people pick that are pale, mid or dark.
-    const ACCENTS: [Color32; 5] = [
-        Color32::from_rgb(0x00, 0x78, 0xD7),
-        Color32::from_rgb(0xFF, 0xB9, 0x00),
-        Color32::from_rgb(0x10, 0x7C, 0x10),
-        Color32::from_rgb(0x88, 0x17, 0x98),
-        Color32::from_rgb(0x00, 0xCC, 0x6A),
-    ];
+    const ACCENTS: [Color32; 5] = crate::theme::SAMPLE_ACCENTS;
 
     fn themes() -> Vec<Theme> {
         let mut all: Vec<Theme> = ACCENTS

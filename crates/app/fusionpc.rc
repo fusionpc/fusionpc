@@ -1,15 +1,17 @@
 // The exe icon (drawn in tools/icon/fusionpc-app-icon.html) and version details. The manifest is merged by the
-// linker (see build.rs).
+// linker. build.rs fills in @ICON@ and the @VERSION...@ marks from Cargo.toml's version.
+// UTF-8, so a checkout path such as C:\Users\José reads right in the icon path.
+#pragma code_page(65001)
 #define VS_VERSION_INFO 1
 #define VS_FFI_FILEFLAGSMASK 0x3F
 #define VOS_NT_WINDOWS32 0x00040004L
 #define VFT_APP 0x1L
 
-1 ICON "assets/fusionpc.ico"
+1 ICON "@ICON@"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION @VERSION_NUMBERS@
+PRODUCTVERSION @VERSION_NUMBERS@
 FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
@@ -20,8 +22,8 @@ BEGIN
     BEGIN
       VALUE "ProductName", "FusionPC"
       VALUE "FileDescription", "FusionPC"
-      VALUE "ProductVersion", "0.1.0"
-      VALUE "FileVersion", "0.1.0"
+      VALUE "ProductVersion", "@VERSION@"
+      VALUE "FileVersion", "@VERSION@"
       VALUE "OriginalFilename", "fusionpc.exe"
       VALUE "LegalCopyright", "MIT licence"
     END

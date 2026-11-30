@@ -40,6 +40,11 @@ pub struct Rule {
     #[serde(default)]
     pub requires_stopped_services: Vec<String>,
     pub regenerates: bool,
+    /// Whether a System Restore point can undo the rule's commands, so one is made first for a
+    /// medium or high risk rule. False for what System Restore does not bring back (Windows.old,
+    /// event logs): a point would protect nothing and Windows makes only one a day.
+    #[serde(default = "yes")]
+    pub restore_point: bool,
     #[serde(default)]
     pub side_effects: Option<String>,
     #[serde(default)]
@@ -54,6 +59,10 @@ pub struct Rule {
     pub reference: Option<String>,
     pub verified: bool,
     pub targets: Vec<Target>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]

@@ -5,6 +5,7 @@
 //! is read-only and runs in the background with Stop. Below the folder box, the space Windows
 //! keeps for itself (the hibernation file, reserved storage) has a switch each (administrator).
 
+use crate::theme::space::{self as map, FILE, FOLDER, FOLDER_HOVER};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -48,20 +49,17 @@ pub enum Action {
 
 const MAP_HEIGHT: f32 = 320.0;
 const MAP_GAP: f32 = 2.0;
-const FOLDER: Color32 = Color32::from_rgb(0x00, 0x67, 0xC0);
-const FOLDER_HOVER: Color32 = Color32::from_rgb(0x00, 0x55, 0xA0);
-const FILE: Color32 = Color32::from_rgb(0x8A, 0x8A, 0x8A);
 
 /// One colour per kind of file, fixed so a kind keeps its colour whatever else is there.
 fn kind_color(kind: Kind) -> Color32 {
     match kind {
-        Kind::Pictures => Color32::from_rgb(0x00, 0x78, 0xD4),
-        Kind::Video => Color32::from_rgb(0x88, 0x17, 0x98),
-        Kind::Audio => Color32::from_rgb(0x00, 0x99, 0xBC),
-        Kind::Documents => Color32::from_rgb(0x10, 0x7C, 0x10),
-        Kind::Archives => Color32::from_rgb(0xCA, 0x50, 0x10),
-        Kind::Programs => Color32::from_rgb(0xC2, 0x39, 0xB3),
-        Kind::Code => Color32::from_rgb(0x49, 0x82, 0x05),
+        Kind::Pictures => map::PICTURES,
+        Kind::Video => map::VIDEO,
+        Kind::Audio => map::AUDIO,
+        Kind::Documents => map::DOCUMENTS,
+        Kind::Archives => map::ARCHIVES,
+        Kind::Programs => map::PROGRAMS,
+        Kind::Code => map::CODE,
         Kind::Other => FILE,
     }
 }

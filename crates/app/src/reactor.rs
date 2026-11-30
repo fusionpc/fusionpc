@@ -6,6 +6,7 @@
 //! once. The chamber is dark in either theme and the glow is drawn with additive colours, which add
 //! light the way a flame does.
 
+use crate::theme::reactor;
 use eframe::egui::{self, Color32, Pos2, Response, Sense, Shape, Stroke, Ui, pos2, vec2};
 
 const TAU: f32 = std::f32::consts::TAU;
@@ -51,8 +52,8 @@ struct Look {
 }
 
 const LOOK: Look = Look {
-    chamber: Color32::from_rgb(0x10, 0x0D, 0x1C),
-    halo: Color32::from_rgb(0x22, 0x1A, 0x3A),
+    chamber: reactor::CHAMBER,
+    halo: reactor::HALO,
     vessel: [138.0, 156.0, 180.0],
     vessel_dark: [40.0, 46.0, 62.0],
     inside: [190.0, 70.0, 170.0],
@@ -63,7 +64,7 @@ const LOOK: Look = Look {
     coil: [214.0, 118.0, 98.0],
     coil_flash: [255.0, 200.0, 170.0],
     coil_glow: [255.0, 120.0, 90.0],
-    ring: Color32::from_rgba_premultiplied(82, 45, 38, 140),
+    ring: reactor::RING,
     plasma: [
         (2.4, [120.0, 30.0, 220.0], 0.045),
         (1.6, [200.0, 50.0, 220.0], 0.09),
@@ -77,11 +78,11 @@ const LOOK: Look = Look {
     ],
     spark: [255.0, 220.0, 250.0],
     total: Color32::WHITE,
-    readout: Color32::from_rgb(0xD3, 0x9E, 0xCB),
-    readout_measure: Color32::from_rgb(0x7C, 0xBA, 0xDB),
-    caption: Color32::from_rgb(0xC5, 0xC5, 0xCC),
-    track: Color32::from_rgb(0x30, 0x2E, 0x3A),
-    hover: Color32::from_rgb(0x26, 0x24, 0x30),
+    readout: reactor::READOUT,
+    readout_measure: reactor::READOUT_MEASURE,
+    caption: reactor::CAPTION,
+    track: reactor::TRACK,
+    hover: reactor::HOVER,
 };
 
 /// The chamber's colours, for what is drawn on it beside the reactor.
@@ -109,7 +110,7 @@ pub fn chamber() -> Chamber {
         hover: LOOK.hover,
         readout: LOOK.readout,
         readout_measure: LOOK.readout_measure,
-        tag: Color32::from_rgb(0x9C, 0x93, 0xB8),
+        tag: reactor::TAG,
     }
 }
 
@@ -413,6 +414,8 @@ fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     ]
 }
 
+// Computed from the look's channels, not a colour of its own (as `glow`).
+#[allow(clippy::disallowed_methods)]
 fn solid(c: [f32; 3]) -> Color32 {
     Color32::from_rgb(c[0] as u8, c[1] as u8, c[2] as u8)
 }
@@ -459,6 +462,7 @@ fn halo(centre: Pos2, radius: egui::Vec2, look: &Look) -> Shape {
 }
 
 /// Light added to what is behind, as a glow is.
+#[allow(clippy::disallowed_methods)]
 fn glow(c: [f32; 3], alpha: f32) -> Color32 {
     let a = (alpha.clamp(0.0, 1.0) * 255.0) as u8;
     Color32::from_rgba_unmultiplied(c[0] as u8, c[1] as u8, c[2] as u8, a).additive()

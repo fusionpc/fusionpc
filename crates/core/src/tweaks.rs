@@ -117,8 +117,9 @@ pub struct Tweak {
     pub min_build: Option<u32>,
     /// Does not apply to builds after this one.
     pub max_build: Option<u32>,
-    /// A key that did not exist before and is removed again when the tweak is switched off.
-    pub created_key: Option<(Hive, &'static str)>,
+    /// Keys the tweak creates. Switching it off removes each one, and the keys below it that hold
+    /// its values, when nothing else was put there.
+    pub created_keys: &'static [(Hive, &'static str)],
 }
 
 /// A named list of existing tweaks, previewed before it is applied.
@@ -161,7 +162,8 @@ struct FileTweak {
     needs_admin: bool,
     min_build: Option<u32>,
     max_build: Option<u32>,
-    created_key: Option<FileKey>,
+    #[serde(default)]
+    created_keys: Vec<FileKey>,
     changes: Vec<FileChange>,
 }
 
@@ -275,13 +277,23 @@ pub fn from_json(text: &str) -> Result<TweakCatalog, String> {
                 setting,
             });
         }
-        let created_key = match &t.created_key {
-            Some(k) => {
-                check_key(&t.id, &k.key)?;
-                Some((hive(&k.hive, &t.id)?, leak(k.key.clone())))
+        let mut created_keys = Vec::new();
+        for k in &t.created_keys {
+            check_key(&t.id, &k.key)?;
+            let hive = hive(&k.hive, &t.id)?;
+            // A created key is removed on switching off, so it must hold one of the tweak's own
+            // values: otherwise nothing ties it to the tweak.
+            if !changes
+                .iter()
+                .any(|c| c.hive == hive && is_under(c.key, &k.key))
+            {
+                return Err(format!(
+                    "{}: created key {:?} holds none of its changes",
+                    t.id, k.key
+                ));
             }
-            None => None,
-        };
+            created_keys.push((hive, leak(k.key.clone())));
+        }
         catalog.tweaks.push(Tweak {
             id: leak(t.id),
             name: leak(t.name),
@@ -293,7 +305,7 @@ pub fn from_json(text: &str) -> Result<TweakCatalog, String> {
             needs_admin: t.needs_admin,
             min_build: t.min_build,
             max_build: t.max_build,
-            created_key,
+            created_keys: Box::leak(created_keys.into_boxed_slice()),
         });
     }
     // Keep each group together, in the order the groups first appear in the file.
@@ -604,6 +616,14 @@ fn first_missing(reg: &dyn Registry, hive: Hive, key: &str) -> io::Result<Option
     Ok(missing)
 }
 
+/// Whether `key` is `parent` or a key below it.
+fn is_under(key: &str, parent: &str) -> bool {
+    key.len() >= parent.len()
+        && key.is_char_boundary(parent.len())
+        && key[..parent.len()].eq_ignore_ascii_case(parent)
+        && (key.len() == parent.len() || key[parent.len()..].starts_with('\\'))
+}
+
 /// Removes `key` and its parents up to `created`, each only if it holds nothing.
 fn remove_if_empty(reg: &dyn Registry, hive: Hive, key: &str, created: &str) -> io::Result<()> {
     let mut path = key;
@@ -669,22 +689,42 @@ fn refuse_for_another_account(tweak: &Tweak) -> io::Result<()> {
 }
 
 /// Switches a tweak on. What it replaces is saved first in `undo_dir`; if that cannot be saved,
-/// nothing is changed. Switching on a tweak that is already on keeps the original undo record.
+/// nothing is changed. Switching on a tweak that is already on keeps the original undo record and
+/// adds to it only the changes it does not hold yet (a newer FusionPC can give a tweak a change it
+/// did not have when it was switched on), so switching off still puts back every value.
 pub fn apply(reg: &dyn Registry, tweak: &Tweak, undo_dir: &Path) -> io::Result<()> {
     refuse_for_another_account(tweak)?;
     let mut undo = load_undo(undo_dir)?;
-    if !undo.tweaks.iter().any(|(id, _)| id == tweak.id) {
-        let mut saved = Vec::new();
-        for change in tweak.changes {
-            saved.push(Saved {
-                hive: change.hive,
-                key: change.key.to_string(),
-                name: change.name.to_string(),
-                previous: reg.get(change.hive, View::Native, change.key, change.name)?,
-                created: first_missing(reg, change.hive, change.key)?,
-            });
+    let index = match undo.tweaks.iter().position(|(id, _)| id == tweak.id) {
+        Some(index) => index,
+        None => {
+            undo.tweaks.push((tweak.id.to_string(), Vec::new()));
+            undo.tweaks.len() - 1
         }
-        undo.tweaks.push((tweak.id.to_string(), saved));
+    };
+    let mut added = Vec::new();
+    if let Some((_, saved)) = undo.tweaks.get(index) {
+        for change in tweak.changes {
+            let held = saved.iter().any(|s| {
+                s.hive == change.hive
+                    && s.key.eq_ignore_ascii_case(change.key)
+                    && s.name.eq_ignore_ascii_case(change.name)
+            });
+            if !held {
+                added.push(Saved {
+                    hive: change.hive,
+                    key: change.key.to_string(),
+                    name: change.name.to_string(),
+                    previous: reg.get(change.hive, View::Native, change.key, change.name)?,
+                    created: first_missing(reg, change.hive, change.key)?,
+                });
+            }
+        }
+    }
+    if !added.is_empty() {
+        if let Some((_, saved)) = undo.tweaks.get_mut(index) {
+            saved.extend(added);
+        }
         save_undo(undo_dir, &undo)?;
     }
     // The file comes first, so the setting never points to an icon that is not there.
@@ -734,10 +774,17 @@ pub fn revert(reg: &dyn Registry, tweak: &Tweak, undo_dir: &Path) -> io::Result<
             for change in tweak.changes {
                 reg.delete_value(change.hive, View::Native, change.key, change.name)?;
             }
+            // With no record of what was there, the keys the tweak declares it creates go too,
+            // unless something else was put there. A record says which keys were created, so a
+            // key that was there before, even empty, stays.
+            for &(hive, created) in tweak.created_keys {
+                for change in tweak.changes {
+                    if change.hive == hive && is_under(change.key, created) {
+                        remove_if_empty(reg, hive, change.key, created)?;
+                    }
+                }
+            }
         }
-    }
-    if let Some((hive, key)) = tweak.created_key {
-        reg.delete_key(hive, View::Native, key)?;
     }
     if let Some(index) = record {
         undo.tweaks.remove(index);
@@ -754,6 +801,8 @@ mod tests {
 
     const ADVANCED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
     const CLASSIC_MENU: &str = r"Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}";
+    const CLASSIC_MENU_26H2: &str =
+        r"Software\Classes\CLSID\{51668040-5e31-4023-bbe3-149163bd80f1}";
 
     fn tweak(id: &str) -> &'static Tweak {
         find(id).expect("tweak exists")
@@ -785,6 +834,28 @@ mod tests {
         assert!(text.ends_with(r"FusionPC\icons\blank.ico,0"), "{text}");
         let both = r#"{"tweaks":[{"id":"x","name":"X","group":"G","description":"long enough description here","needs_admin":true,"changes":[{"hive":"local_machine","key":"SOFTWARE\\X","name":"29","string":"a","blank_icon":true}]}]}"#;
         assert!(from_json(both).is_err());
+    }
+
+    #[test]
+    fn no_two_tweaks_change_the_same_value() {
+        // Registry names ignore case. Two owners of one value undo each other: switching both
+        // off in turn could leave the first one's value behind.
+        let mut seen: Vec<(Hive, String, String, &str)> = Vec::new();
+        for t in all() {
+            for c in t.changes {
+                let value = (c.hive, c.key.to_lowercase(), c.name.to_lowercase());
+                if let Some(other) = seen
+                    .iter()
+                    .find(|s| (s.0, &s.1, &s.2) == (value.0, &value.1, &value.2))
+                {
+                    panic!(
+                        "{} and {} both change {} value \"{}\"",
+                        other.3, t.id, c.key, c.name
+                    );
+                }
+                seen.push((value.0, value.1, value.2, t.id));
+            }
+        }
     }
 
     #[test]
@@ -979,8 +1050,118 @@ mod tests {
         let t = tweak("classic-context-menu");
         apply(&reg, t, dir.path()).expect("applied");
         assert!(reg.has_key(Hive::CurrentUser, View::Native, CLASSIC_MENU));
+        assert!(reg.has_key(Hive::CurrentUser, View::Native, CLASSIC_MENU_26H2));
+        assert_eq!(state(&reg, t), State::On);
         revert(&reg, t, dir.path()).expect("reverted");
         assert!(!reg.has_key(Hive::CurrentUser, View::Native, CLASSIC_MENU));
+        assert!(!reg.has_key(Hive::CurrentUser, View::Native, CLASSIC_MENU_26H2));
+    }
+
+    #[test]
+    fn switching_on_again_after_an_update_records_the_new_change_too() {
+        // Switched on by 0.1.0, whose record holds only the first key; this version also writes
+        // the 26H2 key, which switching off must take away as well.
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let old = format!(r"{CLASSIC_MENU}\InprocServer32");
+        reg.put(Hive::CurrentUser, View::Native, &old, "", Value::string(""));
+        let record = UndoFile {
+            tweaks: vec![(
+                "classic-context-menu".to_string(),
+                vec![Saved {
+                    hive: Hive::CurrentUser,
+                    key: old.clone(),
+                    name: String::new(),
+                    previous: None,
+                    created: Some(CLASSIC_MENU.to_string()),
+                }],
+            )],
+        };
+        save_undo(dir.path(), &record).expect("saved");
+        let t = tweak("classic-context-menu");
+        apply(&reg, t, dir.path()).expect("applied");
+        assert_eq!(state(&reg, t), State::On);
+        revert(&reg, t, dir.path()).expect("reverted");
+        assert!(!reg.has_key(Hive::CurrentUser, View::Native, CLASSIC_MENU));
+        assert!(!reg.has_key(Hive::CurrentUser, View::Native, CLASSIC_MENU_26H2));
+    }
+
+    #[test]
+    fn keys_that_were_there_before_stay_after_switching_off_even_empty() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let inproc = format!(r"{CLASSIC_MENU}\InprocServer32");
+        // Both keys there, empty, before the tweak.
+        reg.put(
+            Hive::CurrentUser,
+            View::Native,
+            &inproc,
+            "x",
+            Value::dword(1),
+        );
+        reg.delete_value(Hive::CurrentUser, View::Native, &inproc, "x")
+            .expect("emptied");
+        let t = tweak("classic-context-menu");
+        apply(&reg, t, dir.path()).expect("applied");
+        revert(&reg, t, dir.path()).expect("reverted");
+        assert!(reg.has_key(Hive::CurrentUser, View::Native, &inproc));
+        assert!(!reg.has_key(Hive::CurrentUser, View::Native, CLASSIC_MENU_26H2));
+    }
+
+    #[test]
+    fn the_full_menu_set_only_the_old_way_reads_as_partly_on() {
+        // Windows 11 26H2 also needs the second key, so a menu set the 0.1.0 way is not all on.
+        let reg = FakeRegistry::default();
+        let old = format!(r"{CLASSIC_MENU}\InprocServer32");
+        reg.put(Hive::CurrentUser, View::Native, &old, "", Value::string(""));
+        assert_eq!(state(&reg, tweak("classic-context-menu")), State::Partly);
+    }
+
+    #[test]
+    fn a_created_key_something_else_filled_stays_on_revert() {
+        for record in [true, false] {
+            let reg = FakeRegistry::default();
+            let dir = TempDir::new();
+            let t = tweak("classic-context-menu");
+            if record {
+                apply(&reg, t, dir.path()).expect("applied");
+            } else {
+                for c in t.changes {
+                    reg.put(c.hive, View::Native, c.key, c.name, Value::string(""));
+                }
+            }
+            let other = format!(r"{CLASSIC_MENU_26H2}\InprocServer32");
+            reg.put(
+                Hive::CurrentUser,
+                View::Native,
+                &other,
+                "ThreadingModel",
+                Value::string("Both"),
+            );
+            revert(&reg, t, dir.path()).expect("reverted");
+            assert!(
+                !reg.has_key(Hive::CurrentUser, View::Native, CLASSIC_MENU),
+                "{record}"
+            );
+            assert!(
+                reg.has_key(Hive::CurrentUser, View::Native, &other),
+                "{record}"
+            );
+            assert!(
+                reg.get(Hive::CurrentUser, View::Native, &other, "")
+                    .expect("get")
+                    .is_none(),
+                "{record}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_created_key_must_hold_one_of_the_changes() {
+        let stray = r#"{"tweaks":[{"id":"x","name":"X","group":"G","description":"long enough description here","created_keys":[{"hive":"current_user","key":"Software\\Y"}],"changes":[{"hive":"current_user","key":"Software\\X","name":"a","dword":1}]}]}"#;
+        assert!(from_json(stray).unwrap_err().contains("holds none"));
+        assert!(is_under(r"Software\X\Sub", r"software\x"));
+        assert!(!is_under(r"Software\XY", r"Software\X"));
     }
 
     #[test]
@@ -1216,6 +1397,34 @@ mod tests {
                 // Must not panic, whatever the answer.
                 let _ = apply(&reg, tweak("faster-menus"), dir.path());
                 let _ = revert(&reg, tweak("faster-menus"), dir.path());
+            }
+        }
+    }
+
+    #[test]
+    fn every_tweak_switches_on_and_back_off_leaving_nothing_behind() {
+        // The blank icon is a real file under ProgramData, written on switching on; its own test
+        // covers that tweak.
+        let plain = all().iter().filter(|t| {
+            !t.changes
+                .iter()
+                .any(|c| matches!(c.setting, Setting::BlankIcon))
+        });
+        for t in plain {
+            let reg = FakeRegistry::default();
+            let dir = TempDir::new();
+            apply(&reg, t, dir.path()).unwrap_or_else(|e| panic!("{}: {e}", t.id));
+            assert_eq!(state(&reg, t), State::On, "{}", t.id);
+            revert(&reg, t, dir.path()).unwrap_or_else(|e| panic!("{}: {e}", t.id));
+            assert_eq!(state(&reg, t), State::Off, "{}", t.id);
+            for c in t.changes {
+                // Every key the tweak made on an empty registry is gone again.
+                assert!(
+                    !reg.has_key(c.hive, View::Native, c.key),
+                    "{}: {} left",
+                    t.id,
+                    c.key
+                );
             }
         }
     }

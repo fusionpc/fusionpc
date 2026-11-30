@@ -269,6 +269,8 @@ impl Text {
                     let mask = drawer
                         .and_then(|d| d.draw(text, &font, wrap_px).ok())
                         .unwrap_or_default();
+                    // A coverage mask turned into pixels, not a colour of the design.
+                    #[allow(clippy::disallowed_methods)]
                     let pixels = mask
                         .alpha
                         .iter()
@@ -283,6 +285,8 @@ impl Text {
                     let picture = drawer
                         .and_then(|d| d.draw_cleartype(text, &font, wrap_px, color, ground).ok())
                         .unwrap_or_default();
+                    // DirectWrite's ClearType pixels, not a colour of the design.
+                    #[allow(clippy::disallowed_methods)]
                     let pixels = picture
                         .rgb
                         .as_chunks::<3>()
@@ -496,6 +500,8 @@ mod tests {
         }
     }
 
+    // The light theme's text on a card.
+    #[allow(clippy::disallowed_methods)]
     const INK: Ink = Ink {
         color: Color32::from_rgb(0x1A, 0x1A, 0x1A),
         ground: Color32::from_rgb(0xFB, 0xFB, 0xFB),

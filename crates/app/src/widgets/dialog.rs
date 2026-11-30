@@ -132,6 +132,8 @@ pub fn ask(
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 8.0;
                             if let Some((hint, value)) = &mut question.input {
+                                // The wrapper of egui's text field, for a question's answer.
+                                #[allow(clippy::disallowed_types)]
                                 let field = ui.add(
                                     egui::TextEdit::multiline(value)
                                         .hint_text(hint.as_str())
@@ -268,7 +270,7 @@ struct Look {
 fn look(t: &Theme) -> Look {
     if t.mode == Mode::HighContrast {
         return Look {
-            backdrop: Color32::from_black_alpha(0x99),
+            backdrop: crate::theme::black(0x99),
             body: t.window,
             band: t.window,
             border: t.text,
@@ -277,7 +279,7 @@ fn look(t: &Theme) -> Look {
     }
     let dark = t.mode == Mode::Dark;
     Look {
-        backdrop: Color32::from_black_alpha(if dark { 0x80 } else { 0x4D }),
+        backdrop: crate::theme::black(if dark { 0x80 } else { 0x4D }),
         body: t.card,
         band: t.window,
         border: t.border_strong(),
@@ -285,7 +287,7 @@ fn look(t: &Theme) -> Look {
             offset: [0, 8],
             blur: 32,
             spread: 0,
-            color: Color32::from_black_alpha(if dark { 0x90 } else { 0x38 }),
+            color: crate::theme::black(if dark { 0x90 } else { 0x38 }),
         },
     }
 }
@@ -297,7 +299,7 @@ mod tests {
     use eframe::egui::{Event, Rect, accesskit, pos2};
 
     fn themes() -> Vec<Theme> {
-        let blue = Color32::from_rgb(0x00, 0x78, 0xD7);
+        let blue = crate::theme::WINDOWS_BLUE;
         vec![
             Theme::light(blue),
             Theme::dark(blue),

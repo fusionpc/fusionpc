@@ -578,7 +578,7 @@ mod tests {
 
     #[test]
     fn lit_and_hovered_items_can_be_read() {
-        let blue = Color32::from_rgb(0x00, 0x78, 0xD7);
+        let blue = crate::theme::WINDOWS_BLUE;
         for t in [
             Theme::light(blue),
             Theme::dark(blue),
@@ -608,7 +608,7 @@ mod tests {
     fn screen_readers_hear_the_menu_as_a_tree() {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        let t = Theme::light(Color32::from_rgb(0x00, 0x78, 0xD7));
+        let t = Theme::light(crate::theme::WINDOWS_BLUE);
         let mut text = Text::new();
         let mut open = "disk";
         let mut expanded = vec!["group-speed"];

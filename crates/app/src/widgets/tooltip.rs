@@ -254,7 +254,7 @@ fn look(t: &Theme) -> Look {
             offset: [0, 2],
             blur: 8,
             spread: 0,
-            color: Color32::from_black_alpha(alpha),
+            color: crate::theme::black(alpha),
         },
     }
 }
@@ -277,7 +277,7 @@ mod tests {
 
     #[test]
     fn the_tip_can_be_read_and_stands_off_the_page() {
-        let blue = Color32::from_rgb(0x00, 0x78, 0xD7);
+        let blue = crate::theme::WINDOWS_BLUE;
         for t in [
             Theme::light(blue),
             Theme::dark(blue),
@@ -366,7 +366,7 @@ mod tests {
     fn the_tip_waits_then_shows_and_describes_its_control() {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        let t = Theme::light(Color32::from_rgb(0x00, 0x78, 0xD7));
+        let t = Theme::light(crate::theme::WINDOWS_BLUE);
         let mut text = Text::new();
         let on_button = pos2(20.0, 15.0);
         let tip_layer = |ctx: &egui::Context| {

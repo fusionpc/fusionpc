@@ -83,7 +83,20 @@ pub fn classify(err: &io::Error) -> FailureKind {
 /// problems with individual files are reported in the returned [`TreeOutcome`]. The removal is
 /// recorded in the audit log, as one line with what it came to.
 pub fn delete_path(path: &Path, cancel: &AtomicBool) -> io::Result<TreeOutcome> {
-    let result = delete_tree(path, cancel);
+    audited(path, delete_tree(path, cancel))
+}
+
+/// [`delete_path`] with the backup and restore privileges on for the walk, so what Windows'
+/// permissions refuse even an administrator is removed too; no owner or permission is changed.
+/// Only for [`crate::junk::remove_previous_windows`], which decides it is allowed. Needs
+/// administrator rights.
+pub fn delete_path_past_permissions(path: &Path, cancel: &AtomicBool) -> io::Result<TreeOutcome> {
+    let result =
+        fusionpc_win::delete::with_backup_rights(|| delete_tree(path, cancel)).and_then(|r| r);
+    audited(path, result)
+}
+
+fn audited(path: &Path, result: io::Result<TreeOutcome>) -> io::Result<TreeOutcome> {
     let (detail, outcome) = match &result {
         Ok(out) => (
             Some(format!(

@@ -8,18 +8,17 @@ use fusionpc_core::describe::human;
 use fusionpc_core::storage::{Measured, Slices};
 
 use crate::text::{Ink, Role, Text};
-use crate::theme::{AREA_LOOK, DATA, Theme};
+use crate::theme::{AREA_LOOK, CHART_TRACK, DATA, Theme, with_alpha};
 use crate::widgets::Tooltip;
 
 /// The data colour, at full strength and fainter for the other kinds.
 fn data(share: f32) -> Color32 {
-    let [r, g, b, _] = DATA.to_array();
-    Color32::from_rgba_unmultiplied(r, g, b, (share.clamp(0.0, 1.0) * 255.0).round() as u8)
+    with_alpha(DATA, (share.clamp(0.0, 1.0) * 255.0).round() as u8)
 }
 const DATA_MID: f32 = 0.6;
 const DATA_FAINT: f32 = 0.35;
 /// What is empty: free space.
-const TRACK: Color32 = Color32::from_rgba_unmultiplied_const(128, 128, 128, 60);
+const TRACK: Color32 = CHART_TRACK;
 
 /// One kind: its name, its size in words, what it is, its colour and its bytes.
 struct Kind {

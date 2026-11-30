@@ -326,6 +326,8 @@ impl<'a> TextField<'a> {
             pos2(rect.left() + PAD_X, rect.top() + 1.0),
             pos2(rect.right() - right, rect.bottom() - 1.0),
         );
+        // The wrapper of egui's text field.
+        #[allow(clippy::disallowed_types)]
         let edit = TextEdit::singleline(self.value)
             .id(edit_id)
             .frame(Frame::NONE)
@@ -460,7 +462,7 @@ mod tests {
     /// A field must show where it is (3:1 border against the card) and its text must read 4.5:1.
     #[test]
     fn fields_can_be_found_and_read() {
-        let blue = Color32::from_rgb(0x00, 0x78, 0xD7);
+        let blue = crate::theme::WINDOWS_BLUE;
         for t in [
             Theme::light(blue),
             Theme::dark(blue),

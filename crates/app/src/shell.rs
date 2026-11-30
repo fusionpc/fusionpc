@@ -52,6 +52,8 @@ enum Asker {
     RecycleBig,
     Duplicates,
     RemoveOldCopies,
+    /// Whether FusionPC may check for a newer version once a day; asked once.
+    UpdateChecks,
     Problem,
     /// A notice with nothing to answer.
     Notice,
@@ -404,6 +406,8 @@ impl Shell {
                 None,
             );
             ui.add_space(8.0);
+            // The gallery shows egui's own text field beside the app's controls.
+            #[allow(clippy::disallowed_types)]
             ui.add(egui::TextEdit::singleline(&mut s.sample).desired_width(f32::INFINITY));
         });
     }
@@ -741,6 +745,10 @@ impl Shell {
                 (Asker::Duplicates, Answer::Yes) => self.duplicates.remove(ctx),
                 (Asker::RemoveOldCopies, Answer::Yes) => self.self_update.remove_old(),
                 (Asker::RemoveOldCopies, Answer::Cancel) => {}
+                (Asker::UpdateChecks, answer) => {
+                    self.self_update
+                        .consent_answered(ctx, answer == Answer::Yes);
+                }
                 (Asker::Problem, answer) => {
                     if answer != Answer::Cancel {
                         self.about.report_note =
@@ -1046,7 +1054,7 @@ impl Shell {
                         offset: [4, 0],
                         blur: 24,
                         spread: 0,
-                        color: egui::Color32::from_black_alpha(70),
+                        color: crate::theme::black(70),
                     })
                     .show(ui, |ui| {
                         let size = egui::vec2(width, height);
@@ -1204,6 +1212,13 @@ impl Shell {
         if compact && self.menu_open {
             self.menu_over_page(ui.ctx(), &t, &mut go_back, can_go_back);
         }
+        // FusionPC asks nothing on the internet on its own until the person agreed, once.
+        if self.question.is_none()
+            && let Some(question) = self.self_update.consent_question()
+        {
+            self.question = Some(question);
+            self.asked_by = Asker::UpdateChecks;
+        }
         // Keys and the mouse's back button go back too, but never from an open question.
         let asked = self.question.is_none() && crate::back::Back::asked(ui.ctx());
         if (go_back || asked)
@@ -1330,6 +1345,7 @@ impl Shell {
                                 }
                             } else if self.page == "apps" {
                                 let t = self.theme;
+                                self.apps.set_dialog_open(self.question.is_some());
                                 match self.apps.show(ui, &mut self.text, &t) {
                                     Some(crate::apps::Action::Ask(q)) => {
                                         self.question = Some(q);
@@ -1603,9 +1619,13 @@ impl Shell {
                             } else if self.page == "cleanup" {
                                 let t = self.theme;
                                 let (action, cleaned) = self.junk.show(ui, &mut self.text, &t);
-                                if let Some(crate::junk::Action::Ask(q)) = action {
-                                    self.question = Some(q);
-                                    self.asked_by = Asker::Junk;
+                                match action {
+                                    Some(crate::junk::Action::Ask(q)) => {
+                                        self.question = Some(q);
+                                        self.asked_by = Asker::Junk;
+                                    }
+                                    Some(crate::junk::Action::RunAsAdmin) => self.to_admin = true,
+                                    None => {}
                                 }
                                 if cleaned {
                                     self.overview.check(ui.ctx());

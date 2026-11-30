@@ -92,6 +92,12 @@ pub struct Catalog {
     found_for: usize,
     /// The program whose details are open.
     details: Option<String>,
+    /// The programs being started by Open, in the background (through Explorer it can take a
+    /// moment): each one's name and how its start went.
+    opening: Vec<(String, Receiver<std::io::Result<()>>)>,
+    /// A dialog is open over the page: a failed Open waits until it is closed, so it never
+    /// replaces the question being asked.
+    dialog_open: bool,
 }
 
 impl Default for Catalog {
@@ -129,6 +135,8 @@ impl Default for Catalog {
             found: HashMap::new(),
             found_for: 0,
             details: None,
+            opening: Vec::new(),
+            dialog_open: false,
             cards: fusionpc_core::appsettings::default_path()
                 .and_then(|path| fusionpc_core::appsettings::load(&path).install_cards)
                 .unwrap_or(true),
@@ -393,6 +401,9 @@ impl Catalog {
             self.load_logos(ui.ctx());
         }
         self.warm_left = WARM_PER_FRAME;
+        if let Some(said) = self.next_message() {
+            return Some(said);
+        }
         if !self.read {
             self.read_records(ui.ctx());
         }
@@ -638,7 +649,8 @@ impl Catalog {
                         .show(ui, text, t);
                 }
             });
-            if let Some(asked) = self.pressed(pressed, &program, found.as_ref()) {
+            if let Some(asked) = self.pressed(pressed, &program, found.as_ref(), &ui.ctx().clone())
+            {
                 action = Some(asked);
             }
             if here || !on {
@@ -799,7 +811,7 @@ impl Catalog {
                         let at = egui::pos2(inner.left(), bottom.center().y - size.y / 2.0);
                         text.paint(ui, at, status, Role::Caption, quiet, None);
                     }
-                    if let Some(asked) = self.pressed(pressed, &program, found.as_ref()) {
+                    if let Some(asked) = self.pressed(pressed, &program, found.as_ref(), &ctx) {
                         action = Some(asked);
                     }
                     if response.clicked() && !here && !busy {
@@ -819,6 +831,73 @@ impl Catalog {
         action
     }
 
+    /// Starts `start` as the person signed in, in the background; [`Catalog::opened`] tells how it
+    /// went on a later frame.
+    fn open(&mut self, name: &str, start: &std::path::Path, ctx: &egui::Context) {
+        let (send, receive) = std::sync::mpsc::channel();
+        let file = start.display().to_string();
+        let repaint = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = send.send(fusionpc_win::open_as_user(&file));
+            repaint.request_repaint();
+        });
+        self.opening.push((name.to_string(), receive));
+    }
+
+    /// A start that failed, as a test would have it come back from Windows.
+    #[cfg(test)]
+    pub(crate) fn failed_open(&mut self, name: &str, why: &str) {
+        let (send, receive) = channel();
+        let _ = send.send(Err(std::io::Error::other(why.to_string())));
+        self.opening.push((name.to_string(), receive));
+    }
+
+    /// Whether a dialog is open over the page ([`Catalog::next_message`] waits while one is).
+    pub fn set_dialog_open(&mut self, open: bool) {
+        self.dialog_open = open;
+    }
+
+    /// The next message about a failed Open, only when no dialog is open: failures wait, each in
+    /// turn, until the person has closed the one on screen.
+    pub(crate) fn next_message(&mut self) -> Option<Action> {
+        if self.dialog_open {
+            return None;
+        }
+        self.opened()
+    }
+
+    /// When a program Open started has failed, the message saying so; nothing while the starts
+    /// are still going or once they started. Every start is kept until it answers, so a second
+    /// Open never hides the first one's failure.
+    fn opened(&mut self) -> Option<Action> {
+        let mut failed = None;
+        self.opening.retain(|(name, receive)| {
+            // One message a frame: the others are read on later frames.
+            if failed.is_some() {
+                return true;
+            }
+            let result = match receive.try_recv() {
+                Ok(result) => result,
+                Err(std::sync::mpsc::TryRecvError::Empty) => return true,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    Err(std::io::Error::other("the start ended without an answer"))
+                }
+            };
+            if let Err(why) = result {
+                failed = Some((name.clone(), why));
+            }
+            false
+        });
+        let (name, why) = failed?;
+        let mut told = Question::new(
+            format!("{name} did not open"),
+            vec![format!("Windows said: {why}")],
+            "",
+        );
+        told.yes = None;
+        Some(Action::Ask(told))
+    }
+
     /// Does what a program's buttons asked: Open starts it, Website opens the maker's page,
     /// Details asks the details question.
     fn pressed(
@@ -826,11 +905,12 @@ impl Catalog {
         pressed: Pressed,
         program: &Program,
         found: Option<&Found>,
+        ctx: &egui::Context,
     ) -> Option<Action> {
         if pressed.open
             && let Some(start) = found.and_then(|f| f.start.as_ref())
         {
-            let _ = fusionpc_win::shell_open(&start.display().to_string(), "");
+            self.open(&program.name, start, ctx);
         }
         if pressed.website {
             let _ = fusionpc_win::shell_open(&program.homepage, "");
@@ -1207,6 +1287,8 @@ fn shrink(width: u32, height: u32, rgba: &[u8], side: usize) -> Option<ColorImag
                 }
             }
             let count = ((y1.min(h) - y0) * (x1.min(w) - x0)).max(1) as u64;
+            // The average of the logo's pixels, not a colour of the design.
+            #[allow(clippy::disallowed_methods)]
             let pixel = if sum[3] == 0 {
                 Color32::TRANSPARENT
             } else {
@@ -1223,6 +1305,73 @@ fn shrink(width: u32, height: u32, rgba: &[u8], side: usize) -> Option<ColorImag
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_open_is_told_when_it_arrives_and_a_started_one_is_not() {
+        let mut page = Catalog::default();
+        let (send, receive) = std::sync::mpsc::channel();
+        page.opening.push(("Slack".into(), receive));
+        assert!(page.opened().is_none(), "still starting");
+        send.send(Err(std::io::Error::other("access denied")))
+            .expect("sent");
+        let Some(Action::Ask(told)) = page.opened() else {
+            panic!("a failed start is told");
+        };
+        assert_eq!(told.title, "Slack did not open");
+        assert!(told.lines[0].contains("access denied"));
+        assert!(page.opening.is_empty() && page.opened().is_none());
+        let (send, receive) = std::sync::mpsc::channel();
+        page.opening.push(("Slack".into(), receive));
+        send.send(Ok(())).expect("sent");
+        assert!(page.opened().is_none(), "a start that worked says nothing");
+        assert!(page.opening.is_empty());
+    }
+
+    #[test]
+    fn a_second_open_never_hides_the_first_ones_failure() {
+        let mut page = Catalog::default();
+        let (first, first_answer) = std::sync::mpsc::channel();
+        let (second, second_answer) = std::sync::mpsc::channel();
+        page.opening.push(("Slack".into(), first_answer));
+        page.opening.push(("Zoom".into(), second_answer));
+        first.send(Err(std::io::Error::other("one"))).expect("sent");
+        second
+            .send(Err(std::io::Error::other("two")))
+            .expect("sent");
+        let titles: Vec<String> = std::iter::from_fn(|| match page.opened() {
+            Some(Action::Ask(told)) => Some(told.title),
+            _ => None,
+        })
+        .collect();
+        assert_eq!(titles, vec!["Slack did not open", "Zoom did not open"]);
+        assert!(page.opening.is_empty());
+    }
+
+    #[test]
+    fn a_failed_open_waits_while_a_dialog_is_open() {
+        let mut page = Catalog::default();
+        let (first, first_answer) = std::sync::mpsc::channel();
+        let (second, second_answer) = std::sync::mpsc::channel();
+        page.opening.push(("Slack".into(), first_answer));
+        page.opening.push(("Zoom".into(), second_answer));
+        first.send(Err(std::io::Error::other("one"))).expect("sent");
+        second
+            .send(Err(std::io::Error::other("two")))
+            .expect("sent");
+        let title = |page: &mut Catalog| match page.next_message() {
+            Some(Action::Ask(told)) => Some(told.title),
+            _ => None,
+        };
+        assert_eq!(title(&mut page).as_deref(), Some("Slack did not open"));
+        // Slack's message is on screen: Zoom's waits however many frames pass.
+        page.set_dialog_open(true);
+        for _ in 0..3 {
+            assert_eq!(title(&mut page), None);
+        }
+        assert_eq!(page.opening.len(), 1, "Zoom's answer is still kept");
+        page.set_dialog_open(false);
+        assert_eq!(title(&mut page).as_deref(), Some("Zoom did not open"));
+    }
 
     #[test]
     fn cards_out_of_view_are_laid_out_a_few_a_frame_and_then_always() {

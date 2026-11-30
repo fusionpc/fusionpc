@@ -6,6 +6,35 @@
 use eframe::egui::{Color32, CornerRadius, Style, style::ScrollStyle};
 use fusionpc_win::registry::{Hive, View, values};
 
+// This file is the one place a colour is built from numbers (the design rule in clippy.toml):
+// every other file names a colour from here, or computes one from pixels and says so.
+#[allow(clippy::disallowed_methods)]
+const fn rgb(r: u8, g: u8, b: u8) -> Color32 {
+    Color32::from_rgb(r, g, b)
+}
+
+#[allow(clippy::disallowed_methods)]
+const fn rgba(r: u8, g: u8, b: u8, alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied_const(r, g, b, alpha)
+}
+
+#[allow(clippy::disallowed_methods)]
+const fn premultiplied(r: u8, g: u8, b: u8, alpha: u8) -> Color32 {
+    Color32::from_rgba_premultiplied(r, g, b, alpha)
+}
+
+/// Black at this opacity (0 to 255), for shadows and the backdrop behind a dialog.
+#[allow(clippy::disallowed_methods)]
+pub const fn black(alpha: u8) -> Color32 {
+    Color32::from_black_alpha(alpha)
+}
+
+/// An opaque colour `c` at this opacity (0 to 255).
+pub fn with_alpha(c: Color32, alpha: u8) -> Color32 {
+    let [r, g, b, _] = c.to_array();
+    rgba(r, g, b, alpha)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Light,
@@ -38,35 +67,93 @@ pub struct Theme {
 
 /// How an area of the score stands (the WinUI app's colours): nothing takes points off, a few
 /// points, worth a look, needs action now.
-pub const AREA_FINE: Color32 = Color32::from_rgb(0x26, 0xA6, 0x46);
-pub const AREA_MINOR: Color32 = Color32::from_rgb(0xD4, 0xAC, 0x0D);
-pub const AREA_LOOK: Color32 = Color32::from_rgb(0xF0, 0x8C, 0x00);
-pub const AREA_NEEDS_ACTION: Color32 = Color32::from_rgb(0xD1, 0x34, 0x38);
+pub const AREA_FINE: Color32 = rgb(0x26, 0xA6, 0x46);
+pub const AREA_MINOR: Color32 = rgb(0xD4, 0xAC, 0x0D);
+pub const AREA_LOOK: Color32 = rgb(0xF0, 0x8C, 0x00);
+pub const AREA_NEEDS_ACTION: Color32 = rgb(0xD1, 0x34, 0x38);
 
 /// Windows 11's default blue, when the accent colour cannot be read.
-const DEFAULT_ACCENT: Color32 = Color32::from_rgb(0x00, 0x5F, 0xB8);
+const DEFAULT_ACCENT: Color32 = rgb(0x00, 0x5F, 0xB8);
 
 /// What data is drawn in (bars of a drive, of start times, folders on a map): Windows' blue.
-pub const DATA: Color32 = Color32::from_rgb(0x00, 0x78, 0xD4);
+pub const DATA: Color32 = rgb(0x00, 0x78, 0xD4);
+
+/// The empty part of a chart (a drive's free space), grey in every theme.
+pub const CHART_TRACK: Color32 = rgba(128, 128, 128, 60);
+/// The line a chart's bars stand on, grey in every theme.
+pub const CHART_BASELINE: Color32 = rgba(128, 128, 128, 115);
+
+/// The Ignition card's reactor chamber: the same dark look in every theme.
+pub mod reactor {
+    use super::{Color32, premultiplied, rgb};
+
+    pub const CHAMBER: Color32 = rgb(0x10, 0x0D, 0x1C);
+    pub const HALO: Color32 = rgb(0x22, 0x1A, 0x3A);
+    pub const RING: Color32 = premultiplied(82, 45, 38, 140);
+    /// The readout's lines: the plasma's state, and its measure.
+    pub const READOUT: Color32 = rgb(0xD3, 0x9E, 0xCB);
+    pub const READOUT_MEASURE: Color32 = rgb(0x7C, 0xBA, 0xDB);
+    pub const CAPTION: Color32 = rgb(0xC5, 0xC5, 0xCC);
+    /// The empty part of a bar, and a row pointed at.
+    pub const TRACK: Color32 = rgb(0x30, 0x2E, 0x3A);
+    pub const HOVER: Color32 = rgb(0x26, 0x24, 0x30);
+    /// The panel's name and the message labels: a muted readout.
+    pub const TAG: Color32 = rgb(0x9C, 0x93, 0xB8);
+    /// The message label after an ignition that went well or badly, and while one runs.
+    pub const GOOD: Color32 = rgb(0x7B, 0xE0, 0xA0);
+    pub const BAD: Color32 = rgb(0xFF, 0x8A, 0x80);
+    pub const RUNNING: Color32 = rgb(0xF6, 0xB8, 0xEA);
+}
+
+/// The Space page's map: folders, files, and one fixed colour per kind of file, so a kind keeps
+/// its colour whatever else is there.
+pub mod space {
+    use super::{Color32, rgb};
+
+    pub const FOLDER: Color32 = rgb(0x00, 0x67, 0xC0);
+    pub const FOLDER_HOVER: Color32 = rgb(0x00, 0x55, 0xA0);
+    pub const FILE: Color32 = rgb(0x8A, 0x8A, 0x8A);
+    pub const PICTURES: Color32 = rgb(0x00, 0x78, 0xD4);
+    pub const VIDEO: Color32 = rgb(0x88, 0x17, 0x98);
+    pub const AUDIO: Color32 = rgb(0x00, 0x99, 0xBC);
+    pub const DOCUMENTS: Color32 = rgb(0x10, 0x7C, 0x10);
+    pub const ARCHIVES: Color32 = rgb(0xCA, 0x50, 0x10);
+    pub const PROGRAMS: Color32 = rgb(0xC2, 0x39, 0xB3);
+    pub const CODE: Color32 = rgb(0x49, 0x82, 0x05);
+}
+
+/// Windows' default blue as an accent, for tests.
+#[cfg(test)]
+pub const WINDOWS_BLUE: Color32 = rgb(0x00, 0x78, 0xD7);
+
+/// Windows' default blue, and accents people pick that are pale, mid or dark, for tests.
+#[cfg(test)]
+pub const SAMPLE_ACCENTS: [Color32; 5] = [
+    WINDOWS_BLUE,
+    rgb(0xFF, 0xB9, 0x00),
+    rgb(0x10, 0x7C, 0x10),
+    rgb(0x88, 0x17, 0x98),
+    rgb(0x00, 0xCC, 0x6A),
+];
 
 impl Theme {
     pub fn light(accent: Color32) -> Self {
         let accent = darker(accent);
         Self {
             mode: Mode::Light,
-            window: Color32::from_rgb(0xF3, 0xF3, 0xF3),
-            pane: Color32::from_rgb(0xEE, 0xEE, 0xEE),
-            card: Color32::from_rgb(0xFB, 0xFB, 0xFB),
-            border: Color32::from_rgb(0xE5, 0xE5, 0xE5),
-            text: Color32::from_rgb(0x1A, 0x1A, 0x1A),
-            secondary: Color32::from_rgb(0x5C, 0x5C, 0x5C),
+            window: rgb(0xF3, 0xF3, 0xF3),
+            pane: rgb(0xEE, 0xEE, 0xEE),
+            card: rgb(0xFB, 0xFB, 0xFB),
+            border: rgb(0xE5, 0xE5, 0xE5),
+            text: rgb(0x1A, 0x1A, 0x1A),
+            secondary: rgb(0x5C, 0x5C, 0x5C),
             accent,
             on_accent: readable_on(accent),
-            control: Color32::from_rgb(0xFE, 0xFE, 0xFE),
-            control_border: Color32::from_rgb(0xD1, 0xD1, 0xD1),
-            selected: Color32::from_rgb(0xE6, 0xE6, 0xE6),
-            track: Color32::from_rgb(0xE3, 0xE3, 0xE3),
-            caution: Color32::from_rgb(0x9D, 0x5D, 0x00),
+            control: rgb(0xFE, 0xFE, 0xFE),
+            control_border: rgb(0xD1, 0xD1, 0xD1),
+            selected: rgb(0xE6, 0xE6, 0xE6),
+            track: rgb(0xE3, 0xE3, 0xE3),
+            caution: rgb(0x9D, 0x5D, 0x00),
         }
     }
 
@@ -74,26 +161,26 @@ impl Theme {
         let accent = lighter(accent);
         Self {
             mode: Mode::Dark,
-            window: Color32::from_rgb(0x20, 0x20, 0x20),
-            pane: Color32::from_rgb(0x1C, 0x1C, 0x1C),
-            card: Color32::from_rgb(0x2B, 0x2B, 0x2B),
-            border: Color32::from_rgb(0x1D, 0x1D, 0x1D),
+            window: rgb(0x20, 0x20, 0x20),
+            pane: rgb(0x1C, 0x1C, 0x1C),
+            card: rgb(0x2B, 0x2B, 0x2B),
+            border: rgb(0x1D, 0x1D, 0x1D),
             text: Color32::WHITE,
-            secondary: Color32::from_rgb(0xC5, 0xC5, 0xC5),
+            secondary: rgb(0xC5, 0xC5, 0xC5),
             accent,
             on_accent: readable_on(accent),
-            control: Color32::from_rgb(0x37, 0x37, 0x37),
-            control_border: Color32::from_rgb(0x45, 0x45, 0x45),
-            selected: Color32::from_rgb(0x2D, 0x2D, 0x2D),
-            track: Color32::from_rgb(0x3A, 0x3A, 0x3A),
-            caution: Color32::from_rgb(0xFC, 0xE1, 0x00),
+            control: rgb(0x37, 0x37, 0x37),
+            control_border: rgb(0x45, 0x45, 0x45),
+            selected: rgb(0x2D, 0x2D, 0x2D),
+            track: rgb(0x3A, 0x3A, 0x3A),
+            caution: rgb(0xFC, 0xE1, 0x00),
         }
     }
 
     /// Windows' default high-contrast theme (Night sky's colours): black ground, white text,
     /// yellow for what can be pressed, cyan for selection.
     pub fn high_contrast() -> Self {
-        let yellow = Color32::from_rgb(0xFF, 0xFF, 0x00);
+        let yellow = rgb(0xFF, 0xFF, 0x00);
         Self {
             mode: Mode::HighContrast,
             window: Color32::BLACK,
@@ -102,12 +189,12 @@ impl Theme {
             border: Color32::WHITE,
             text: Color32::WHITE,
             secondary: Color32::WHITE,
-            accent: Color32::from_rgb(0x00, 0xFF, 0xFF),
+            accent: rgb(0x00, 0xFF, 0xFF),
             on_accent: Color32::BLACK,
             control: Color32::BLACK,
             control_border: yellow,
-            selected: Color32::from_rgb(0x1A, 0xEB, 0xFF),
-            track: Color32::from_rgb(0x80, 0x80, 0x80),
+            selected: rgb(0x1A, 0xEB, 0xFF),
+            track: rgb(0x80, 0x80, 0x80),
             caution: yellow,
         }
     }
@@ -172,7 +259,7 @@ fn accent_color() -> Option<Color32> {
 
 fn from_abgr(value: u32) -> Color32 {
     let [r, g, b, _] = value.to_le_bytes();
-    Color32::from_rgb(r, g, b)
+    rgb(r, g, b)
 }
 
 /// Windows shows a darker shade of the accent on light backgrounds and a lighter one on dark, so
@@ -217,7 +304,7 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
             .round()
             .clamp(0.0, 255.0) as u8
     };
-    Color32::from_rgb(
+    rgb(
         channel(a.r(), b.r()),
         channel(a.g(), b.g()),
         channel(a.b(), b.b()),
@@ -239,8 +326,8 @@ impl Theme {
     pub fn scroll_handle(&self) -> Color32 {
         match self.mode {
             Mode::HighContrast => self.text,
-            Mode::Light => Color32::from_rgb(0x85, 0x85, 0x85),
-            Mode::Dark => Color32::from_rgb(0x9A, 0x9A, 0x9A),
+            Mode::Light => rgb(0x85, 0x85, 0x85),
+            Mode::Dark => rgb(0x9A, 0x9A, 0x9A),
         }
     }
 
@@ -287,7 +374,7 @@ mod tests {
 
     #[test]
     fn the_scroll_handle_is_grey_and_stands_out_everywhere() {
-        let blue = Color32::from_rgb(0x00, 0x78, 0xD7);
+        let blue = WINDOWS_BLUE;
         for t in [
             Theme::light(blue),
             Theme::dark(blue),
@@ -310,12 +397,12 @@ mod tests {
     #[test]
     fn accent_is_read_as_abgr() {
         // 0xFFD77800: alpha FF, blue D7, green 78, red 00 (Windows' default blue).
-        assert_eq!(from_abgr(0xFFD7_7800), Color32::from_rgb(0x00, 0x78, 0xD7));
+        assert_eq!(from_abgr(0xFFD7_7800), WINDOWS_BLUE);
     }
 
     #[test]
     fn accent_shades_keep_text_readable() {
-        let blue = Color32::from_rgb(0x00, 0x78, 0xD7);
+        let blue = WINDOWS_BLUE;
         let light = Theme::light(blue).accent;
         let dark = Theme::dark(blue).accent;
         assert!(light.b() < blue.b(), "darker on light");

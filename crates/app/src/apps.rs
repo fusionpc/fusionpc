@@ -149,12 +149,28 @@ pub struct AppsPage {
     updating: Option<String>,
     done: Vec<(String, Result<(), String>)>,
     catalog: crate::catalog::Catalog,
+    /// A dialog is open over the window: the leftover review waits for it to close.
+    dialog_open: bool,
     features: crate::features::FeaturesTab,
     /// The Windows apps, in the Installed table with the programs.
     winapps: crate::winapps::WinApps,
 }
 
 impl AppsPage {
+    /// Whether a dialog is open over the window, so Catalog holds back messages that would
+    /// replace it.
+    pub fn set_dialog_open(&mut self, open: bool) {
+        self.dialog_open = open;
+        self.hold_catalog();
+    }
+
+    /// Catalog holds its messages while a dialog is open and while the leftover review waits to
+    /// be asked, so neither takes the other's place.
+    fn hold_catalog(&mut self) {
+        self.catalog
+            .set_dialog_open(self.dialog_open || self.review.is_some());
+    }
+
     /// What this page is doing that closing FusionPC would cut short, in a few words; `None`
     /// when nothing is running or only reading.
     pub fn running_now(&self) -> Option<&'static str> {
@@ -407,6 +423,7 @@ impl AppsPage {
             if let Some(review) = review {
                 self.review = Some(review.question);
                 self.review_items = review.items;
+                self.hold_catalog();
             }
             self.note = Some(match result {
                 Ok(Ended::Removed) if nothing_left => Ok(format!(
@@ -429,9 +446,18 @@ impl AppsPage {
     }
 
     /// Draws the page. Returns a question to ask: the leftover review first, once an uninstall
-    /// found something.
+    /// found something and no dialog is open.
     pub fn show(&mut self, ui: &mut Ui, text: &mut Text, t: &Theme) -> Option<Action> {
         let action = self.show_page(ui, text, t);
+        self.first_question(action)
+    }
+
+    /// The leftover review goes before what the page asked this frame, but only once no dialog
+    /// is open; until then it waits, and Catalog's messages wait behind it.
+    fn first_question(&mut self, action: Option<Action>) -> Option<Action> {
+        if self.dialog_open {
+            return action;
+        }
         self.review.take().map(Action::AskLeftovers).or(action)
     }
 
@@ -506,10 +532,7 @@ impl AppsPage {
             return self
                 .catalog
                 .show(ui, text, t, &icon_of, blocked, installed)
-                .map(|asked| match asked {
-                    crate::catalog::Action::Ask(q) => Action::AskInstall(q),
-                    crate::catalog::Action::Details(q) => Action::Details(q),
-                });
+                .map(from_catalog);
         }
         let _ = ground;
         self.installed(ui, text, t)
@@ -805,6 +828,14 @@ fn count_line(show: usize, programs: usize, apps: Option<usize>, shown: usize) -
         format!("{what}.")
     } else {
         format!("Showing {shown} of {what}.")
+    }
+}
+
+/// What Catalog asks, as the page asks it.
+fn from_catalog(asked: crate::catalog::Action) -> Action {
+    match asked {
+        crate::catalog::Action::Ask(q) => Action::AskInstall(q),
+        crate::catalog::Action::Details(q) => Action::Details(q),
     }
 }
 
@@ -1140,6 +1171,51 @@ pub fn copy_admin_command(ui: &mut Ui, text: &mut Text, t: &Theme, error: &str) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One frame as the window runs it: it says whether its dialog is open, Catalog may say
+    /// something, and the page picks the question to ask.
+    fn frame(page: &mut AppsPage, dialog_open: bool) -> Option<String> {
+        page.set_dialog_open(dialog_open);
+        let said = page.catalog.next_message().map(from_catalog);
+        match page.first_question(said)? {
+            Action::AskLeftovers(q) | Action::AskInstall(q) => Some(q.title),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_leftover_review_and_a_failed_open_are_both_asked_one_after_the_other() {
+        // Both arrive in the same frame: the uninstall's review is found first, then Catalog's
+        // failure, which waits behind it.
+        let mut page = AppsPage::default();
+        page.set_dialog_open(false);
+        page.catalog.failed_open("Slack", "access denied");
+        page.review = Some(Question::new("Leftovers", vec![], "Remove"));
+        page.hold_catalog();
+        assert_eq!(frame(&mut page, false).as_deref(), Some("Leftovers"));
+        for _ in 0..3 {
+            assert_eq!(frame(&mut page, true), None, "the review is on screen");
+        }
+        assert_eq!(
+            frame(&mut page, false).as_deref(),
+            Some("Slack did not open")
+        );
+        assert_eq!(frame(&mut page, false), None);
+
+        // The failure is on screen when the review arrives: the review waits for it to close.
+        page.catalog.failed_open("Zoom", "access denied");
+        assert_eq!(
+            frame(&mut page, false).as_deref(),
+            Some("Zoom did not open")
+        );
+        page.set_dialog_open(true);
+        page.review = Some(Question::new("Leftovers", vec![], "Remove"));
+        page.hold_catalog();
+        for _ in 0..3 {
+            assert_eq!(frame(&mut page, true), None, "the failure is on screen");
+        }
+        assert_eq!(frame(&mut page, false).as_deref(), Some("Leftovers"));
+    }
 
     fn program(name: &str, publisher: &str, installed: &str, size: u64) -> Program {
         Program {

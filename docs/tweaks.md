@@ -34,6 +34,7 @@ Use the complete right-click menu in Windows 11 instead of the short one with Sh
 - **Good to know:** Takes effect after Explorer restarts or you sign out.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32` → `(Default)` = "" (text)
+  - `HKEY_CURRENT_USER\Software\Classes\CLSID\{51668040-5e31-4023-bbe3-149163bd80f1}\InprocServer32` → `(Default)` = "" (text)
 
 ### Open File Explorer to This PC
 
@@ -339,13 +340,14 @@ Open menus after 100 ms instead of the default 400 ms.
 
 ### No delay for startup apps
 
-Windows waits a few seconds after sign-in before starting your startup apps. This starts them right away.
+Windows waits a few seconds after sign-in, and until it is idle, before starting your startup apps. This starts them right away.
 
 - **Id:** `no-startup-delay`
 - **Applies to:** every supported version of Windows
-- **Good to know:** Takes effect after you sign out.
+- **Good to know:** Takes effect after you sign out. On a slow or older PC, Windows can feel sluggish for the first minute after sign-in.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize` → `StartupDelayInMSec` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize` → `WaitForIdleState` = 0 (number)
 
 ### Turn off transparency effects
 
@@ -648,6 +650,17 @@ Stop Windows from installing promoted apps and games (Candy Crush and the like) 
 - **Registry values it sets:**
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\CloudContent` → `DisableWindowsConsumerFeatures` = 1 (number)
 
+### No suggested websites in Start
+
+Stop the Recommended list in Start from suggesting websites based on what you browse.
+
+- **Id:** `no-website-suggestions-in-start`
+- **Applies to:** Windows build 22000 and newer
+- **Needs administrator rights:** yes
+- **Good to know:** Needs administrator rights, because Windows protects policy settings.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\Explorer` → `HideRecommendedPersonalizedSites` = 1 (number)
+
 ## Behaviour
 
 ### Full shutdown (turn off Fast Startup)
@@ -805,6 +818,18 @@ Let Windows clean up on its own when the drive runs low on space: temporary file
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy` → `01` = 1 (number)
 
+### Edge without welcome screens or Rewards
+
+Skip Microsoft Edge's first-run welcome screens and hide Microsoft Rewards offers.
+
+- **Id:** `quiet-edge-start`
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** Restart Edge to see a change. Needs administrator rights, because Windows protects policy settings.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `HideFirstRunExperience` = 1 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `ShowMicrosoftRewards` = 0 (number)
+
 ## Gaming
 
 ### Game Mode on
@@ -931,6 +956,17 @@ Remove Rewrite, Summarize and the other AI features from Notepad.
 - **Good to know:** For everyone on this PC. Needs administrator rights.
 - **Registry values it sets:**
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\WindowsNotepad` → `DisableAIFeatures` = 1 (number)
+
+### No Microsoft 365 Copilot setup screen
+
+Stop Windows from showing the screen that offers to set up and pin Microsoft 365 Copilot.
+
+- **Id:** `no-copilot-setup-screen`
+- **Applies to:** Windows build 22000 and newer
+- **Needs administrator rights:** yes
+- **Good to know:** Needs administrator rights, because Windows protects policy settings.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\CloudContent` → `DisableCopilotPinScreen` = 1 (number)
 
 ## Updates
 

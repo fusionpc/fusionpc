@@ -7,6 +7,7 @@
 //! ([`crate::process::SystemRunner`]) calls [`run`] instead of starting a process. Nothing is
 //! started for them, ever.
 
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use crate::commands::ALLOWED_EVENT_LOGS;
@@ -61,6 +62,7 @@ pub fn allowed(args: &[&str]) -> bool {
         ["reserved-storage", ..] => crate::reserves::allowed(args),
         ["clear-event-log", log] => ALLOWED_EVENT_LOGS.contains(log),
         ["disk-cleanup", handler] => DISK_CLEANUP_HANDLERS.contains(handler),
+        ["remove-windows-old"] => true,
         ["service", "stop" | "start", name] => controllable(name),
         [
             "service",
@@ -114,6 +116,7 @@ pub fn describe(args: &[&str]) -> Option<String> {
         ["reserved-storage", state] => format!("Turned reserved storage {}", switched(state)),
         ["clear-event-log", log] => format!("Cleared the {log} event log"),
         ["disk-cleanup", handler] => format!("Cleaned {handler}"),
+        ["remove-windows-old"] => "Removed what Windows left of Windows.old".into(),
         ["service", "stop", name] => format!("Stopped the {name} service"),
         ["service", "start", name] => format!("Started the {name} service"),
         ["service", "config", name, mode] => format!(
@@ -306,10 +309,30 @@ pub fn run(args: &[String]) -> ProgramOutput {
         ["reserved-storage", state] => fusionpc_win::features::set_reserved_storage(*state == "on"),
         ["clear-event-log", log] => fusionpc_win::system::clear_event_log(log),
         ["disk-cleanup", handler] => {
-            let drive = crate::scan::system_env("SystemDrive").unwrap_or_else(|| "C:".to_string());
-            let volume = format!("{}\\", drive.trim_end_matches('\\'));
-            fusionpc_win::diskcleanup::purge(handler, &volume).map(|_| ())
+            let volume = crate::junk::system_volume();
+            // Gone before anything ran (another cleanup took it since the scan): this run
+            // removes nothing, so it must not say it did.
+            let was_there = (*handler == "Previous Installations")
+                .then(|| crate::junk::previous_windows_folder().exists());
+            // A debug build can skip Windows' own step, to test FusionPC's removal of what Windows
+            // leaves on a real Windows.old; a release build never reads the variable.
+            let skip = cfg!(debug_assertions)
+                && *handler == "Previous Installations"
+                && crate::scan::system_env("FUSIONPC_TEST_SKIP_WINDOWS_CLEANUP").as_deref()
+                    == Some("1");
+            let purged = if skip || was_there == Some(false) {
+                Ok(0)
+            } else {
+                fusionpc_win::diskcleanup::purge(handler, &volume)
+            };
+            judge_purge(purged, was_there)
         }
+        // Windows' cleanup does not count every Windows.old as one it may remove; the person
+        // confirmed removing it, so this step, after Windows' own, removes what Windows left. A
+        // step of its own, so a Stop pressed during Windows' step keeps it from starting.
+        ["remove-windows-old"] => crate::junk::remove_previous_windows(&AtomicBool::new(false))
+            .map(|_| ())
+            .map_err(std::io::Error::other),
         ["service", "stop", name] => fusionpc_win::services::stop(name).and_then(|()| {
             fusionpc_win::services::wait_for(
                 name,
@@ -350,6 +373,25 @@ pub fn run(args: &[String]) -> ProgramOutput {
     }
 }
 
+/// Whether a Disk Cleanup handler's run went as it should. `was_there` is, for a handler for one
+/// folder (Windows.old), whether that folder was there before the run: a folder already gone is
+/// nothing removed. Windows' handler can answer "done" and leave the folder; the next step
+/// (`remove-windows-old`) removes what it left. Other handlers that found nothing cleaned nothing.
+fn judge_purge(purged: std::io::Result<u64>, was_there: Option<bool>) -> std::io::Result<()> {
+    let found = purged?;
+    if was_there == Some(false) {
+        return Err(std::io::Error::other(
+            "Windows.old was already gone, so nothing was removed",
+        ));
+    }
+    if found == 0 && was_there.is_none() {
+        return Err(std::io::Error::other(
+            "Windows' own cleanup found nothing it can remove",
+        ));
+    }
+    Ok(())
+}
+
 fn failure(code: i32, message: String) -> ProgramOutput {
     ProgramOutput {
         code: Some(code),
@@ -371,6 +413,19 @@ fn plain(error: &std::io::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_gone_before_the_clean_is_not_reported_as_removed() {
+        let gone = judge_purge(Ok(0), Some(false)).unwrap_err().to_string();
+        assert!(gone.contains("already gone"), "{gone}");
+        // There before: what Windows left is the next step's to remove.
+        assert!(judge_purge(Ok(0), Some(true)).is_ok());
+        assert!(judge_purge(Ok(27_000), Some(true)).is_ok());
+        // With no folder to look at, nothing found means nothing cleaned.
+        assert!(judge_purge(Ok(0), None).is_err());
+        assert!(judge_purge(Ok(5), None).is_ok());
+        assert!(judge_purge(Err(std::io::Error::other("x")), None).is_err());
+    }
 
     #[test]
     fn only_the_known_actions_and_arguments_pass() {

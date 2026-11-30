@@ -60,9 +60,16 @@ pub struct Found {
     /// The Windows Disk Cleanup handler that cleans this rule ("Previous Installations" is
     /// Windows.old), which measured `size` itself; cleaning runs it instead of removing paths.
     pub handler: Option<String>,
+    /// Cleaning it needs administrator rights (the catalog's `requires_elevation`).
+    pub needs_admin: bool,
 }
 
 impl Found {
+    /// Whether cleaning it can work with the rights FusionPC has (`elevated`).
+    pub fn can_clean(&self, elevated: bool) -> bool {
+        elevated || !self.needs_admin
+    }
+
     /// Whether it counts as junk in the score and the Overview's totals. The earlier Windows kept
     /// after an upgrade does not: it is there so the person can go back, and has its own line.
     pub fn is_junk(&self) -> bool {
@@ -218,6 +225,7 @@ fn row_of(
         risk: rule.risk,
         category: rule.category,
         recommended: rule.default_selected,
+        needs_admin: rule.requires_elevation,
         paths: result
             .items
             .iter()
@@ -228,7 +236,7 @@ fn row_of(
     })
 }
 
-/// The Disk Cleanup handler a rule runs, when its one command is `fusionpc disk-cleanup <handler>`.
+/// The Disk Cleanup handler a rule runs, when a command of it is `fusionpc disk-cleanup <handler>`.
 pub fn handler_of(rule: &crate::catalog::Rule) -> Option<&str> {
     rule.targets.iter().find_map(|target| match target {
         crate::catalog::Target::Command { command, .. } => match command.as_slice() {
@@ -244,15 +252,29 @@ pub fn handler_of(rule: &crate::catalog::Rule) -> Option<&str> {
 /// How much Disk Cleanup handler `name` could free on the Windows drive; `None` when it cannot
 /// say (it is not registered, or it needs administrator rights to look). Changes nothing.
 pub fn handler_size(name: &str) -> Option<u64> {
-    let drive = crate::scan::system_env("SystemDrive").unwrap_or_else(|| "C:".to_string());
-    let volume = format!("{}\\", drive.trim_end_matches('\\'));
-    fusionpc_win::diskcleanup::space_used(name, &volume).ok()
+    fusionpc_win::diskcleanup::space_used(name, &system_volume()).ok()
 }
 
-/// The folder Windows keeps the earlier Windows in after an upgrade: `C:\Windows.old`.
+/// The drive the running Windows is on (`C:`), as Windows itself says, never as the environment
+/// says: what FusionPC removes past permissions is found from it.
+fn system_drive(windows: &Path) -> Option<String> {
+    let text = windows.to_string_lossy();
+    let drive = text.get(..2)?;
+    drive.ends_with(':').then(|| drive.to_string())
+}
+
+/// The running Windows' drive as a volume for Disk Cleanup handlers: `C:\`.
+pub fn system_volume() -> String {
+    let drive = fusionpc_win::windows_folder()
+        .and_then(|windows| system_drive(&windows))
+        .unwrap_or_else(|| "C:".to_string());
+    format!("{drive}\\")
+}
+
+/// The folder Windows keeps the earlier Windows in after an upgrade: `C:\Windows.old` on the
+/// running Windows' drive.
 pub fn previous_windows_folder() -> PathBuf {
-    let drive = crate::scan::system_env("SystemDrive").unwrap_or_else(|| "C:".to_string());
-    PathBuf::from(format!("{}\\Windows.old", drive.trim_end_matches('\\')))
+    PathBuf::from(format!("{}Windows.old", system_volume()))
 }
 
 /// What a handler would free, as the scan shows it. Without administrator rights the "Previous
@@ -277,6 +299,75 @@ fn measure_handler(name: &str, cancel: &AtomicBool) -> Option<u64> {
         let counted = crate::space::analyze(&folder, cancel, None);
         (!counted.cancelled).then_some(counted.total)
     })
+}
+
+/// Why Windows.old at `folder` must not be removed by FusionPC itself, if it must not: it is not
+/// `Windows.old` at the top of the system drive, it is a link (whose target could be anything), or
+/// the running Windows is in it. `windows` is the running Windows' folder as Windows says.
+fn windows_old_refusal(folder: &Path, is_link: bool, windows: Option<&Path>) -> Option<String> {
+    let Some(windows) = windows else {
+        return Some("Windows did not say which folder it runs from".to_string());
+    };
+    let Some(drive) = system_drive(windows) else {
+        return Some(format!("{} is not on a drive", windows.display()));
+    };
+    let expected = PathBuf::from(format!("{drive}\\Windows.old"));
+    let trimmed = |p: &Path| p.to_string_lossy().trim_end_matches('\\').to_string();
+    let same = |a: &Path, b: &Path| trimmed(a).eq_ignore_ascii_case(&trimmed(b));
+    if !same(folder, &expected) {
+        return Some(format!(
+            "{} is not the system drive's Windows.old",
+            folder.display()
+        ));
+    }
+    if is_link {
+        return Some("Windows.old is a link, so FusionPC leaves it alone".to_string());
+    }
+    let running = trimmed(windows);
+    let old = trimmed(folder);
+    let inside = running.len() >= old.len()
+        && running.is_char_boundary(old.len())
+        && running[..old.len()].eq_ignore_ascii_case(&old)
+        && (running.len() == old.len() || running[old.len()..].starts_with('\\'));
+    if inside {
+        return Some("Windows runs from that folder".to_string());
+    }
+    None
+}
+
+/// Removes Windows.old when Windows' own cleanup left it (it does not count every copy as a
+/// previous installation it may remove). Its files are owned by TrustedInstaller, so the walk runs
+/// with the backup and restore privileges ([`crate::delete::delete_path_past_permissions`]);
+/// links inside, which point into the running Windows, are removed themselves and never followed.
+/// Only ever this one folder, after the person confirmed the high-risk clean.
+pub fn remove_previous_windows(cancel: &AtomicBool) -> Result<u64, String> {
+    let folder = previous_windows_folder();
+    let meta = match std::fs::symlink_metadata(&folder) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(format!("cannot look at Windows.old: {e}")),
+    };
+    let is_link = meta.file_type().is_symlink() || {
+        use std::os::windows::fs::MetadataExt;
+        const REPARSE_POINT: u32 = 0x400;
+        meta.file_attributes() & REPARSE_POINT != 0
+    };
+    let windows = fusionpc_win::windows_folder();
+    if let Some(why) = windows_old_refusal(&folder, is_link, windows.as_deref()) {
+        return Err(why);
+    }
+    let out = crate::delete::delete_path_past_permissions(&folder, cancel)
+        .map_err(|e| format!("FusionPC could not remove Windows.old: {e}"))?;
+    if out.root_removed {
+        Ok(out.freed)
+    } else if out.cancelled {
+        Err("stopped before Windows.old was all removed".to_string())
+    } else {
+        Err(format!(
+            "FusionPC removed {} files but {} items in Windows.old could not be removed",
+            out.files_removed, out.failed_count
+        ))
+    }
 }
 
 /// Where the last measured size of Windows.old is kept, in FusionPC's folder.
@@ -355,12 +446,12 @@ fn handler_rows(
                 recommended: rule.default_selected,
                 paths: Vec::new(),
                 handler: Some(handler.to_string()),
+                needs_admin: rule.requires_elevation,
             })
         })
         .collect()
 }
 
-/// Bytes in the selected rows.
 /// What a clean would remove now: the selected size and the names of the selected rules that found
 /// something. `None` until an analysis has finished.
 pub fn selected(state: &CleanupState) -> Option<(u64, Vec<String>)> {
@@ -375,12 +466,45 @@ pub fn selected(state: &CleanupState) -> Option<(u64, Vec<String>)> {
     Some((selected_size(found), names))
 }
 
+/// Bytes in the selected rows.
 pub fn selected_size(found: &[Found]) -> u64 {
     found
         .iter()
         .filter(|item| item.selected)
         .map(|item| item.size)
         .sum()
+}
+
+/// What a clean with these rights (`elevated`) would remove of the selection, without copying
+/// the rows (the page asks every frame): [`selected_size`] of [`cleanable`].
+pub fn cleanable_size(found: &[Found], elevated: bool) -> u64 {
+    found
+        .iter()
+        .filter(|row| row.selected && row.can_clean(elevated))
+        .map(|row| row.size)
+        .sum()
+}
+
+/// The rows as a clean with these rights (`elevated`) would take them: the selected ones that need
+/// administrator rights are left out, so nothing is tried that can only fail.
+pub fn cleanable(found: &[Found], elevated: bool) -> Vec<Found> {
+    found
+        .iter()
+        .cloned()
+        .map(|mut row| {
+            row.selected &= row.can_clean(elevated);
+            row
+        })
+        .collect()
+}
+
+/// The rows that need administrator rights FusionPC does not have, and their size, selected or
+/// not: the page says so in a line that does not come and go as boxes change.
+pub fn needing_admin(found: &[Found], elevated: bool) -> (usize, u64) {
+    found
+        .iter()
+        .filter(|row| !row.can_clean(elevated))
+        .fold((0, 0), |(n, size), row| (n + 1, size + row.size))
 }
 
 /// Bytes the last analysis found, or `None` before one has finished.
@@ -675,7 +799,7 @@ fn run_handlers(
     catalog: &Catalog,
     found: &[Found],
     cancel: &AtomicBool,
-) -> Vec<(String, Result<(), String>)> {
+) -> Vec<crate::execute::RunOutcome> {
     let ids: Vec<String> = found
         .iter()
         .filter(|row| row.selected && row.handler.is_some())
@@ -699,22 +823,31 @@ fn run_handlers(
     let runner = SystemRunner { env: &env };
     let opts = crate::execute::ExecuteOptions::new(&runner, &env, cancel);
     crate::execute::execute_plans(&plans, &opts)
-        .into_iter()
-        .map(|run| {
-            let said = match run.status {
-                crate::execute::RunStatus::Succeeded => Ok(()),
-                crate::execute::RunStatus::Failed(why)
-                | crate::execute::RunStatus::RestorePointFailed(why) => Err(why),
-                crate::execute::RunStatus::Cancelled => {
-                    Err("stopped before it started".to_string())
-                }
-                crate::execute::RunStatus::NotPlanned(why) => {
-                    Err(crate::describe::command_refusal_text(&why))
-                }
-            };
-            (run.rule_id, said)
-        })
-        .collect()
+}
+
+/// What a run of Windows' own cleanup says, for the page: done, or why not.
+fn handler_said(run: crate::execute::RunOutcome) -> (String, Result<(), String>) {
+    let said = match run.status {
+        crate::execute::RunStatus::Succeeded => Ok(()),
+        // "fusionpc disk-cleanup … exited with 1: why" says only "why" on the page.
+        crate::execute::RunStatus::Failed(why) => Err(match why.split_once(" exited with ") {
+            Some((_, rest)) => rest
+                .split_once(": ")
+                .map_or(why.clone(), |(_, said)| said.to_string()),
+            None => why,
+        }),
+        crate::execute::RunStatus::RestorePointFailed(why) => Err(why),
+        // Stopped between steps: what ran before the stop is done (Windows' own cleanup may
+        // already have removed Windows.old, or part of it).
+        crate::execute::RunStatus::Cancelled if run.steps_run > 0 => {
+            Err("stopped partway: Windows' own cleanup ran, FusionPC's removal did not".to_string())
+        }
+        crate::execute::RunStatus::Cancelled => Err("stopped before it started".to_string()),
+        crate::execute::RunStatus::NotPlanned(why) => {
+            Err(crate::describe::command_refusal_text(&why))
+        }
+    };
+    (run.rule_id, said)
 }
 
 /// Removes what is selected and says what happened. This deletes files.
@@ -753,10 +886,11 @@ pub fn clean_selected(found: &[Found], cancel: &AtomicBool) -> CleanNote {
         ..CleanOptions::new(&env, &running_processes, cancel)
     };
     let report = clean(&catalog, &items_to_clean(found), &opts);
-    let handled = run_handlers(&catalog, found, cancel);
-    // Into the cleaning history; a history that cannot be written never fails the clean.
+    let runs = run_handlers(&catalog, found, cancel);
+    // Into the cleaning history, Windows' own cleanups included; a history that cannot be written
+    // never fails the clean.
     if let Some(path) = crate::runlog::default_path() {
-        let run = crate::runlog::from_report(&report, &[], "app", SystemTime::now());
+        let run = crate::runlog::from_report(&report, &runs, "app", SystemTime::now());
         _ = crate::runlog::append(&path, &run);
     }
     let name_of = |id: &str| {
@@ -770,16 +904,44 @@ pub fn clean_selected(found: &[Found], cancel: &AtomicBool) -> CleanNote {
         fusionpc_win::is_elevated().unwrap_or(false),
         &name_of,
     );
-    let mut headline = summary(&report);
-    for (id, said) in handled {
+    let mut removed = Vec::new();
+    for (id, said) in runs.into_iter().map(handler_said) {
         match said {
-            Ok(()) => {
-                headline.push_str(&format!(" Windows cleaned {}.", name_of(&id)));
-            }
+            Ok(()) => removed.push(
+                found
+                    .iter()
+                    .find(|row| row.id == id)
+                    .map_or((id.clone(), 0), |row| (row.name.clone(), row.size)),
+            ),
             Err(why) => stuck.push(format!("{}: {why}", name_of(&id))),
         }
     }
-    CleanNote { headline, stuck }
+    CleanNote {
+        headline: headline(&report, &removed),
+        stuck,
+    }
+}
+
+/// The first line after a clean: what the files freed, then each place removed whole (Windows.old,
+/// Windows' own caches) with the size it had. Those are not files the walk counted, so they are
+/// named on their own, and only they are said when the walk had nothing to do.
+fn headline(report: &CleanReport, removed: &[(String, u64)]) -> String {
+    let whole = removed
+        .iter()
+        .map(|(name, size)| match size {
+            0 => format!("Removed {name}."),
+            size => format!("Removed {name} ({}).", human(*size)),
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let files = summary(report);
+    if whole.is_empty() {
+        files
+    } else if files == "Nothing to remove." {
+        whole
+    } else {
+        format!("{files} {whole}")
+    }
 }
 
 #[cfg(test)]
@@ -913,6 +1075,7 @@ mod tests {
                 id: String::new(),
                 paths: Vec::new(),
                 handler: None,
+                needs_admin: false,
             },
             Found {
                 name: "B".into(),
@@ -926,6 +1089,7 @@ mod tests {
                 id: String::new(),
                 paths: Vec::new(),
                 handler: None,
+                needs_admin: false,
             },
         ]);
         set_selected(&mut state, 1, true);
@@ -1052,6 +1216,147 @@ mod tests {
         assert!(handler_rows(&catalog, &BTreeMap::new(), &|_| None).is_empty());
     }
 
+    #[test]
+    fn windows_old_is_removed_in_two_steps_so_a_stop_can_come_between() {
+        let catalog = catalog();
+        let rule = catalog
+            .rules
+            .iter()
+            .find(|r| r.id == "previous-windows")
+            .expect("rule");
+        let steps: Vec<Vec<&str>> = rule
+            .targets
+            .iter()
+            .filter_map(|t| match t {
+                crate::catalog::Target::Command { command, .. } => {
+                    Some(command.iter().map(String::as_str).collect())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            steps,
+            vec![
+                vec!["fusionpc", "disk-cleanup", "Previous Installations"],
+                vec!["fusionpc", "remove-windows-old"],
+            ]
+        );
+        assert!(crate::builtin::allowed(&["remove-windows-old"]));
+        assert!(!crate::builtin::allowed(&["remove-windows-old", "D:"]));
+        assert_eq!(handler_of(rule), Some("Previous Installations"));
+    }
+
+    #[test]
+    fn only_the_system_drives_own_windows_old_may_be_removed_past_permissions() {
+        let windows = PathBuf::from(r"C:\Windows");
+        let root = Some(windows.as_path());
+        let old = PathBuf::from(r"C:\Windows.old");
+        assert_eq!(windows_old_refusal(&old, false, root), None);
+        // The drive comes from where Windows runs, not from the environment.
+        let on_d = Some(Path::new(r"D:\Windows"));
+        assert!(windows_old_refusal(&old, false, on_d).is_some());
+        assert_eq!(
+            windows_old_refusal(Path::new(r"D:\Windows.old"), false, on_d),
+            None
+        );
+        // Windows running from inside it.
+        let within = old.join("Windows");
+        assert!(windows_old_refusal(&old, false, Some(&within)).is_some());
+        let beside = PathBuf::from(r"C:\Windows.oldX\Windows");
+        assert_eq!(windows_old_refusal(&old, false, Some(&beside)), None);
+        // Spelled differently, still the same folder.
+        let upper = PathBuf::from(old.to_string_lossy().to_uppercase() + "\\");
+        assert_eq!(windows_old_refusal(&upper, false, root), None);
+        assert!(windows_old_refusal(&old, true, root).is_some(), "a link");
+        let other = old.with_file_name("Windows.old2");
+        assert!(windows_old_refusal(&other, false, root).is_some());
+        let inside = old.join("Windows");
+        assert!(windows_old_refusal(&inside, false, root).is_some());
+        assert!(
+            windows_old_refusal(&old, false, None).is_some(),
+            "no Windows folder known"
+        );
+        assert!(windows_old_refusal(&old, false, Some(&old)).is_some());
+    }
+
+    #[test]
+    fn windows_own_cleanup_failing_says_why_without_the_command() {
+        let run = |status| crate::execute::RunOutcome {
+            rule_id: "previous-windows".into(),
+            status,
+            steps_run: 1,
+        };
+        let failed = crate::execute::RunStatus::Failed(
+            "fusionpc disk-cleanup Previous Installations exited with 1: Windows' own cleanup did not remove it".into(),
+        );
+        assert_eq!(
+            handler_said(run(failed)).1,
+            Err("Windows' own cleanup did not remove it".to_string())
+        );
+        let timed_out = crate::execute::RunStatus::Failed("x did not finish in time".into());
+        assert_eq!(
+            handler_said(run(timed_out)).1,
+            Err("x did not finish in time".to_string())
+        );
+        assert_eq!(
+            handler_said(run(crate::execute::RunStatus::Succeeded)).1,
+            Ok(())
+        );
+        // A stop between the two steps: Windows' step ran, so it did not stop "before it started".
+        let partway = handler_said(run(crate::execute::RunStatus::Cancelled)).1;
+        assert!(partway.is_err_and(|why| why.contains("Windows' own cleanup ran")));
+        let before = crate::execute::RunOutcome {
+            steps_run: 0,
+            ..run(crate::execute::RunStatus::Cancelled)
+        };
+        assert_eq!(
+            handler_said(before).1,
+            Err("stopped before it started".to_string())
+        );
+    }
+
+    #[test]
+    fn without_administrator_rights_a_clean_leaves_out_what_needs_them() {
+        let mut old = row(
+            "old",
+            "Previous Windows installation",
+            true,
+            Risk::High,
+            &[],
+        );
+        old.size = 25_000;
+        old.needs_admin = true;
+        let mut idle = row("wu", "Windows Update cache", false, Risk::Low, &[]);
+        idle.needs_admin = true;
+        let mine = row(
+            "tmp",
+            "User temporary files",
+            true,
+            Risk::Safe,
+            &[("a", 300)],
+        );
+        let rows = vec![old, idle, mine];
+
+        assert_eq!(
+            needing_admin(&rows, false),
+            (2, 25_000 + rows[1].size),
+            "selected or not, so the page's line does not come and go"
+        );
+        assert_eq!(selected_size(&cleanable(&rows, false)), 300);
+        for elevated in [false, true] {
+            assert_eq!(
+                cleanable_size(&rows, elevated),
+                selected_size(&cleanable(&rows, elevated))
+            );
+        }
+        assert_eq!(needing_admin(&rows, true), (0, 0));
+        assert_eq!(
+            cleanable(&rows, true),
+            rows,
+            "as administrator nothing changes"
+        );
+    }
+
     fn row(id: &str, name: &str, selected: bool, risk: Risk, paths: &[(&str, u64)]) -> Found {
         Found {
             id: id.into(),
@@ -1068,6 +1373,7 @@ mod tests {
                 .map(|(path, size)| (PathBuf::from(path), *size))
                 .collect(),
             handler: None,
+            needs_admin: false,
         }
     }
 
@@ -1171,6 +1477,24 @@ mod tests {
             summary(&stopped),
             "Stopped. Freed 0 B from 0 items; the rest was left as it was."
         );
+
+        // Places removed whole are named with their size, never as "Windows cleaned".
+        let old = [("Previous Windows installation".to_string(), 10 << 20)];
+        let both = headline(&report, &old);
+        assert!(both.starts_with(&format!("Freed {} from 2 items.", human(1024))));
+        assert!(both.ends_with(&format!(
+            "Removed Previous Windows installation ({}).",
+            human(10 << 20)
+        )));
+        assert!(!both.contains("Windows cleaned"));
+        assert_eq!(
+            headline(&CleanReport::default(), &old),
+            format!(
+                "Removed Previous Windows installation ({}).",
+                human(10 << 20)
+            )
+        );
+        assert_eq!(headline(&report, &[]), summary(&report));
 
         let name_of = |id: &str| format!("Rule {id}");
         assert_eq!(

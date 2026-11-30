@@ -1,0 +1,71 @@
+# Changelog
+
+What changed in each FusionPC release, in plain words. Each pull request adds its line under
+**Unreleased**; on release day that section becomes the version's notes.
+
+## Unreleased
+
+### Fixed
+
+- **Full right-click menu** works again on Windows 11 26H2, which reads a second registry key. Switching it
+  off leaves alone any key another program has filled.
+- **Catalog: Open** starts a program as you, not as administrator. Some apps (Slack among them) quit at once
+  when started with administrator rights.
+- **Junk files: Previous Windows installation (Windows.old)**
+  - No longer waits for a new restore point, which Windows makes only once a day and which could not bring
+    Windows.old back anyway (the same for clearing event logs).
+  - When Windows' own cleanup leaves Windows.old behind, FusionPC removes it itself, after you confirm. It
+    never follows the links inside it into the running Windows, finds the folder from where Windows really
+    runs, and Stop during Windows' own step keeps it from starting.
+  - Says so when Windows removed nothing, instead of reporting success, and names what was removed with its
+    size.
+- **Junk files without administrator rights**: places that need them say so, are left out of Clean, and a
+  Run as administrator button is there.
+- **A tweak that is only partly on** shows its switch on (with "Partly on" beside it), so you can switch it
+  off directly.
+- **Duplicates also protects portable Python apps**: a folder with an `.exe` and `.pyd` files counts as a
+  program's, so the `.pyd` files in it and below it are not offered. Just before a removal, a program file
+  (`.dll`, `.dat`, `.pyd` and the like) whose folder, or a folder above it, cannot be read is kept.
+- **Empty folders** never lists a tool's folder (`.git`, `node_modules`, build caches), which its tool may
+  expect even when empty.
+- **Switching a tweak on again after an update** records what the newer version changes too, so switching
+  it off puts everything back.
+
+### New
+
+- **Update checks only with your consent**: FusionPC asks once whether it may check for a newer version
+  once a day; About has a switch to change it. Until you agree it checks only when you press Check for
+  updates.
+- **Junk files warns about Windows Security's ransomware protection** (Controlled folder access) when it may
+  stop a clean partway, and opens the setting to allow FusionPC once. With Windows.old in the list it says
+  that removing it takes several minutes.
+- **Three tweaks**: no suggested websites in Start; no Microsoft 365 Copilot setup screen; Edge without
+  welcome screens or Rewards. **No delay for startup apps** also stops Windows waiting until it is idle.
+
+### Behind the scenes
+
+- Both programs carry their version from the build, so Windows' file details always match the release;
+  `fusionpc-cli.exe` gets version details and the icon.
+- A test switches every tweak on and back off and checks the registry is left as it was; another checks no
+  two tweaks change the same value.
+- Catalog: Open from an elevated FusionPC asks the desktop's own shell to start the program, instead of
+  starting Explorer for it.
+- The build reads the icon path as UTF-8, so a folder name with accents builds.
+- Pages draw only with the app's own controls and the theme's colours, checked by clippy.
+- CodeRabbit reviews pull requests by the project's rules (`.coderabbit.yaml`).
+
+## 0.1.1 (2026-11-30)
+
+### Fixed
+
+- **Duplicates no longer offers program files.** In 0.1.0 it searched AppData, where programs installed just
+  for you (Slack, Obsidian, VS Code, PowerToys) keep their files, and offered copies that two programs share;
+  removing them broke those programs. It now skips AppData, tool folders (`.cargo`, `.git`, `node_modules`
+  and others) and build caches, in all its modes and on the command line. Anywhere else, in a folder that holds a
+  program (an `.exe` with `.dll`, `.pak` or `.asar` files beside it) and the folders below it, the
+  files a program loads are neither offered nor removed. If a program stopped starting after you removed
+  duplicates, reinstall or repair it.
+
+## 0.1.0 (2026-11-29)
+
+First public release.

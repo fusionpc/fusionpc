@@ -1608,9 +1608,7 @@ fn readout(
 /// The message's readout label, and its colour when it is not the plain one: reading, igniting,
 /// how the last ignition went, or how long the last scan took.
 fn message_label(page: &Overview, total: Option<u32>) -> (String, Option<Color32>) {
-    const GOOD: Color32 = Color32::from_rgb(0x7B, 0xE0, 0xA0);
-    const BAD: Color32 = Color32::from_rgb(0xFF, 0x8A, 0x80);
-    const RUNNING: Color32 = Color32::from_rgb(0xF6, 0xB8, 0xEA);
+    use crate::theme::reactor::{BAD, GOOD, RUNNING};
     // Reading and igniting are said once, by the score.
     if page.igniting.is_some() {
         return (String::new(), Some(RUNNING));

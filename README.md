@@ -66,7 +66,7 @@ Every tool also works from the command line (`fusionpc-cli`), with `--dry-run` a
   before risky steps.
 - **Everything is written down.** The Activity page and Windows' own event log record each change.
 - **Nothing leaves your PC.** No telemetry, no accounts. The only thing FusionPC asks the internet by itself
-  is, once a day, whether a newer FusionPC exists (`docs/privacy.md`).
+  is, once a day and only if you allow it, whether a newer FusionPC exists (`docs/privacy.md`).
 - **Windows' own interfaces.** FusionPC never runs PowerShell or scripts. It calls Windows directly and
   starts only six of Windows' own programs, with fixed arguments (`docs/security.md`).
 

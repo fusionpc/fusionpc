@@ -26,6 +26,9 @@ pub struct Settings {
     pub tools_cards: Option<bool>,
     /// The folder the Space page looked at last.
     pub space_folder: Option<String>,
+    /// Whether FusionPC may ask its release page once a day for a newer version. `None` until the
+    /// person has answered; nothing is asked on its own before that.
+    pub update_checks: Option<bool>,
 }
 
 /// The window's restored bounds in physical screen pixels (negative positions are valid on a

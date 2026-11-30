@@ -281,6 +281,7 @@ mod tests {
             recommended: true,
             paths: Vec::new(),
             handler: None,
+            needs_admin: false,
         };
         let mut old_windows = row(1000);
         old_windows.handler = Some("Previous Installations".to_string());

@@ -78,6 +78,16 @@ pub fn final_path(path: &Path) -> io::Result<std::path::PathBuf> {
     imp::final_path(path)
 }
 
+/// Runs `work` on this thread with the backup and restore privileges switched on, then switches
+/// them off again. With them, [`remove_tree`] opens and removes what Windows' permissions would
+/// refuse even an administrator (a `Windows.old` that setup left owned by TrustedInstaller),
+/// without changing any owner or permission. Only this thread gets them, through a copy of the
+/// process's token, so nothing else FusionPC does at the same time can delete past permissions.
+/// `Err` without administrator rights, which hold both privileges, and then `work` does not run.
+pub fn with_backup_rights<T>(work: impl FnOnce() -> T) -> io::Result<T> {
+    imp::with_backup_rights(work)
+}
+
 #[cfg(windows)]
 mod imp {
     use super::Event;
@@ -89,7 +99,8 @@ mod imp {
 
     use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
     use windows_sys::Wdk::Storage::FileSystem::{
-        FILE_OPEN, FILE_OPEN_REPARSE_POINT, FILE_SYNCHRONOUS_IO_NONALERT, NtCreateFile,
+        FILE_OPEN, FILE_OPEN_FOR_BACKUP_INTENT, FILE_OPEN_REPARSE_POINT,
+        FILE_SYNCHRONOUS_IO_NONALERT, NtCreateFile,
     };
     use windows_sys::Win32::Foundation::{
         CloseHandle, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES,
@@ -132,6 +143,82 @@ mod imp {
             // SAFETY: the handle was opened by this module and is closed once, here.
             unsafe { CloseHandle(self.0) };
         }
+    }
+
+    /// Ends this thread's impersonation when dropped, even if the work panics.
+    struct Revert;
+
+    impl Drop for Revert {
+        fn drop(&mut self) {
+            // SAFETY: takes no arguments; this thread impersonates since `ImpersonateSelf`.
+            unsafe { windows_sys::Win32::Security::RevertToSelf() };
+        }
+    }
+
+    pub fn with_backup_rights<T>(work: impl FnOnce() -> T) -> io::Result<T> {
+        use windows_sys::Win32::Foundation::LUID;
+        use windows_sys::Win32::Security::{
+            AdjustTokenPrivileges, ImpersonateSelf, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW,
+            SE_PRIVILEGE_ENABLED, SecurityImpersonation, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
+            TOKEN_QUERY,
+        };
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, OpenThreadToken};
+
+        // SAFETY: gives this thread a copy of the process's token; undone by `Revert`.
+        if unsafe { ImpersonateSelf(SecurityImpersonation) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let _revert = Revert;
+        let mut raw: HANDLE = std::ptr::null_mut();
+        // SAFETY: this thread's pseudo handle; `raw` receives a handle closed by `Handle`.
+        if unsafe {
+            OpenThreadToken(
+                GetCurrentThread(),
+                TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
+                0,
+                &raw mut raw,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let token = Handle(raw);
+        for privilege in ["SeBackupPrivilege", "SeRestorePrivilege"] {
+            let name: Vec<u16> = privilege.encode_utf16().chain(Some(0)).collect();
+            let mut luid = LUID {
+                LowPart: 0,
+                HighPart: 0,
+            };
+            // SAFETY: the name is zero-terminated; `luid` is writable.
+            if unsafe { LookupPrivilegeValueW(std::ptr::null(), name.as_ptr(), &raw mut luid) } == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            let wanted = TOKEN_PRIVILEGES {
+                PrivilegeCount: 1,
+                Privileges: [LUID_AND_ATTRIBUTES {
+                    Luid: luid,
+                    Attributes: SE_PRIVILEGE_ENABLED,
+                }],
+            };
+            // SAFETY: the thread token is open for adjusting; the old state is not wanted.
+            let ok = unsafe {
+                AdjustTokenPrivileges(
+                    token.0,
+                    0,
+                    &raw const wanted,
+                    0,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                )
+            };
+            // It "succeeds" without the privilege, setting ERROR_NOT_ALL_ASSIGNED (1300).
+            let error = io::Error::last_os_error();
+            if ok == 0 || error.raw_os_error() == Some(1300) {
+                return Err(io::Error::new(io::ErrorKind::PermissionDenied, error));
+            }
+        }
+        Ok(work())
     }
 
     /// A folder being emptied: its handle and what its listing had left to remove.
@@ -394,7 +481,11 @@ mod imp {
                 0,
                 sharing,
                 FILE_OPEN,
-                FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT,
+                // Backup intent, as the root's FILE_FLAG_BACKUP_SEMANTICS: it changes nothing
+                // unless `with_backup_rights` switched the privileges on for this thread.
+                FILE_OPEN_REPARSE_POINT
+                    | FILE_OPEN_FOR_BACKUP_INTENT
+                    | FILE_SYNCHRONOUS_IO_NONALERT,
                 std::ptr::null(),
                 0,
             )
@@ -618,5 +709,56 @@ mod imp {
             io::ErrorKind::Unsupported,
             "FusionPC deletes only on Windows",
         ))
+    }
+
+    pub fn with_backup_rights<T>(_work: impl FnOnce() -> T) -> io::Result<T> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "only on Windows",
+        ))
+    }
+}
+
+#[cfg(all(test, windows))]
+#[allow(unsafe_code)]
+mod tests {
+    use std::io;
+
+    /// Whether this thread runs with a token of its own (impersonating) rather than the process's.
+    fn impersonating() -> bool {
+        use windows_sys::Win32::Foundation::{CloseHandle, ERROR_NO_TOKEN, HANDLE};
+        use windows_sys::Win32::Security::TOKEN_QUERY;
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, OpenThreadToken};
+        let mut token: HANDLE = std::ptr::null_mut();
+        // SAFETY: this thread's pseudo handle; `token` receives a handle closed below.
+        let opened = unsafe { OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, 1, &raw mut token) };
+        if opened == 0 {
+            let error = io::Error::last_os_error();
+            assert_eq!(error.raw_os_error(), Some(ERROR_NO_TOKEN as i32), "{error}");
+            return false;
+        }
+        // SAFETY: the token opened above, closed once.
+        unsafe { CloseHandle(token) };
+        true
+    }
+
+    #[test]
+    fn backup_rights_last_only_as_long_as_the_work() {
+        assert!(!impersonating());
+        let mut inside = None;
+        let ran = super::with_backup_rights(|| inside = Some(impersonating()));
+        match ran {
+            Ok(()) => assert_eq!(
+                inside,
+                Some(true),
+                "the work ran with the thread's own token"
+            ),
+            // Without administrator rights the privileges cannot be switched on: nothing runs.
+            Err(error) => {
+                assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{error}");
+                assert_eq!(inside, None);
+            }
+        }
+        assert!(!impersonating(), "back to the process's token");
     }
 }

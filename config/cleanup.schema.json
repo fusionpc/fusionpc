@@ -119,6 +119,11 @@
           "description": "True if the app or Windows recreates the data on its own.",
           "type": "boolean"
         },
+        "restore_point": {
+          "description": "False when System Restore cannot undo the rule's commands (Windows.old, event logs), so no restore point is made first. Default true.",
+          "type": "boolean",
+          "default": true
+        },
         "side_effects": {
           "description": "Plain-language warning shown with the rule, if any.",
           "type": "string"

@@ -37,14 +37,26 @@
       "description": "Use the complete right-click menu in Windows 11 instead of the short one with Show more options.",
       "note": "Takes effect after Explorer restarts or you sign out.",
       "min_build": 22000,
-      "created_key": {
-        "hive": "current_user",
-        "key": "Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}"
-      },
+      "created_keys": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}"
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Classes\\CLSID\\{51668040-5e31-4023-bbe3-149163bd80f1}"
+        }
+      ],
       "changes": [
         {
           "hive": "current_user",
           "key": "Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32",
+          "name": "",
+          "string": ""
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Classes\\CLSID\\{51668040-5e31-4023-bbe3-149163bd80f1}\\InprocServer32",
           "name": "",
           "string": ""
         }
@@ -84,13 +96,19 @@
       "id": "no-startup-delay",
       "name": "No delay for startup apps",
       "group": "Speed",
-      "description": "Windows waits a few seconds after sign-in before starting your startup apps. This starts them right away.",
-      "note": "Takes effect after you sign out.",
+      "description": "Windows waits a few seconds after sign-in, and until it is idle, before starting your startup apps. This starts them right away.",
+      "note": "Takes effect after you sign out. On a slow or older PC, Windows can feel sluggish for the first minute after sign-in.",
       "changes": [
         {
           "hive": "current_user",
           "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize",
           "name": "StartupDelayInMSec",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize",
+          "name": "WaitForIdleState",
           "dword": 0
         }
       ]
@@ -1130,6 +1148,23 @@
       ]
     },
     {
+      "id": "no-copilot-setup-screen",
+      "name": "No Microsoft 365 Copilot setup screen",
+      "group": "AI",
+      "description": "Stop Windows from showing the screen that offers to set up and pin Microsoft 365 Copilot.",
+      "note": "Needs administrator rights, because Windows protects policy settings.",
+      "needs_admin": true,
+      "min_build": 22000,
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\CloudContent",
+          "name": "DisableCopilotPinScreen",
+          "dword": 1
+        }
+      ]
+    },
+    {
       "id": "verbose-sign-in",
       "name": "Say what Windows is doing at sign-in",
       "group": "Behaviour",
@@ -1452,6 +1487,28 @@
       ]
     },
     {
+      "id": "quiet-edge-start",
+      "name": "Edge without welcome screens or Rewards",
+      "group": "Behaviour",
+      "description": "Skip Microsoft Edge's first-run welcome screens and hide Microsoft Rewards offers.",
+      "note": "Restart Edge to see a change. Needs administrator rights, because Windows protects policy settings.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\Microsoft\\Edge",
+          "name": "HideFirstRunExperience",
+          "dword": 1
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\Microsoft\\Edge",
+          "name": "ShowMicrosoftRewards",
+          "dword": 0
+        }
+      ]
+    },
+    {
       "id": "no-consumer-features",
       "name": "No suggested apps installed by Windows",
       "group": "Privacy",
@@ -1463,6 +1520,23 @@
           "hive": "local_machine",
           "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\CloudContent",
           "name": "DisableWindowsConsumerFeatures",
+          "dword": 1
+        }
+      ]
+    },
+    {
+      "id": "no-website-suggestions-in-start",
+      "name": "No suggested websites in Start",
+      "group": "Privacy",
+      "description": "Stop the Recommended list in Start from suggesting websites based on what you browse.",
+      "note": "Needs administrator rights, because Windows protects policy settings.",
+      "needs_admin": true,
+      "min_build": 22000,
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer",
+          "name": "HideRecommendedPersonalizedSites",
           "dword": 1
         }
       ]

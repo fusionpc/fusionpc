@@ -74,10 +74,32 @@ pub fn load() -> UpdateState {
     }
 }
 
-/// Whether the app should ask the feed on its own now: a feed is set up and the last ask was more
-/// than a day ago.
+/// Whether the app should ask the feed on its own now: the person allowed daily checks
+/// ([`checks_allowed`]), a feed is set up and the last ask was more than a day ago.
 pub fn due(state: &UpdateState) -> bool {
-    selfupdate::source(&crate::scan::system_env).is_some() && state.status.due(now())
+    due_with(state, checks_allowed(), now())
+}
+
+fn due_with(state: &UpdateState, allowed: Option<bool>, now: i64) -> bool {
+    allowed == Some(true)
+        && selfupdate::source(&crate::scan::system_env).is_some()
+        && state.status.due(now)
+}
+
+/// Whether the person allowed the daily check: `None` until they answered. A press of Check for
+/// updates asks once whatever this says.
+pub fn checks_allowed() -> Option<bool> {
+    let path = crate::appsettings::default_path()?;
+    crate::appsettings::load(&path).update_checks
+}
+
+/// Remembers the person's answer about the daily check, in the settings both apps share.
+pub fn set_checks_allowed(on: bool) -> std::io::Result<()> {
+    let path = crate::appsettings::default_path()
+        .ok_or_else(|| std::io::Error::other("Windows did not say where app data goes"))?;
+    let mut settings = crate::appsettings::load(&path);
+    settings.update_checks = Some(on);
+    crate::appsettings::save(&path, &settings)
 }
 
 /// Asks the feed. A second or so; reads only.
@@ -157,6 +179,17 @@ pub fn notice(state: &UpdateState) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nothing_is_asked_on_its_own_until_the_person_allowed_it() {
+        let state = UpdateState::default(); // never checked: due as far as time goes
+        let later = 10 * 24 * 60 * 60;
+        // The built-in feed is set up in every build, so only the answer decides.
+        assert!(selfupdate::source(&crate::scan::system_env).is_some());
+        assert!(!due_with(&state, None, later), "not answered yet");
+        assert!(!due_with(&state, Some(false), later), "said no");
+        assert!(due_with(&state, Some(true), later));
+    }
 
     #[test]
     fn each_state_reads_plainly_and_only_a_waiting_version_raises_a_notice() {

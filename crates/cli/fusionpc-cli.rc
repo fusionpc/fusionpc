@@ -1,0 +1,35 @@
+// fusionpc-cli.exe's icon (the app's) and version details. build.rs fills in @ICON@ and the @VERSION...@
+// marks from Cargo.toml's version.
+// UTF-8, so a checkout path such as C:\Users\José reads right in the icon path.
+#pragma code_page(65001)
+#define VS_VERSION_INFO 1
+#define VS_FFI_FILEFLAGSMASK 0x3F
+#define VOS_NT_WINDOWS32 0x00040004L
+#define VFT_APP 0x1L
+
+1 ICON "@ICON@"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION @VERSION_NUMBERS@
+PRODUCTVERSION @VERSION_NUMBERS@
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "ProductName", "FusionPC"
+      VALUE "FileDescription", "FusionPC command line"
+      VALUE "ProductVersion", "@VERSION@"
+      VALUE "FileVersion", "@VERSION@"
+      VALUE "OriginalFilename", "fusionpc-cli.exe"
+      VALUE "LegalCopyright", "MIT licence"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 0x04B0
+  END
+END

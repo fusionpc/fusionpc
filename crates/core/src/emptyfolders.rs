@@ -71,9 +71,15 @@ pub fn find(roots: &[PathBuf], opts: &Options<'_>, cancel: &AtomicBool) -> Empty
     let mut stack: Vec<usize> = Vec::new();
     let mut root_indexes: Vec<usize> = Vec::new();
     for root in roots {
-        let content = is_inside(root, &off_limits);
+        // Made absolute, as the off-limits folders are; a tool's folder, or one inside it, is
+        // never searched.
+        let (root, tool) = match crate::paths::search_root(root) {
+            Some(root) => (root, false),
+            None => (root.clone(), true),
+        };
+        let content = tool || is_inside(&root, &off_limits);
         nodes.push(Node {
-            path: root.clone(),
+            path: root,
             parent: None,
             has_content: content,
         });
@@ -100,8 +106,13 @@ pub fn find(roots: &[PathBuf], opts: &Options<'_>, cancel: &AtomicBool) -> Empty
                 nodes[index].has_content = true;
                 continue;
             };
-            // A file, a link and anything off limits all count as content.
-            if is_link(&meta) || !meta.is_dir() || is_inside(&path, &off_limits) {
+            // A file, a link, anything off limits and a tool's folder (`.git`, `node_modules`, a
+            // build cache: its tool may expect even an empty one) all count as content.
+            if is_link(&meta)
+                || !meta.is_dir()
+                || is_inside(&path, &off_limits)
+                || crate::paths::is_tool_folder(&path)
+            {
                 nodes[index].has_content = true;
             } else {
                 nodes.push(Node {
@@ -278,6 +289,38 @@ mod tests {
         );
         assert!(missing.folders.is_empty());
         assert_eq!(missing.unreadable, 1);
+    }
+
+    #[test]
+    fn a_tools_empty_folder_is_never_listed() {
+        let dir = TempDir::new();
+        for folder in [
+            "site/node_modules/pkg",
+            "repo/.git/refs",
+            "app/target/debug",
+            "plain/empty",
+        ] {
+            std::fs::create_dir_all(dir.path().join(folder)).expect("made");
+        }
+        std::fs::write(
+            dir.path().join("app/target/CACHEDIR.TAG"),
+            "Signature: 8a477f597d28d172789f06886806bc55",
+        )
+        .expect("written");
+        let find_in = |root: &str| {
+            find(
+                &[dir.path().join(root)],
+                &Options { off_limits: &[] },
+                &AtomicBool::new(false),
+            )
+            .folders
+        };
+        let listed = find_in("");
+        assert_eq!(listed, vec![dir.path().join("plain")], "{listed:?}");
+        assert!(
+            find_in("site/node_modules").is_empty(),
+            "a tool's folder searched directly"
+        );
     }
 
     #[test]

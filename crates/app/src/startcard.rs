@@ -2,7 +2,7 @@
 //! average, how many startup apps slow it, and the last starts as bars from Windows' own log. The
 //! dashed line is the time expected once the slow apps still switched on are stopped.
 
-use eframe::egui::{Color32, CornerRadius, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
+use eframe::egui::{CornerRadius, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
 use fusionpc_core::boot::BootState;
 use fusionpc_core::describe::plural;
 
@@ -163,8 +163,7 @@ fn bars(ui: &mut Ui, text: &mut Text, t: &Theme, seconds: &[u64], target: Option
     for (i, &value) in seconds.iter().enumerate() {
         let at = slot_of(i, seconds.len()) as f32;
         let alpha = if i == last { 255 } else { 89 };
-        let [r, g, b, _] = crate::theme::DATA.to_array();
-        let color = Color32::from_rgba_unmultiplied(r, g, b, alpha);
+        let color = crate::theme::with_alpha(crate::theme::DATA, alpha);
         let x = rect.min.x + slot * at + (slot - bar_w) / 2.0;
         let top = y(value as f32);
         if base - top > 1.0 {
@@ -194,7 +193,7 @@ fn bars(ui: &mut Ui, text: &mut Text, t: &Theme, seconds: &[u64], target: Option
     painter.hline(
         rect.x_range(),
         base,
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(128, 128, 128, 115)),
+        Stroke::new(1.0, crate::theme::CHART_BASELINE),
     );
     if let Some(target) = target {
         let line_y = y(target as f32);

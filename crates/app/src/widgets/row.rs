@@ -246,7 +246,7 @@ mod tests {
     use eframe::egui::accesskit;
 
     fn themes() -> Vec<Theme> {
-        let blue = Color32::from_rgb(0x00, 0x78, 0xD7);
+        let blue = crate::theme::WINDOWS_BLUE;
         vec![
             Theme::light(blue),
             Theme::dark(blue),
