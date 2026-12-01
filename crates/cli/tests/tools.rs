@@ -760,6 +760,31 @@ fn tweaks_list_groups_the_optimizations_and_unknown_ones_are_refused() {
     assert!(!sb.dir.join("appdata").exists(), "no undo file was written");
 }
 
+#[test]
+fn tweaks_show_names_each_value_and_what_switching_off_puts_back() {
+    let sb = Sandbox::new();
+    let out = sb.read_only(&["tweaks", "show", "show-file-extensions"]);
+    assert_eq!(code(&out), 0, "{}", errors(&out));
+    let shown = text(&out);
+    assert!(shown.starts_with("Show file extensions\n"), "{shown}");
+    assert!(
+        shown.contains(
+            r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\HideFileExt: sets 0, now "
+        ),
+        "{shown}"
+    );
+    // The sandbox has no undo record, so it says what switching on or off would do.
+    assert!(shown.contains("switching"), "{shown}");
+    let out = sb.read_only(&["tweaks", "show", "no-such-tweak"]);
+    assert_eq!(code(&out), 1);
+    assert!(
+        errors(&out).contains("no optimization named"),
+        "{}",
+        errors(&out)
+    );
+    assert!(!sb.dir.join("appdata").exists(), "nothing was written");
+}
+
 // ----- everything has help -----
 
 #[test]

@@ -507,11 +507,7 @@ pub fn markdown() -> String {
             }
             out.push_str("- **Registry values it sets:**\n");
             for c in t.changes {
-                let name = if c.name.is_empty() {
-                    "(Default)"
-                } else {
-                    c.name
-                };
+                let name = value_name(c.name);
                 let value = match c.setting {
                     Setting::Dword(n) => format!("{n} (number)"),
                     Setting::Text(s) => format!("\"{s}\" (text)"),
@@ -854,6 +850,183 @@ pub fn revert(reg: &dyn Registry, tweak: &Tweak, undo_dir: &Path) -> io::Result<
     Ok(())
 }
 
+// ----- what exactly changes -----
+
+/// What switching a tweak off does to one of its values, as [`revert`] will do it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PutBack {
+    /// The value saved when the tweak was switched on (as [`crate::registry::describe`] says
+    /// it), or `None` when there was no value then, so switching off removes it.
+    Saved(Option<String>),
+    /// The tweak is off and nothing is saved yet: switching on saves what is there now.
+    SavedWhenOn,
+    /// The tweak is on without a record (set some other way): switching off removes the value.
+    Removed,
+    /// The record was written before FusionPC gave the tweak this value: switching off leaves it.
+    Left,
+    /// The undo file cannot be read, so nobody can say.
+    Unknown,
+}
+
+/// One registry value a tweak sets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValueChange {
+    /// `HKEY_CURRENT_USER\…\Key`.
+    pub key: String,
+    /// The value's name, `(Default)` for the unnamed one.
+    pub name: String,
+    /// What switching on writes.
+    pub sets: String,
+    /// What is there now; `None` when there is no such value.
+    pub now: Option<String>,
+    pub put_back: PutBack,
+}
+
+/// A key a tweak creates to hold its values.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreatedKey {
+    /// `HKEY_CURRENT_USER\…\Key`.
+    pub key: String,
+    /// Whether switching off removes it (when nothing else was put there): `Some(false)` when it
+    /// was there before or the record predates it, `None` when the record cannot be read.
+    pub removed: Option<bool>,
+}
+
+/// Everything a tweak touches on this PC, read from the catalog, the registry and the undo record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WhatChanges {
+    /// The Windows builds it is for.
+    pub applies_to: String,
+    pub values: Vec<ValueChange>,
+    /// Keys it creates.
+    pub created_keys: Vec<CreatedKey>,
+    /// Why the undo record could not be read, when it could not.
+    pub undo_problem: Option<String>,
+}
+
+/// What `tweak` changes and what switching it off puts back. `undo_dir` is `None` when FusionPC
+/// has nowhere to keep its files; a missing or damaged record is said, never an error.
+pub fn what_changes(reg: &dyn Registry, tweak: &Tweak, undo_dir: Option<&Path>) -> WhatChanges {
+    let undo = match undo_dir.map(load_undo) {
+        Some(Ok(undo)) => Ok(undo),
+        Some(Err(e)) => Err(e.to_string()),
+        None => Err("Windows does not say where FusionPC keeps its files".to_string()),
+    };
+    let record = undo.as_ref().ok().and_then(|undo| {
+        undo.tweaks
+            .iter()
+            .find(|(id, _)| id == tweak.id)
+            .map(|(_, saved)| saved)
+    });
+    let off = state(reg, tweak) == State::Off;
+    let values = tweak
+        .changes
+        .iter()
+        .map(|c| {
+            let put_back = match (&undo, record) {
+                (Err(_), _) => PutBack::Unknown,
+                (Ok(_), Some(saved)) => saved
+                    .iter()
+                    .find(|s| {
+                        s.hive == c.hive
+                            && s.key.eq_ignore_ascii_case(c.key)
+                            && s.name.eq_ignore_ascii_case(c.name)
+                    })
+                    .map_or(PutBack::Left, |s| {
+                        PutBack::Saved(s.previous.as_ref().map(crate::registry::describe))
+                    }),
+                (Ok(_), None) if off => PutBack::SavedWhenOn,
+                (Ok(_), None) => PutBack::Removed,
+            };
+            ValueChange {
+                key: format!("{}\\{}", hive_name(c.hive), c.key),
+                name: value_name(c.name).to_string(),
+                sets: crate::registry::describe(&c.setting.value()),
+                now: reg
+                    .get(c.hive, View::Native, c.key, c.name)
+                    .ok()
+                    .flatten()
+                    .as_ref()
+                    .map(crate::registry::describe),
+                put_back,
+            }
+        })
+        .collect();
+    WhatChanges {
+        applies_to: builds(tweak),
+        values,
+        created_keys: tweak
+            .created_keys
+            .iter()
+            .map(|&(hive, key)| CreatedKey {
+                key: format!("{}\\{key}", hive_name(hive)),
+                // As `revert` does: a record removes only the keys it says were created, and
+                // without one the declared keys go; a key there already is never created.
+                removed: match (&undo, record) {
+                    (Err(_), _) => None,
+                    (Ok(_), Some(saved)) => Some(saved.iter().any(|s| {
+                        s.hive == hive
+                            && is_under(&s.key, key)
+                            && s.created.as_deref().is_some_and(|c| is_under(key, c))
+                    })),
+                    (Ok(_), None) if off => {
+                        Some(!reg.key_exists(hive, View::Native, key).unwrap_or(true))
+                    }
+                    (Ok(_), None) => Some(true),
+                },
+            })
+            .collect(),
+        undo_problem: undo.err(),
+    }
+}
+
+impl WhatChanges {
+    /// The lines the app's Details dialog and `fusionpc-cli tweaks show` print, one per fact.
+    pub fn lines(&self) -> Vec<String> {
+        let mut lines = vec![format!("For {}.", self.applies_to)];
+        for v in &self.values {
+            let now = v.now.as_deref().unwrap_or("not set");
+            let back = match &v.put_back {
+                PutBack::Saved(Some(old)) => format!("switching off puts back {old}"),
+                PutBack::Saved(None) => {
+                    "switching off removes it, as it was not there before".to_string()
+                }
+                PutBack::SavedWhenOn => {
+                    "switching on saves what is there now, and switching off puts it back"
+                        .to_string()
+                }
+                PutBack::Removed => {
+                    "it was set without FusionPC, so switching off removes it (Windows' default)"
+                        .to_string()
+                }
+                PutBack::Left => "switching off leaves it as it is".to_string(),
+                PutBack::Unknown => "what switching off puts back is not known".to_string(),
+            };
+            lines.push(format!(
+                "{}\\{}: sets {}, now {now}; {back}.",
+                v.key, v.name, v.sets
+            ));
+        }
+        for k in &self.created_keys {
+            let what = match k.removed {
+                Some(true) => "switching off removes it if nothing else was put there",
+                Some(false) => "switching off leaves it",
+                None => "whether switching off removes it is not known",
+            };
+            lines.push(format!("Creates the key {}; {what}.", k.key));
+        }
+        if let Some(problem) = &self.undo_problem {
+            lines.push(format!("The undo record cannot be read: {problem}."));
+        }
+        lines
+    }
+}
+
+/// A value's name as people read it: `(Default)` for the unnamed one.
+fn value_name(name: &str) -> &str {
+    if name.is_empty() { "(Default)" } else { name }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -985,6 +1158,130 @@ mod tests {
             "their own value comes back, not the default"
         );
         assert_eq!(state(&reg, t), State::Off);
+    }
+
+    #[test]
+    fn what_changes_follows_the_undo_record_through_on_and_off() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let t = tweak("faster-menus");
+        reg.put_string(
+            Hive::CurrentUser,
+            View::Native,
+            r"Control Panel\Desktop",
+            "MenuShowDelay",
+            "250",
+        );
+        let before = what_changes(&reg, t, Some(dir.path()));
+        let v = &before.values[0];
+        assert_eq!(v.key, r"HKEY_CURRENT_USER\Control Panel\Desktop");
+        assert_eq!(v.name, "MenuShowDelay");
+        assert_eq!(v.sets, "\"100\"");
+        assert_eq!(v.now.as_deref(), Some("\"250\""));
+        assert_eq!(v.put_back, PutBack::SavedWhenOn);
+        assert_eq!(before.undo_problem, None);
+
+        apply(&reg, t, dir.path()).expect("applied");
+        let on = what_changes(&reg, t, Some(dir.path()));
+        assert_eq!(on.values[0].now.as_deref(), Some("\"100\""));
+        assert_eq!(
+            on.values[0].put_back,
+            PutBack::Saved(Some("\"250\"".into()))
+        );
+        assert!(
+            on.lines()[1].ends_with("switching off puts back \"250\"."),
+            "{:?}",
+            on.lines()
+        );
+
+        revert(&reg, t, dir.path()).expect("reverted");
+        assert_eq!(what_changes(&reg, t, Some(dir.path())), before);
+    }
+
+    #[test]
+    fn what_changes_says_a_value_that_was_not_there_is_removed() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let t = tweak("no-advertising-id");
+        apply(&reg, t, dir.path()).expect("applied");
+        let on = what_changes(&reg, t, Some(dir.path()));
+        assert_eq!(on.values[0].put_back, PutBack::Saved(None));
+        // Set the same way without FusionPC: no record, so switching off removes it.
+        let elsewhere = TempDir::new();
+        let set_by_hand = what_changes(&reg, t, Some(elsewhere.path()));
+        assert_eq!(set_by_hand.values[0].put_back, PutBack::Removed);
+    }
+
+    #[test]
+    fn what_changes_says_when_the_record_cannot_be_read_or_misses_a_value() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let t = tweak("classic-context-menu");
+        assert_eq!(t.changes.len(), 2);
+        apply(&reg, t, dir.path()).expect("applied");
+        // A record written before FusionPC gave the tweak its second value.
+        let mut undo = load_undo(dir.path()).expect("undo");
+        undo.tweaks[0].1.truncate(1);
+        save_undo(dir.path(), &undo).expect("saved");
+        let older = what_changes(&reg, t, Some(dir.path()));
+        assert_eq!(older.values[0].put_back, PutBack::Saved(None));
+        assert_eq!(older.values[1].put_back, PutBack::Left);
+        assert_eq!(older.values[0].name, "(Default)");
+        let removed: Vec<Option<bool>> = older.created_keys.iter().map(|k| k.removed).collect();
+        assert_eq!(
+            removed,
+            [Some(true), Some(false)],
+            "only the recorded key goes"
+        );
+        // Off, with one key already there: switching on will not create it, so it stays.
+        let fresh = FakeRegistry::default();
+        fresh.put_string(Hive::CurrentUser, View::Native, CLASSIC_MENU, "other", "x");
+        let off = what_changes(&fresh, t, Some(TempDir::new().path()));
+        let removed: Vec<Option<bool>> = off.created_keys.iter().map(|k| k.removed).collect();
+        assert_eq!(removed, [Some(false), Some(true)]);
+        assert!(older.applies_to.contains("22000"), "{}", older.applies_to);
+
+        fs::write(undo_path(dir.path()), "not json").expect("damaged");
+        let damaged = what_changes(&reg, t, Some(dir.path()));
+        assert!(
+            damaged
+                .values
+                .iter()
+                .all(|v| v.put_back == PutBack::Unknown)
+        );
+        assert!(damaged.undo_problem.is_some());
+        let nowhere = what_changes(&reg, t, None);
+        assert_eq!(nowhere.values[0].put_back, PutBack::Unknown);
+        assert!(
+            nowhere
+                .lines()
+                .last()
+                .is_some_and(|l| l.contains("cannot be read")),
+            "{:?}",
+            nowhere.lines()
+        );
+    }
+
+    #[test]
+    fn what_changes_has_a_line_for_every_value_and_key_of_every_tweak() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        for t in all() {
+            let said = what_changes(&reg, t, Some(dir.path()));
+            assert_eq!(
+                said.lines().len(),
+                1 + t.changes.len() + t.created_keys.len(),
+                "{}",
+                t.id
+            );
+            assert!(
+                said.values
+                    .iter()
+                    .all(|v| v.put_back == PutBack::SavedWhenOn && v.now.is_none()),
+                "{}",
+                t.id
+            );
+        }
     }
 
     #[test]
