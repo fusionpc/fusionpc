@@ -89,17 +89,25 @@ fn due_with(state: &UpdateState, allowed: Option<bool>, now: i64) -> bool {
 /// Whether the person allowed the daily check: `None` until they answered. A press of Check for
 /// updates asks once whatever this says.
 pub fn checks_allowed() -> Option<bool> {
-    let path = crate::appsettings::default_path()?;
-    crate::appsettings::load(&path).update_checks
+    checks_allowed_in(crate::appsettings::default_path().as_deref())
+}
+
+fn checks_allowed_in(settings: Option<&std::path::Path>) -> Option<bool> {
+    crate::appsettings::load(settings?).update_checks
 }
 
 /// Remembers the person's answer about the daily check, in the settings both apps share.
 pub fn set_checks_allowed(on: bool) -> std::io::Result<()> {
-    let path = crate::appsettings::default_path()
-        .ok_or_else(|| std::io::Error::other("Windows did not say where app data goes"))?;
-    let mut settings = crate::appsettings::load(&path);
-    settings.update_checks = Some(on);
-    crate::appsettings::save(&path, &settings)
+    set_checks_allowed_in(crate::appsettings::default_path().as_deref(), on)
+}
+
+/// Saves the answer in `settings`, keeping the file's other settings.
+fn set_checks_allowed_in(settings: Option<&std::path::Path>, on: bool) -> std::io::Result<()> {
+    let path =
+        settings.ok_or_else(|| std::io::Error::other("Windows did not say where app data goes"))?;
+    let mut saved = crate::appsettings::load(path);
+    saved.update_checks = Some(on);
+    crate::appsettings::save(path, &saved)
 }
 
 /// Asks the feed. A second or so; reads only.
@@ -215,5 +223,33 @@ mod tests {
         );
         state.status.state = State::UpToDate;
         assert_eq!(notice(&state), None);
+    }
+
+    #[test]
+    fn the_daily_check_answer_is_kept_with_the_other_settings() {
+        let dir = crate::testutil::TempDir::new();
+        let file = dir.path().join("settings.json");
+        assert_eq!(checks_allowed_in(Some(&file)), None, "not answered yet");
+        let before = crate::appsettings::Settings {
+            page: Some("cleanup".to_string()),
+            ..Default::default()
+        };
+        crate::appsettings::save(&file, &before).expect("save");
+        set_checks_allowed_in(Some(&file), true).expect("saved");
+        assert_eq!(checks_allowed_in(Some(&file)), Some(true));
+        assert_eq!(
+            crate::appsettings::load(&file).page.as_deref(),
+            Some("cleanup"),
+            "the other settings stay"
+        );
+        set_checks_allowed_in(Some(&file), false).expect("saved");
+        assert_eq!(checks_allowed_in(Some(&file)), Some(false));
+        // Without a place for settings, there is no answer and nothing can be saved.
+        assert_eq!(checks_allowed_in(None), None);
+        assert!(set_checks_allowed_in(None, true).is_err());
+        // A folder where the file should be: saving fails with an error, not a crash.
+        let blocked = dir.path().join("blocked");
+        std::fs::create_dir_all(blocked.join("settings.json")).expect("mkdir");
+        assert!(set_checks_allowed_in(Some(&blocked.join("settings.json")), true).is_err());
     }
 }

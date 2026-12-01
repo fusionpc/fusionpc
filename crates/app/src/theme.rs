@@ -373,6 +373,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_colour_helpers_keep_the_channels_they_are_given() {
+        assert_eq!(rgba(10, 20, 30, 40).a(), 40);
+        assert_eq!(premultiplied(10, 20, 30, 40).to_array(), [10, 20, 30, 40]);
+        assert_eq!(black(128).to_array(), [0, 0, 0, 128]);
+        assert_eq!(black(0), Color32::TRANSPARENT);
+        let faded = with_alpha(rgb(200, 100, 50), 255);
+        assert_eq!(
+            faded,
+            rgb(200, 100, 50),
+            "fully opaque is the colour itself"
+        );
+        assert_eq!(with_alpha(rgb(200, 100, 50), 0).a(), 0);
+    }
+
+    #[test]
     fn the_scroll_handle_is_grey_and_stands_out_everywhere() {
         let blue = WINDOWS_BLUE;
         for t in [

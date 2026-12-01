@@ -341,23 +341,43 @@ fn windows_old_refusal(folder: &Path, is_link: bool, windows: Option<&Path>) -> 
 /// links inside, which point into the running Windows, are removed themselves and never followed.
 /// Only ever this one folder, after the person confirmed the high-risk clean.
 pub fn remove_previous_windows(cancel: &AtomicBool) -> Result<u64, String> {
-    let folder = previous_windows_folder();
-    let meta = match std::fs::symlink_metadata(&folder) {
+    remove_windows_old_at(
+        &previous_windows_folder(),
+        fusionpc_win::windows_folder().as_deref(),
+        cancel,
+    )
+}
+
+/// [`remove_previous_windows`] for the folder at `folder`, with `windows` the running Windows'
+/// folder: nothing there is nothing to do; a folder [`windows_old_refusal`] refuses is left as it is.
+fn remove_windows_old_at(
+    folder: &Path,
+    windows: Option<&Path>,
+    cancel: &AtomicBool,
+) -> Result<u64, String> {
+    let meta = match std::fs::symlink_metadata(folder) {
         Ok(meta) => meta,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
         Err(e) => return Err(format!("cannot look at Windows.old: {e}")),
     };
-    let is_link = meta.file_type().is_symlink() || {
-        use std::os::windows::fs::MetadataExt;
-        const REPARSE_POINT: u32 = 0x400;
-        meta.file_attributes() & REPARSE_POINT != 0
-    };
-    let windows = fusionpc_win::windows_folder();
-    if let Some(why) = windows_old_refusal(&folder, is_link, windows.as_deref()) {
+    if let Some(why) = windows_old_refusal(folder, is_link_or_reparse(&meta), windows) {
         return Err(why);
     }
-    let out = crate::delete::delete_path_past_permissions(&folder, cancel)
+    let out = crate::delete::delete_path_past_permissions(folder, cancel)
         .map_err(|e| format!("FusionPC could not remove Windows.old: {e}"))?;
+    windows_old_removal_said(&out)
+}
+
+/// Whether `meta` is a link of any kind (symbolic link, junction or another reparse point), whose
+/// target could be anywhere.
+fn is_link_or_reparse(meta: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const REPARSE_POINT: u32 = 0x400;
+    meta.file_type().is_symlink() || meta.file_attributes() & REPARSE_POINT != 0
+}
+
+/// What came of removing Windows.old: the bytes freed when the folder is gone, or why not.
+fn windows_old_removal_said(out: &crate::delete::TreeOutcome) -> Result<u64, String> {
     if out.root_removed {
         Ok(out.freed)
     } else if out.cancelled {
@@ -602,7 +622,11 @@ impl Pick {
                 row.category,
                 Category::SystemTemp | Category::SystemLogs | Category::ShellCache
             ),
-            Pick::Developer => row.category == Category::Developer,
+            // The tools' caches only: a medium-risk row (a project's build folders) is chosen by
+            // hand after reading what it removes.
+            Pick::Developer => {
+                row.category == Category::Developer && matches!(row.risk, Risk::Safe | Risk::Low)
+            }
         }
     }
 }
@@ -1158,9 +1182,11 @@ mod tests {
         browser.category = Category::Browser;
         let mut temp = row("t", "Temp", true, Risk::Safe, &[("t", 50)]);
         temp.recommended = true;
-        let mut dev = row("d", "Dev cache", true, Risk::Medium, &[("d", 30)]);
+        let mut dev = row("d", "Dev cache", true, Risk::Low, &[("d", 30)]);
         dev.category = Category::Developer;
-        let mut state = ready(vec![browser, temp, dev]);
+        let mut builds = row("p", "Build folders", false, Risk::Medium, &[("p", 900)]);
+        builds.category = Category::Developer;
+        let mut state = ready(vec![browser, temp, dev, builds]);
         let selections = |state: &CleanupState| -> Vec<bool> {
             let CleanupState::Ready { found, .. } = state else {
                 return Vec::new();
@@ -1168,13 +1194,13 @@ mod tests {
             found.iter().map(|row| row.selected).collect()
         };
         apply_pick(&mut state, Pick::Browsers);
-        assert_eq!(selections(&state), [true, false, false]);
+        assert_eq!(selections(&state), [true, false, false, false]);
         apply_pick(&mut state, Pick::Safe);
-        assert_eq!(selections(&state), [false, true, false]);
+        assert_eq!(selections(&state), [false, true, false, false]);
         apply_pick(&mut state, Pick::Recommended);
-        assert_eq!(selections(&state), [false, true, false]);
+        assert_eq!(selections(&state), [false, true, false, false]);
         apply_pick(&mut state, Pick::Developer);
-        assert_eq!(selections(&state), [false, false, true]);
+        assert_eq!(selections(&state), [false, false, true, false]);
         let CleanupState::Ready { found, .. } = &state else {
             return;
         };
@@ -1529,5 +1555,85 @@ mod tests {
             }
         }
         assert!(matches!(state, CleanupState::Ready { .. }));
+    }
+
+    #[test]
+    fn windows_old_is_only_ever_removed_from_its_own_place() {
+        let dir = crate::testutil::TempDir::new();
+        let cancel = AtomicBool::new(false);
+        let windows = PathBuf::from(r"C:\Windows");
+        // Nothing there: nothing to do, and no error.
+        let folder = dir.path().join("Windows.old");
+        assert_eq!(
+            remove_windows_old_at(&folder, Some(&windows), &cancel),
+            Ok(0)
+        );
+        // A Windows.old somewhere else is refused and left whole.
+        let elsewhere = dir.write(r"Windows.old\Windows\notepad.exe", 10);
+        let refused = remove_windows_old_at(&folder, Some(&windows), &cancel);
+        assert!(
+            refused
+                .as_ref()
+                .is_err_and(|why| why.contains("not the system drive's Windows.old")),
+            "{refused:?}"
+        );
+        assert!(elsewhere.exists());
+        // Without the running Windows' folder, nothing is removed.
+        assert!(remove_windows_old_at(&folder, None, &cancel).is_err());
+        assert!(elsewhere.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_old_that_is_a_link_is_never_followed() {
+        let dir = crate::testutil::TempDir::new();
+        let target = dir.write(r"real\keep.txt", 10);
+        let link = dir.path().join("Windows.old");
+        crate::testutil::make_junction(&link, &dir.path().join("real"));
+        // The junction is seen as a link, and the folder it points at is not.
+        let meta = |p: &Path| std::fs::symlink_metadata(p).expect("metadata");
+        assert!(is_link_or_reparse(&meta(&link)));
+        assert!(!is_link_or_reparse(&meta(&dir.path().join("real"))));
+        // A link in Windows.old's own place is refused for being a link.
+        let said = windows_old_refusal(
+            Path::new(r"C:\Windows.old"),
+            true,
+            Some(Path::new(r"C:\Windows")),
+        );
+        assert!(said.is_some_and(|why| why.contains("is a link")));
+        // And one anywhere else is never followed into what it points at.
+        let windows = dir.path().join("Windows");
+        assert!(remove_windows_old_at(&link, Some(&windows), &AtomicBool::new(false)).is_err());
+        assert!(target.exists(), "what the link points at stays");
+    }
+
+    #[test]
+    fn the_removal_says_what_came_of_it() {
+        use crate::delete::TreeOutcome;
+        let done = TreeOutcome {
+            freed: 4096,
+            root_removed: true,
+            ..TreeOutcome::default()
+        };
+        assert_eq!(windows_old_removal_said(&done), Ok(4096));
+        let stopped = TreeOutcome {
+            cancelled: true,
+            ..TreeOutcome::default()
+        };
+        assert!(
+            windows_old_removal_said(&stopped).is_err_and(|why| why.starts_with("stopped before"))
+        );
+        let stuck = TreeOutcome {
+            files_removed: 7,
+            failed_count: 2,
+            ..TreeOutcome::default()
+        };
+        assert_eq!(
+            windows_old_removal_said(&stuck),
+            Err(
+                "FusionPC removed 7 files but 2 items in Windows.old could not be removed"
+                    .to_string()
+            )
+        );
     }
 }

@@ -491,4 +491,84 @@ mod tests {
         page.rows.clear();
         assert_eq!(page.status(), "No junk found.");
     }
+
+    /// The labels of the buttons one frame of the page draws, as a screen reader hears them.
+    fn buttons(page: &mut JunkPage) -> (Vec<String>, Option<Action>) {
+        use egui::accesskit;
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let t = Theme::light(crate::theme::WINDOWS_BLUE);
+        let mut text = Text::new();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut action = None;
+        let mut out = ctx.run_ui(input, |ui| {
+            action = page.show(ui, &mut text, &t).0;
+        });
+        out.textures_delta.clear();
+        let tree = out.platform_output.accesskit_update.expect("a tree");
+        let labels = tree
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.role() == accesskit::Role::Button)
+            .filter_map(|(_, n)| n.label().map(str::to_string))
+            .collect();
+        (labels, action)
+    }
+
+    #[test]
+    fn the_page_offers_what_each_finding_needs() {
+        let mut admin = row("System logs", 4096, true);
+        admin.needs_admin = true;
+        let mut old = row("Previous Windows", 8192, false);
+        old.handler = Some("Previous Installations".to_string());
+        old.risk = Risk::High;
+        let mut page = JunkPage {
+            // Already scanned: drawing the page must not start a real scan.
+            scanned: true,
+            rows: vec![row("Temp", 2048, true), admin.clone(), old],
+            note: Some(CleanNote {
+                headline: "Cleaned 2.0 KB.".to_string(),
+                stuck: vec!["One file was in use.".to_string()],
+            }),
+            failed: Some("The scan stopped.".to_string()),
+            guarded: true,
+            ..JunkPage::default()
+        };
+        let (labels, action) = buttons(&mut page);
+        assert!(action.is_none(), "nothing was pressed");
+        for wanted in [
+            "Run as administrator",
+            "Open Windows Security",
+            "Scan again",
+            "Recommended",
+            "Everything",
+            "Nothing",
+        ] {
+            assert!(labels.iter().any(|l| l == wanted), "{wanted}: {labels:?}");
+        }
+        // Only the row FusionPC may clean counts towards Clean.
+        assert!(labels.iter().any(|l| l == "Clean 2.0 KB"), "{labels:?}");
+        assert!(page.scanning.is_none(), "no scan started");
+
+        // With the rights, nothing asks for them and the other notices go with their causes.
+        page.elevated = true;
+        page.guarded = false;
+        page.rows = vec![admin];
+        let (labels, _) = buttons(&mut page);
+        assert!(
+            !labels.iter().any(|l| l == "Run as administrator"),
+            "{labels:?}"
+        );
+        assert!(
+            !labels.iter().any(|l| l == "Open Windows Security"),
+            "{labels:?}"
+        );
+        assert!(labels.iter().any(|l| l == "Clean 4.0 KB"), "{labels:?}");
+    }
 }

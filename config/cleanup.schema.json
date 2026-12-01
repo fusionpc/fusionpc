@@ -48,8 +48,27 @@
       "additionalProperties": false,
       "properties": {
         "type": {
-          "description": "glob: delete files or folders matching path. command: run an approved tool (see command). recycle_bin: empty the Recycle Bin via SHEmptyRecycleBin.",
-          "enum": ["glob", "command", "recycle_bin"]
+          "description": "glob: delete files or folders matching path. command: run an approved tool (see command). recycle_bin: empty the Recycle Bin via SHEmptyRecycleBin. project_output: remove build output folders (folder) found in projects under a folder (under), each with one of the beside files next to it.",
+          "enum": ["glob", "command", "recycle_bin", "project_output"]
+        },
+        "under": {
+          "description": "For project_output: the folder walked, without wildcards. Environment variables are expanded. Hidden folders, AppData and other output folders are never entered.",
+          "type": "string"
+        },
+        "folder": {
+          "description": "For project_output: the output folder's name, such as target or node_modules.",
+          "type": "string"
+        },
+        "beside": {
+          "description": "For project_output: file names of which at least one must sit next to the folder (the project's manifest or lock file).",
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1
+        },
+        "inside": {
+          "description": "For project_output: file names of which at least one must be inside the folder, such as Cargo's CACHEDIR.TAG. Empty or left out: nothing is required inside.",
+          "type": "array",
+          "items": { "type": "string" }
         },
         "path": {
           "description": "For glob. Environment variables are expanded. * matches within one segment, ** matches across segments.",
@@ -86,7 +105,8 @@
       },
       "allOf": [
         { "if": { "properties": { "type": { "const": "glob" } } }, "then": { "required": ["path"] } },
-        { "if": { "properties": { "type": { "const": "command" } } }, "then": { "required": ["command"] } }
+        { "if": { "properties": { "type": { "const": "command" } } }, "then": { "required": ["command"] } },
+        { "if": { "properties": { "type": { "const": "project_output" } } }, "then": { "required": ["under", "folder", "beside"] } }
       ]
     },
     "rule": {

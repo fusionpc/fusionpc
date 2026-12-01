@@ -8,6 +8,10 @@ fn main() {
     if !windows {
         return;
     }
+    // An 8 MB main-thread stack instead of Windows' 1 MB: clap 4.6.10's derive code for the
+    // command tree overflows 1 MB in debug builds (`fusionpc-cli clean --help` died with
+    // 0xc00000fd), and the command tree only grows.
+    println!("cargo:rustc-link-arg-bins=/STACK:8388608");
     let Some(folder) = std::env::var_os("CARGO_MANIFEST_DIR").map(std::path::PathBuf::from) else {
         eprintln!("Cargo did not say where the crate is");
         std::process::exit(1);

@@ -95,6 +95,8 @@ Columns: *Before* (size in the review), *After* (the app still works, y/n), *Win
 | `brave-cookies` | medium | close brave.exe | `%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data\*\Network\Cookies*`<br>`%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data\*\Cookies*` | | | |
 | `brave-sessions` | medium | close brave.exe | `%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data\*\Sessions\**`<br>`%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data\*\Current Session`<br>`%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data\*\Current Tabs`<br>`%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data\*\Last Session`<br>`%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data\*\Last Tabs` | | | |
 | `xta-cache` | low | administrator, only arm64 | `%SystemRoot%\XtaCache\**` | | | |
+| `rust-build-folders` | medium | - | `target` folders under `%USERPROFILE%` with `Cargo.toml` beside and `CACHEDIR.TAG` or `.rustc_info.json` inside (not built for 30 days; never in hidden folders, AppData or a program's folder) | | | |
+| `node-modules-folders` | medium | - | `node_modules` folders under `%USERPROFILE%` with a lock file beside (not installed into for 30 days; never in hidden folders, AppData or a program's folder) | | | |
 | `old-downloads` | medium | - | `%USERPROFILE%\Downloads\*` (older than a year, installers excluded; Recycle Bin) | | | |
 | `old-installers` | medium | - | `%USERPROFILE%\Downloads\*.exe`, `*.msi`, `*.msix` (older than 90 days; Recycle Bin) | | | |
 

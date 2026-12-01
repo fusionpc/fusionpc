@@ -732,3 +732,50 @@ fn a_real_clean_leaves_nothing_the_test_cannot_remove() {
     };
     assert!(!dir.exists(), "{} was left behind", dir.display());
 }
+
+#[test]
+fn project_build_folders_are_cleaned_only_when_chosen_and_only_with_their_proof() {
+    let sb = Sandbox::new();
+    sb.write(r"repos\app\Cargo.toml", 1);
+    sb.write(r"repos\app\src\main.rs", 1);
+    sb.write(r"repos\app\target\CACHEDIR.TAG", 1);
+    sb.write(r"repos\app\target\debug\app.exe", 100);
+    sb.write(r"repos\notes\Cargo.toml", 1);
+    sb.write(r"repos\notes\target\plan.txt", 1);
+    let target = json!({
+        "type": "project_output", "under": r"%ROOT%\repos", "folder": "target",
+        "beside": ["Cargo.toml"], "inside": ["CACHEDIR.TAG"],
+    });
+    let catalog = sb.catalog(json!([rule(
+        "builds",
+        target,
+        false,
+        json!({"risk": "medium", "category": "developer"})
+    )]));
+
+    // Not preselected: a plain clean leaves it.
+    let out = sb.run(&["clean", "--force", "--catalog", &path_arg(&catalog)]);
+    assert_eq!(code(&out), 0, "{}{}", stdout(&out), stderr(&out));
+    assert!(sb.exists(r"repos\app\target\debug\app.exe"));
+
+    let out = sb.run(&[
+        "clean",
+        "--force",
+        "--rule",
+        "builds",
+        "--catalog",
+        &path_arg(&catalog),
+    ]);
+    assert_eq!(code(&out), 0, "{}{}", stdout(&out), stderr(&out));
+    assert!(
+        !sb.exists(r"repos\app\target"),
+        "the build folder is gone: {}",
+        stdout(&out)
+    );
+    assert!(sb.exists(r"repos\app\src\main.rs"), "the project stays");
+    assert!(sb.exists(r"repos\app\Cargo.toml"));
+    assert!(
+        sb.exists(r"repos\notes\target\plan.txt"),
+        "a target folder Cargo did not make stays"
+    );
+}

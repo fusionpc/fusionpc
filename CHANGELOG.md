@@ -41,6 +41,12 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
   that removing it takes several minutes.
 - **Three tweaks**: no suggested websites in Start; no Microsoft 365 Copilot setup screen; Edge without
   welcome screens or Rewards. **No delay for startup apps** also stops Windows waiting until it is idle.
+- **Junk files: build folders in your projects** (Developer tools, never selected for you): the `target`
+  folders of Rust projects and the `node_modules` folders of JavaScript projects in your user folder, left
+  alone for 30 days. Only a folder with its project's file beside it (`Cargo.toml`, and one of Cargo's own
+  files inside; a lock file for `node_modules`) is listed, and never one in a hidden folder, `AppData` or a
+  program's folder. Building or installing the project makes them again. The Developer tools quick pick
+  still selects only the tools' caches.
 
 ### Behind the scenes
 
@@ -53,6 +59,7 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 - The build reads the icon path as UTF-8, so a folder name with accents builds.
 - Pages draw only with the app's own controls and the theme's colours, checked by clippy.
 - CodeRabbit reviews pull requests by the project's rules (`.coderabbit.yaml`).
+- `fusionpc-cli.exe` has an 8 MB stack: clap 4.6.10 overflowed the default 1 MB in debug builds.
 
 ## 0.1.1 (2026-11-30)
 

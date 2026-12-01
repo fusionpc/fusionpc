@@ -36,6 +36,7 @@ use crate::paths::{
     components_for_compare, expand_env, first_link_component, is_cloud_placeholder, is_link,
     is_protected, wildcard_match,
 };
+use crate::projects::Output;
 use crate::scan::{ScanReport, measure};
 
 /// One thing to clean: a path found by the scan, under the rule that found it.
@@ -614,9 +615,10 @@ fn delete_item(item: &CleanItem, ctx: &Ctx<'_>) -> ItemOutcome {
     }
 }
 
-/// Finds the rule's glob target that covers `path` and returns its `exclude` patterns and
+/// Finds the rule's target that covers `path` and returns its `exclude` patterns and
 /// `min_age_hours`. A trailing `**` with `contents_only` covers the direct children of the
-/// matched directory; otherwise a target covers the paths it matches.
+/// matched directory; otherwise a glob covers the paths it matches. A project output target
+/// covers a build folder its walk would find, with its proof still on disk (`projects.rs`).
 fn cover<'r>(
     rule: &'r Rule,
     env: &dyn Fn(&str) -> Option<String>,
@@ -628,7 +630,33 @@ fn cover<'r>(
         return Err(Refusal::NotCoveredByRule);
     }
     let mut bad_pattern = None;
+    // Scan offers a path when any one target passes it, so every covering target is gathered and
+    // the one that lets it through most easily decides (see `pick_cover`), whatever their order.
+    let mut covering: Vec<(&'r [String], u64)> = Vec::new();
     for target in &rule.targets {
+        if let Target::ProjectOutput {
+            under,
+            folder,
+            beside,
+            inside,
+            min_age_hours,
+        } = target
+        {
+            match expand_env(under, env) {
+                Ok(root) => {
+                    let output = Output {
+                        folder,
+                        beside,
+                        inside,
+                    };
+                    if output.covers(Path::new(&root), path) {
+                        covering.push((&[], *min_age_hours));
+                    }
+                }
+                Err(e) => bad_pattern = Some(e.to_string()),
+            }
+            continue;
+        }
         let Target::Glob {
             path: pattern,
             contents_only,
@@ -664,13 +692,33 @@ fn cover<'r>(
             .zip(&components)
             .all(|(seg, comp)| wildcard_match(seg, comp))
         {
-            return Ok((exclude, *min_age_hours));
+            covering.push((exclude, *min_age_hours));
         }
+    }
+    if let Some(found) = pick_cover(&covering, path) {
+        return Ok(found);
     }
     Err(match bad_pattern {
         Some(why) => Refusal::BadPattern(why),
         None => Refusal::NotCoveredByRule,
     })
+}
+
+/// Of the targets that cover `path`, the one Scan would have offered it through: among those whose
+/// own `exclude` patterns leave its name alone, the youngest age; when every one excludes it, the
+/// first, so Clean refuses it as excluded.
+fn pick_cover<'r>(covering: &[(&'r [String], u64)], path: &Path) -> Option<(&'r [String], u64)> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let excluded = |exclude: &[String]| exclude.iter().any(|p| wildcard_match(p, &name));
+    covering
+        .iter()
+        .filter(|(exclude, _)| !excluded(exclude))
+        .min_by_key(|(_, age)| *age)
+        .or_else(|| covering.first())
+        .copied()
 }
 
 #[cfg(test)]
@@ -1650,5 +1698,169 @@ mod tests {
         let fine = ItemOutcome::new(&manual("r", PathBuf::from("b")), Status::Cleaned);
         report.outcomes = vec![denied, fine];
         assert_eq!(report.needs_elevation().len(), 1);
+    }
+
+    fn rust_rule() -> serde_json::Value {
+        rule(
+            "rust",
+            json!({
+                "type": "project_output", "under": "%ROOT%", "folder": "target",
+                "beside": ["Cargo.toml"], "inside": ["CACHEDIR.TAG"],
+            }),
+        )
+    }
+
+    fn rust_project(dir: &TempDir, at: &str) -> PathBuf {
+        dir.write(&format!("{at}/Cargo.toml"), 1);
+        dir.write(&format!("{at}/target/CACHEDIR.TAG"), 10);
+        dir.write(&format!("{at}/target/debug/app.exe"), 1000);
+        dir.path().join(at).join("target")
+    }
+
+    #[test]
+    fn a_project_build_folder_is_removed_whole_and_the_project_kept() {
+        let dir = TempDir::new();
+        let target = rust_project(&dir, "repos/app");
+        let source = dir.write("repos/app/src/main.rs", 5);
+        let cat = catalog(dir.path(), &[], json!([rust_rule()]));
+        let report = scan_and_clean(&dir, &cat, Knobs::default());
+        assert_eq!(*only_status(&report), Status::Cleaned);
+        assert_eq!(report.freed(), 1010);
+        assert!(!target.exists());
+        assert!(source.exists());
+        assert!(dir.path().join(r"repos\app\Cargo.toml").exists());
+    }
+
+    #[test]
+    fn a_project_build_folder_that_lost_its_proof_since_the_scan_is_refused() {
+        let dir = TempDir::new();
+        let target = rust_project(&dir, "repos/app");
+        let cat = catalog(dir.path(), &[], json!([rust_rule()]));
+        let items = selected_items(&scan_all(&dir, &cat));
+        assert_eq!(items.len(), 1);
+        std::fs::rename(
+            dir.path().join(r"repos\app\Cargo.toml"),
+            dir.path().join(r"repos\app\moved.toml"),
+        )
+        .expect("rename");
+        let report = clean_items(&dir, &cat, &items, Knobs::default());
+        assert_eq!(
+            *only_status(&report),
+            Status::Refused(Refusal::NotCoveredByRule)
+        );
+        assert!(target.exists());
+    }
+
+    #[test]
+    fn a_folder_the_project_walk_would_never_reach_is_refused() {
+        let dir = TempDir::new();
+        let hidden = rust_project(&dir, ".cache/app");
+        let outside = TempDir::new();
+        let elsewhere = rust_project(&outside, "app");
+        let cat = catalog(dir.path(), &[], json!([rust_rule()]));
+        let report = clean_items(
+            &dir,
+            &cat,
+            &[
+                manual("rust", hidden.clone()),
+                manual("rust", elsewhere.clone()),
+            ],
+            Knobs::default(),
+        );
+        let statuses: Vec<&Status> = report.outcomes.iter().map(|o| &o.status).collect();
+        assert_eq!(
+            statuses,
+            [
+                &Status::Refused(Refusal::NotCoveredByRule),
+                &Status::Refused(Refusal::NotCoveredByRule)
+            ]
+        );
+        assert!(hidden.exists() && elsewhere.exists());
+    }
+
+    #[test]
+    fn a_glob_that_holds_a_folder_back_does_not_outvote_a_project_target() {
+        let project = json!({
+            "type": "project_output", "under": "%ROOT%", "folder": "target",
+            "beside": ["Cargo.toml"], "inside": ["CACHEDIR.TAG"],
+        });
+        let glob = json!({
+            "type": "glob", "path": r"%ROOT%\repos\app\target",
+            "contents_only": false, "min_age_hours": 720,
+        });
+        for targets in [json!([glob, project]), json!([project, glob])] {
+            let dir = TempDir::new();
+            let target = rust_project(&dir, "repos/app");
+            let mut both = rust_rule();
+            both["targets"] = targets.clone();
+            let cat = catalog(dir.path(), &[], json!([both]));
+            let report = scan_and_clean(&dir, &cat, Knobs::default());
+            assert_eq!(*only_status(&report), Status::Cleaned, "{targets}");
+            assert!(!target.exists(), "{targets}");
+        }
+    }
+
+    #[test]
+    fn a_name_every_covering_target_excludes_is_refused() {
+        let covering: Vec<(&[String], u64)> = vec![];
+        assert_eq!(pick_cover(&covering, Path::new(r"C:\a\b")), None);
+        let skip_b = ["b".to_string()];
+        let keep_all: [String; 0] = [];
+        let only_excluding = [(&skip_b[..], 0)];
+        assert_eq!(
+            pick_cover(&only_excluding, Path::new(r"C:\a\b")),
+            Some((&skip_b[..], 0)),
+            "the excluding target is kept so Clean says why"
+        );
+        let mixed = [(&skip_b[..], 0), (&keep_all[..], 5), (&keep_all[..], 3)];
+        assert_eq!(
+            pick_cover(&mixed, Path::new(r"C:\a\b")),
+            Some((&keep_all[..], 3))
+        );
+    }
+
+    #[test]
+    fn what_any_of_a_rules_project_targets_offers_can_be_cleaned() {
+        let dir = TempDir::new();
+        let target = rust_project(&dir, "repos/app");
+        let project = |min_age_hours: u64| {
+            json!({
+                "type": "project_output", "under": "%ROOT%", "folder": "target",
+                "beside": ["Cargo.toml"], "inside": ["CACHEDIR.TAG"],
+                "min_age_hours": min_age_hours,
+            })
+        };
+        // The first target holds the fresh folder back; the second offers it.
+        let mut two = rust_rule();
+        two["targets"] = json!([project(720), project(0)]);
+        let cat = catalog(dir.path(), &[], json!([two]));
+        let report = scan_and_clean(&dir, &cat, Knobs::default());
+        assert_eq!(*only_status(&report), Status::Cleaned);
+        assert!(!target.exists());
+    }
+
+    #[test]
+    fn a_project_rule_with_an_unset_variable_says_so() {
+        let dir = TempDir::new();
+        let target = rust_project(&dir, "repos/app");
+        let bad = rule(
+            "rust",
+            json!({
+                "type": "project_output", "under": "%NOPE%", "folder": "target",
+                "beside": ["Cargo.toml"],
+            }),
+        );
+        let cat = catalog(dir.path(), &[], json!([bad]));
+        let report = clean_items(
+            &dir,
+            &cat,
+            &[manual("rust", target.clone())],
+            Knobs::default(),
+        );
+        assert!(matches!(
+            only_status(&report),
+            Status::Refused(Refusal::BadPattern(_))
+        ));
+        assert!(target.exists());
     }
 }

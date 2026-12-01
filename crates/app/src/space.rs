@@ -805,6 +805,21 @@ fn sort_files(files: &mut [BigFile], sorted: Sorted) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn each_kind_of_file_has_its_own_colour_on_the_map() {
+        let colours: Vec<Color32> = Kind::ALL.iter().map(|k| kind_color(*k)).collect();
+        for (i, a) in colours.iter().enumerate() {
+            for b in colours.iter().skip(i + 1) {
+                assert_ne!(a, b, "two kinds share a colour");
+            }
+        }
+        assert_ne!(
+            kind_color(Kind::Other),
+            FOLDER,
+            "files never look like folders"
+        );
+    }
+
     fn file(path: &str, size: u64, modified: u64) -> BigFile {
         BigFile {
             path: PathBuf::from(path),

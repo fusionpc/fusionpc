@@ -138,6 +138,18 @@ pub enum Target {
         analyze_command: Option<Vec<String>>,
     },
     RecycleBin,
+    /// Build output folders in the person's projects, found by a bounded walk of `under`
+    /// (`projects.rs`): each folder named `folder` with one of the `beside` files next to it and,
+    /// when `inside` names any, one of those files in it. The folder itself is removed.
+    ProjectOutput {
+        under: String,
+        folder: String,
+        beside: Vec<String>,
+        #[serde(default)]
+        inside: Vec<String>,
+        #[serde(default)]
+        min_age_hours: u64,
+    },
 }
 
 fn default_true() -> bool {
@@ -286,6 +298,18 @@ impl Catalog {
                     Target::Command { command, .. } if command.is_empty() => {
                         out.push(format!("{}: command target has an empty command", rule.id));
                     }
+                    Target::ProjectOutput {
+                        under,
+                        folder,
+                        beside,
+                        inside,
+                        ..
+                    } => {
+                        if let Some(problem) = project_output_problem(under, folder, beside, inside)
+                        {
+                            out.push(format!("{}: {problem}", rule.id));
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -302,6 +326,51 @@ fn is_valid_id(id: &str) -> bool {
                     .chars()
                     .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
         })
+}
+
+/// A project output target walks a fixed folder for plain names: no wildcards anywhere, and the
+/// names are single path segments, so a rule cannot point the walk or the proof elsewhere.
+fn project_output_problem(
+    under: &str,
+    folder: &str,
+    beside: &[String],
+    inside: &[String],
+) -> Option<String> {
+    if under.trim().is_empty() || under.contains('*') || under.contains('?') {
+        return Some(format!(
+            "project output {under:?}: `under` must be a folder without wildcards"
+        ));
+    }
+    // Clean refuses a path with `.` or `..` in it, so a walk from such a folder would offer
+    // folders that can never be cleaned.
+    if under
+        .split(['\\', '/'])
+        .any(|part| part == "." || part == "..")
+    {
+        return Some(format!(
+            "project output {under:?}: `under` must not contain . or .. segments"
+        ));
+    }
+    if beside.is_empty() {
+        return Some(format!(
+            "project output {folder:?}: `beside` must name at least one file"
+        ));
+    }
+    let names = std::iter::once(folder)
+        .chain(beside.iter().map(String::as_str))
+        .chain(inside.iter().map(String::as_str));
+    for name in names {
+        let plain = !name.trim().is_empty()
+            && name != "."
+            && name != ".."
+            && !name.contains(['\\', '/', ':', '*', '?']);
+        if !plain {
+            return Some(format!(
+                "project output: {name:?} must be a plain file or folder name"
+            ));
+        }
+    }
+    None
 }
 
 /// `**` is only supported as the final path segment.
@@ -413,5 +482,88 @@ mod tests {
         assert!(!is_valid_id("a--b"));
         assert!(!is_valid_id("-a"));
         assert!(!is_valid_id(""));
+    }
+
+    fn with_project_target(target: &str) -> String {
+        minimal("").replace(r#"{"type":"glob","path":"C:\\x\\**"}"#, target)
+    }
+
+    #[test]
+    fn a_project_output_target_parses_with_its_defaults() {
+        let c = Catalog::from_json(&with_project_target(
+            r#"{"type":"project_output","under":"%USERPROFILE%","folder":"target","beside":["Cargo.toml"]}"#,
+        ))
+        .expect("valid");
+        match &c.rules[0].targets[0] {
+            Target::ProjectOutput {
+                inside,
+                min_age_hours,
+                ..
+            } => {
+                assert!(inside.is_empty());
+                assert_eq!(*min_age_hours, 0);
+            }
+            other => panic!("unexpected target {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_project_output_target_names_only_plain_names_and_a_plain_folder() {
+        let cases = [
+            (
+                r#""under":"%USERPROFILE%\\*","folder":"target","beside":["Cargo.toml"]"#,
+                "wildcards",
+            ),
+            (
+                r#""under":"%USERPROFILE%\\repos\\..\\repos","folder":"target","beside":["Cargo.toml"]"#,
+                ". or ..",
+            ),
+            (
+                r#""under":"%USERPROFILE%/./repos","folder":"target","beside":["Cargo.toml"]"#,
+                ". or ..",
+            ),
+            (
+                r#""under":" ","folder":"target","beside":["Cargo.toml"]"#,
+                "wildcards",
+            ),
+            (
+                r#""under":"C:\\u","folder":"target","beside":[]"#,
+                "at least one file",
+            ),
+            (
+                r#""under":"C:\\u","folder":"..","beside":["Cargo.toml"]"#,
+                "plain",
+            ),
+            (
+                r#""under":"C:\\u","folder":"target","beside":["..\\Cargo.toml"]"#,
+                "plain",
+            ),
+            (
+                r#""under":"C:\\u","folder":"target","beside":["a/b"]"#,
+                "plain",
+            ),
+            (
+                r#""under":"C:\\u","folder":"t*","beside":["Cargo.toml"]"#,
+                "plain",
+            ),
+            (
+                r#""under":"C:\\u","folder":"target","beside":["Cargo.toml"],"inside":["CACHEDIR.TAG","C:x"]"#,
+                "plain",
+            ),
+            (
+                r#""under":"C:\\u","folder":"target","beside":["Cargo.toml"],"inside":[""]"#,
+                "plain",
+            ),
+        ];
+        for (fields, said) in cases {
+            let json = with_project_target(&format!(r#"{{"type":"project_output",{fields}}}"#));
+            match Catalog::from_json(&json) {
+                Err(CatalogError::Invalid(problems)) => assert!(
+                    problems.iter().any(|p| p.contains(said)),
+                    "{fields}: {problems:?}"
+                ),
+                other => panic!("{fields}: expected invalid, got {other:?}"),
+            }
+        }
     }
 }

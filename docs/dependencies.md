@@ -4,7 +4,7 @@
 
 Every crate linked into the shipped programs (the app and the command line) for Windows, with its licence. All are permissive (see `deny.toml`). Fonts, icons and artwork are listed in `THIRD-PARTY-NOTICES.md`.
 
-204 crates.
+205 crates.
 
 | Crate | Version | Licence |
 | --- | --- | --- |
@@ -32,9 +32,9 @@ Every crate linked into the shipped programs (the app and the command line) for 
 | byteorder | 1.5.0 | Unlicense OR MIT |
 | byteorder-lite | 0.1.0 | Unlicense OR MIT |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 |
-| clap | 4.6.7 | MIT OR Apache-2.0 |
-| clap_builder | 4.6.7 | MIT OR Apache-2.0 |
-| clap_derive | 4.6.7 | MIT OR Apache-2.0 |
+| clap | 4.6.10 | MIT OR Apache-2.0 |
+| clap_builder | 4.6.10 | MIT OR Apache-2.0 |
+| clap_derive | 4.6.9 | MIT OR Apache-2.0 |
 | clap_lex | 1.1.1 | MIT OR Apache-2.0 |
 | clipboard-win | 5.4.1 | BSL-1.0 |
 | codespan-reporting | 0.13.1 | Apache-2.0 |
@@ -149,7 +149,7 @@ Every crate linked into the shipped programs (the app and the command line) for 
 | static_assertions | 1.1.0 | MIT OR Apache-2.0 |
 | strsim | 0.11.1 | MIT |
 | syn | 2.0.119 | MIT OR Apache-2.0 |
-| syn | 3.0.9 | MIT OR Apache-2.0 |
+| syn | 3.0.10 | MIT OR Apache-2.0 |
 | termcolor | 1.4.1 | Unlicense OR MIT |
 | thiserror | 2.0.21 | MIT OR Apache-2.0 |
 | thiserror-impl | 2.0.21 | MIT OR Apache-2.0 |
@@ -189,6 +189,7 @@ Every crate linked into the shipped programs (the app and the command line) for 
 | windows-implement | 0.60.2 | MIT OR Apache-2.0 |
 | windows-interface | 0.100.1 | MIT OR Apache-2.0 |
 | windows-interface | 0.59.3 | MIT OR Apache-2.0 |
+| windows-link | 0.100.0 | MIT OR Apache-2.0 |
 | windows-link | 0.100.1 | MIT OR Apache-2.0 |
 | windows-link | 0.2.1 | MIT OR Apache-2.0 |
 | windows-numerics | 0.101.0 | MIT OR Apache-2.0 |

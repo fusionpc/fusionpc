@@ -62,6 +62,7 @@ pub mod paths;
 pub mod places;
 pub mod power;
 pub mod process;
+pub mod projects;
 pub mod protect;
 pub mod readings;
 pub mod recommend;

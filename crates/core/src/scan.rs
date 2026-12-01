@@ -18,6 +18,7 @@ use crate::paths::{
     components_for_compare, expand_env, first_link_component, has_wildcard, is_cloud_placeholder,
     is_link, is_protected, wildcard_match,
 };
+use crate::projects::{self, Output};
 
 pub struct ScanOptions<'a> {
     /// Looks up an environment variable (case-insensitive on Windows).
@@ -155,18 +156,23 @@ pub fn scan_with_progress(
                     contents_only,
                     exclude,
                     min_age_hours,
-                } => scan_glob(
-                    rule,
-                    path,
-                    *contents_only,
-                    exclude,
-                    *min_age_hours,
-                    &protected,
-                    &excluded,
-                    opts,
-                    &mut result,
-                    &mut report.skipped,
-                ),
+                } => {
+                    let look = Look {
+                        rule,
+                        exclude,
+                        min_age_hours: *min_age_hours,
+                        protected: &protected,
+                        excluded: &excluded,
+                        opts,
+                    };
+                    scan_glob(
+                        &look,
+                        path,
+                        *contents_only,
+                        &mut result,
+                        &mut report.skipped,
+                    );
+                }
                 Target::Command { command, .. } => report.pending_actions.push(PendingAction {
                     rule_id: rule.id.clone(),
                     description: format!("run {}", command.join(" ")),
@@ -175,6 +181,28 @@ pub fn scan_with_progress(
                     rule_id: rule.id.clone(),
                     description: "empty the Recycle Bin".to_string(),
                 }),
+                Target::ProjectOutput {
+                    under,
+                    folder,
+                    beside,
+                    inside,
+                    min_age_hours,
+                } => {
+                    let output = Output {
+                        folder,
+                        beside,
+                        inside,
+                    };
+                    let look = Look {
+                        rule,
+                        exclude: &[],
+                        min_age_hours: *min_age_hours,
+                        protected: &protected,
+                        excluded: &excluded,
+                        opts,
+                    };
+                    scan_project_output(&look, under, &output, &mut result, &mut report.skipped);
+                }
             }
         }
         result.items.sort_by_key(|i| std::cmp::Reverse(i.size));
@@ -195,40 +223,125 @@ struct Candidate {
     meta: Metadata,
 }
 
-#[allow(clippy::too_many_arguments)]
+/// What one target's paths are checked against, shared by every kind of target that lists paths.
+struct Look<'a> {
+    rule: &'a Rule,
+    exclude: &'a [String],
+    min_age_hours: u64,
+    protected: &'a [Vec<String>],
+    excluded: &'a [Vec<String>],
+    opts: &'a ScanOptions<'a>,
+}
+
+fn skip_for(rule: &Rule, skipped: &mut Vec<Skip>, path: Option<PathBuf>, reason: SkipReason) {
+    skipped.push(Skip {
+        rule_id: rule.id.clone(),
+        path,
+        reason,
+    });
+}
+
 fn scan_glob(
-    rule: &Rule,
+    look: &Look<'_>,
     pattern: &str,
     contents_only: bool,
-    exclude: &[String],
-    min_age_hours: u64,
-    protected: &[Vec<String>],
-    excluded: &[Vec<String>],
-    opts: &ScanOptions<'_>,
     result: &mut RuleResult,
     skipped: &mut Vec<Skip>,
 ) {
-    let skip = |skipped: &mut Vec<Skip>, path: Option<PathBuf>, reason: SkipReason| {
-        skipped.push(Skip {
-            rule_id: rule.id.clone(),
-            path,
-            reason,
-        });
-    };
-
-    let expanded = match expand_env(pattern, opts.env) {
+    let expanded = match expand_env(pattern, look.opts.env) {
         Ok(p) => p,
         Err(e) => {
-            skip(skipped, None, SkipReason::BadPattern(e.to_string()));
+            skip_for(
+                look.rule,
+                skipped,
+                None,
+                SkipReason::BadPattern(e.to_string()),
+            );
             return;
         }
     };
     let paths = match expand_pattern(&expanded, contents_only) {
         Ok(p) => p,
         Err(e) => {
-            skip(skipped, None, SkipReason::BadPattern(e));
+            skip_for(look.rule, skipped, None, SkipReason::BadPattern(e));
             return;
         }
+    };
+    consider(look, paths, result, skipped);
+}
+
+/// Walks the target's folder for project build outputs (`projects.rs`). Protected folders and
+/// the person's exclusions are not entered at all; what is found then passes the same checks as
+/// a glob's paths.
+fn scan_project_output(
+    look: &Look<'_>,
+    under: &str,
+    output: &Output<'_>,
+    result: &mut RuleResult,
+    skipped: &mut Vec<Skip>,
+) {
+    let root = match expand_env(under, look.opts.env) {
+        Ok(root) => PathBuf::from(root),
+        Err(e) => {
+            skip_for(
+                look.rule,
+                skipped,
+                None,
+                SkipReason::BadPattern(e.to_string()),
+            );
+            return;
+        }
+    };
+    // Only "is or lies under": the profile holds Documents, so the ancestor half of
+    // `is_protected` would stop the walk before it starts. The found folders get the full check.
+    let keep_out = |path: &Path| {
+        let parts = components_for_compare(&path.to_string_lossy());
+        look.protected
+            .iter()
+            .chain(look.excluded)
+            .any(|q| !q.is_empty() && parts.starts_with(q))
+    };
+    let found = projects::find(&root, output, &keep_out);
+    if found.stopped_early {
+        skip_for(
+            look.rule,
+            skipped,
+            Some(root),
+            SkipReason::Io(format!(
+                "stopped after {} folders; some projects were not looked at",
+                projects::MAX_FOLDERS
+            )),
+        );
+    }
+    for (dir, e) in found.unread {
+        let reason = if e.kind() == std::io::ErrorKind::PermissionDenied {
+            SkipReason::PermissionDenied
+        } else {
+            SkipReason::Io(e.to_string())
+        };
+        skip_for(look.rule, skipped, Some(dir), reason);
+    }
+    consider(look, found.folders, result, skipped);
+}
+
+/// Checks each path (protected, excluded, links, cloud placeholders, age) and adds what passes
+/// to `result`, measured.
+fn consider(
+    look: &Look<'_>,
+    paths: Vec<PathBuf>,
+    result: &mut RuleResult,
+    skipped: &mut Vec<Skip>,
+) {
+    let Look {
+        rule,
+        exclude,
+        min_age_hours,
+        protected,
+        excluded,
+        opts,
+    } = *look;
+    let skip = |skipped: &mut Vec<Skip>, path: Option<PathBuf>, reason: SkipReason| {
+        skip_for(rule, skipped, path, reason);
     };
 
     // Whether each parent directory has a link anywhere in its own path, computed once.
@@ -825,5 +938,102 @@ mod tests {
                 .iter()
                 .any(|s| matches!(s.reason, SkipReason::LinkInPath(_)))
         );
+    }
+
+    fn rust_build_folders(min_age_hours: u64) -> serde_json::Value {
+        json!({
+            "type": "project_output", "under": "%ROOT%", "folder": "target",
+            "beside": ["Cargo.toml"], "inside": ["CACHEDIR.TAG"], "min_age_hours": min_age_hours,
+        })
+    }
+
+    fn rust_project(dir: &TempDir, at: &str) -> PathBuf {
+        dir.write(&format!("{at}/Cargo.toml"), 1);
+        dir.write(&format!("{at}/target/CACHEDIR.TAG"), 10);
+        dir.write(&format!("{at}/target/debug/app.exe"), 1000);
+        dir.path().join(at).join("target")
+    }
+
+    #[test]
+    fn project_build_folders_are_found_and_measured_whole() {
+        let dir = TempDir::new();
+        let target = rust_project(&dir, "repos/app");
+        dir.write("repos/app/src/main.rs", 50);
+        let cat = catalog(
+            dir.path(),
+            &[],
+            json!([rule("rust", rust_build_folders(0))]),
+        );
+        let report = run(&dir, &cat);
+        let items = &report.rules[0].items;
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].path, target);
+        assert_eq!(items[0].name, "target");
+        assert_eq!(items[0].size, 1010);
+        assert_eq!(items[0].files, 2);
+        assert_eq!(report.rules[0].total_size, 1010);
+    }
+
+    #[test]
+    fn project_build_folders_built_lately_are_kept() {
+        let dir = TempDir::new();
+        let target = rust_project(&dir, "repos/app");
+        let cat = catalog(
+            dir.path(),
+            &[],
+            json!([rule("rust", rust_build_folders(720))]),
+        );
+        let report = run(&dir, &cat);
+        assert!(report.rules[0].items.is_empty());
+        assert!(report.skipped.iter().any(|s| {
+            s.reason == SkipReason::TooRecent && s.path.as_deref() == Some(target.as_path())
+        }));
+    }
+
+    #[test]
+    fn the_project_walk_never_enters_protected_or_excluded_folders() {
+        let dir = TempDir::new();
+        rust_project(&dir, "Documents/app");
+        rust_project(&dir, "private/app");
+        let kept = rust_project(&dir, "repos/app");
+        let documents = dir.path().join("Documents").to_string_lossy().into_owned();
+        let cat = catalog(
+            dir.path(),
+            &[documents.as_str()],
+            json!([rule("rust", rust_build_folders(0))]),
+        );
+        let root = dir.path().to_string_lossy().into_owned();
+        let env = move |name: &str| (name == "ROOT").then(|| root.clone());
+        let exclusions = [dir.path().join("private")];
+        let report = scan(
+            &cat,
+            &ScanOptions {
+                env: &env,
+                now: SystemTime::now(),
+                exclusions: &exclusions,
+            },
+        );
+        let found: Vec<&Path> = report.rules[0]
+            .items
+            .iter()
+            .map(|i| i.path.as_path())
+            .collect();
+        assert_eq!(found, vec![kept.as_path()]);
+    }
+
+    #[test]
+    fn a_project_walk_from_an_unset_variable_is_reported_not_guessed() {
+        let dir = TempDir::new();
+        let target = json!({
+            "type": "project_output", "under": "%NOPE%\\code", "folder": "target",
+            "beside": ["Cargo.toml"],
+        });
+        let cat = catalog(dir.path(), &[], json!([rule("rust", target)]));
+        let report = run(&dir, &cat);
+        assert!(report.rules[0].items.is_empty());
+        assert!(matches!(
+            report.skipped.first().map(|s| &s.reason),
+            Some(SkipReason::BadPattern(_))
+        ));
     }
 }

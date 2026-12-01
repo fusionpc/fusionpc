@@ -2135,6 +2135,53 @@
       ]
     },
     {
+      "id": "rust-build-folders",
+      "name": "Rust build folders in your projects",
+      "category": "developer",
+      "description": "The target folders Cargo builds into, in Rust projects in your user folder that have not been built for 30 days. Only a folder with Cargo.toml beside it and one of Cargo's own files inside (CACHEDIR.TAG or .rustc_info.json) is listed. Building the project makes it again.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "regenerates": true,
+      "side_effects": "The next build of each project starts from nothing and takes longer. A program you built and run from a target folder goes with it.",
+      "source": "vendor-docs",
+      "reference": "https://doc.rust-lang.org/cargo/reference/build-cache.html",
+      "verified": false,
+      "targets": [
+        {
+          "type": "project_output",
+          "under": "%USERPROFILE%",
+          "folder": "target",
+          "beside": ["Cargo.toml"],
+          "inside": ["CACHEDIR.TAG", ".rustc_info.json"],
+          "min_age_hours": 720
+        }
+      ]
+    },
+    {
+      "id": "node-modules-folders",
+      "name": "node_modules folders in your projects",
+      "category": "developer",
+      "description": "The packages npm, Yarn or pnpm downloaded into JavaScript projects in your user folder that have not been installed into for 30 days. Only a folder with the project's lock file beside it is listed, and never one inside a program's folder. Installing again (npm install) brings them back.",
+      "risk": "medium",
+      "default_selected": false,
+      "scope": "user",
+      "regenerates": true,
+      "side_effects": "Each project needs its packages installed again before it runs or builds, which needs the internet.",
+      "source": "vendor-docs",
+      "reference": "https://docs.npmjs.com/cli/configuring-npm/folders",
+      "verified": false,
+      "targets": [
+        {
+          "type": "project_output",
+          "under": "%USERPROFILE%",
+          "folder": "node_modules",
+          "beside": ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb"],
+          "min_age_hours": 720
+        }
+      ]
+    },
+    {
       "id": "old-downloads",
       "name": "Old downloads",
       "category": "old-files",

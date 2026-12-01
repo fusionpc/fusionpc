@@ -306,3 +306,64 @@ impl SelfUpdate {
         action
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn page(checks: Option<bool>) -> SelfUpdate {
+        SelfUpdate {
+            state: UpdateState::default(),
+            job: None,
+            trimmed: None,
+            checks,
+            asked: false,
+        }
+    }
+
+    #[test]
+    fn the_daily_check_is_asked_about_once_and_only_until_answered() {
+        let mut fresh = page(None);
+        let question = fresh.consent_question().expect("asked the first time");
+        assert_eq!(question.title, "Check for a newer FusionPC once a day?");
+        assert!(fresh.consent_question().is_none(), "not twice in a run");
+        for answered in [Some(true), Some(false)] {
+            assert!(page(answered).consent_question().is_none(), "{answered:?}");
+        }
+    }
+
+    fn checked() -> Status {
+        Status {
+            last_checked: 42,
+            ..Status::default()
+        }
+    }
+
+    #[test]
+    fn one_job_runs_at_a_time_and_says_what_it_does() {
+        let ctx = egui::Context::default();
+        let mut update = page(Some(true));
+        assert!(update.running_now().is_none());
+        update.state.note = Some("old news".to_string());
+        update.run(&ctx, "Checking for updates\u{2026}", checked);
+        assert_eq!(update.state.busy, Some("Checking for updates\u{2026}"));
+        assert!(
+            update.state.note.is_none(),
+            "a new job clears the last note"
+        );
+        // Checking only reads, so closing FusionPC cuts nothing short.
+        assert!(update.running_now().is_none());
+        // A second job waits for the first.
+        update.run(&ctx, "Downloading\u{2026}", Status::default);
+        assert_eq!(update.state.busy, Some("Checking for updates\u{2026}"));
+        let status = update
+            .job
+            .as_ref()
+            .expect("a job")
+            .recv()
+            .expect("the job answers");
+        assert_eq!(status.last_checked, 42);
+        update.state.busy = Some("Downloading\u{2026}");
+        assert_eq!(update.running_now(), Some("updating FusionPC"));
+    }
+}
