@@ -877,8 +877,8 @@ pub struct ValueChange {
     pub name: String,
     /// What switching on writes.
     pub sets: String,
-    /// What is there now; `None` when there is no such value.
-    pub now: Option<String>,
+    /// What is there now; `Ok(None)` when there is no such value, `Err` when it cannot be read.
+    pub now: Result<Option<String>, String>,
     pub put_back: PutBack,
 }
 
@@ -888,7 +888,8 @@ pub struct CreatedKey {
     /// `HKEY_CURRENT_USER\…\Key`.
     pub key: String,
     /// Whether switching off removes it (when nothing else was put there): `Some(false)` when it
-    /// was there before or the record predates it, `None` when the record cannot be read.
+    /// was there before or the record predates it, `None` when the record or the key cannot be
+    /// read.
     pub removed: Option<bool>,
 }
 
@@ -944,10 +945,8 @@ pub fn what_changes(reg: &dyn Registry, tweak: &Tweak, undo_dir: Option<&Path>) 
                 sets: crate::registry::describe(&c.setting.value()),
                 now: reg
                     .get(c.hive, View::Native, c.key, c.name)
-                    .ok()
-                    .flatten()
-                    .as_ref()
-                    .map(crate::registry::describe),
+                    .map(|found| found.as_ref().map(crate::registry::describe))
+                    .map_err(|e| e.to_string()),
                 put_back,
             }
         })
@@ -969,9 +968,10 @@ pub fn what_changes(reg: &dyn Registry, tweak: &Tweak, undo_dir: Option<&Path>) 
                             && is_under(&s.key, key)
                             && s.created.as_deref().is_some_and(|c| is_under(key, c))
                     })),
-                    (Ok(_), None) if off => {
-                        Some(!reg.key_exists(hive, View::Native, key).unwrap_or(true))
-                    }
+                    (Ok(_), None) if off => reg
+                        .key_exists(hive, View::Native, key)
+                        .ok()
+                        .map(|there| !there),
                     (Ok(_), None) => Some(true),
                 },
             })
@@ -985,7 +985,11 @@ impl WhatChanges {
     pub fn lines(&self) -> Vec<String> {
         let mut lines = vec![format!("For {}.", self.applies_to)];
         for v in &self.values {
-            let now = v.now.as_deref().unwrap_or("not set");
+            let now = match &v.now {
+                Ok(Some(found)) => format!("now {found}"),
+                Ok(None) => "now not set".to_string(),
+                Err(e) => format!("what is there now cannot be read ({e})"),
+            };
             let back = match &v.put_back {
                 PutBack::Saved(Some(old)) => format!("switching off puts back {old}"),
                 PutBack::Saved(None) => {
@@ -1003,7 +1007,7 @@ impl WhatChanges {
                 PutBack::Unknown => "what switching off puts back is not known".to_string(),
             };
             lines.push(format!(
-                "{}\\{}: sets {}, now {now}; {back}.",
+                "{}\\{}: sets {}, {now}; {back}.",
                 v.key, v.name, v.sets
             ));
         }
@@ -1177,13 +1181,13 @@ mod tests {
         assert_eq!(v.key, r"HKEY_CURRENT_USER\Control Panel\Desktop");
         assert_eq!(v.name, "MenuShowDelay");
         assert_eq!(v.sets, "\"100\"");
-        assert_eq!(v.now.as_deref(), Some("\"250\""));
+        assert_eq!(v.now, Ok(Some("\"250\"".into())));
         assert_eq!(v.put_back, PutBack::SavedWhenOn);
         assert_eq!(before.undo_problem, None);
 
         apply(&reg, t, dir.path()).expect("applied");
         let on = what_changes(&reg, t, Some(dir.path()));
-        assert_eq!(on.values[0].now.as_deref(), Some("\"100\""));
+        assert_eq!(on.values[0].now, Ok(Some("\"100\"".into())));
         assert_eq!(
             on.values[0].put_back,
             PutBack::Saved(Some("\"250\"".into()))
@@ -1262,6 +1266,59 @@ mod tests {
         );
     }
 
+    /// A registry whose reads fail, as one the user may not read does.
+    struct Unreadable;
+
+    impl Registry for Unreadable {
+        fn subkeys(&self, _: Hive, _: View, _: &str) -> io::Result<Vec<String>> {
+            Err(io::Error::from(io::ErrorKind::PermissionDenied))
+        }
+        fn values(&self, _: Hive, _: View, _: &str) -> io::Result<Vec<(String, Value)>> {
+            Err(io::Error::from(io::ErrorKind::PermissionDenied))
+        }
+        fn get(&self, _: Hive, _: View, _: &str, _: &str) -> io::Result<Option<Value>> {
+            Err(io::Error::from(io::ErrorKind::PermissionDenied))
+        }
+        fn set(&self, _: Hive, _: View, _: &str, _: &str, _: &Value) -> io::Result<()> {
+            Err(io::Error::from(io::ErrorKind::PermissionDenied))
+        }
+        fn delete_value(&self, _: Hive, _: View, _: &str, _: &str) -> io::Result<()> {
+            Err(io::Error::from(io::ErrorKind::PermissionDenied))
+        }
+        fn delete_key(&self, _: Hive, _: View, _: &str) -> io::Result<()> {
+            Err(io::Error::from(io::ErrorKind::PermissionDenied))
+        }
+        fn key_exists(&self, _: Hive, _: View, _: &str) -> io::Result<bool> {
+            Err(io::Error::from(io::ErrorKind::PermissionDenied))
+        }
+    }
+
+    #[test]
+    fn what_changes_says_a_read_that_failed_not_that_nothing_is_there() {
+        let t = tweak("classic-context-menu");
+        let said = what_changes(&Unreadable, t, Some(TempDir::new().path()));
+        assert!(said.values.iter().all(|v| v.now.is_err()));
+        assert!(said.created_keys.iter().all(|k| k.removed.is_none()));
+        let lines = said.lines();
+        assert!(
+            lines[1].contains("what is there now cannot be read") && !lines[1].contains("not set"),
+            "{lines:?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .all(|l| !l.contains("switching off leaves it;")),
+            "{lines:?}"
+        );
+        // Nothing there, read without a failure, is still said as not set.
+        let empty = what_changes(&FakeRegistry::default(), t, Some(TempDir::new().path()));
+        assert!(
+            empty.lines()[1].contains("now not set"),
+            "{:?}",
+            empty.lines()
+        );
+    }
+
     #[test]
     fn what_changes_has_a_line_for_every_value_and_key_of_every_tweak() {
         let reg = FakeRegistry::default();
@@ -1277,7 +1334,7 @@ mod tests {
             assert!(
                 said.values
                     .iter()
-                    .all(|v| v.put_back == PutBack::SavedWhenOn && v.now.is_none()),
+                    .all(|v| v.put_back == PutBack::SavedWhenOn && v.now == Ok(None)),
                 "{}",
                 t.id
             );
