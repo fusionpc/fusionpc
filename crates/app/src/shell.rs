@@ -17,6 +17,9 @@ use crate::widgets::{
     RingPiece, Row, ScoreRing, Tabs, TextField, Toggle, Tooltip, ask, row,
 };
 
+/// The word on About in the menu while a newer FusionPC waits, as PowerToys marks its own.
+const UPDATE_BADGE: &str = "Update";
+
 /// Who asked the open question, so its answer goes back there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Asker {
@@ -52,8 +55,6 @@ enum Asker {
     RecycleBig,
     Duplicates,
     RemoveOldCopies,
-    /// Whether FusionPC may check for a newer version once a day; asked once.
-    UpdateChecks,
     Problem,
     /// A notice with nothing to answer.
     Notice,
@@ -745,10 +746,6 @@ impl Shell {
                 (Asker::Duplicates, Answer::Yes) => self.duplicates.remove(ctx),
                 (Asker::RemoveOldCopies, Answer::Yes) => self.self_update.remove_old(),
                 (Asker::RemoveOldCopies, Answer::Cancel) => {}
-                (Asker::UpdateChecks, answer) => {
-                    self.self_update
-                        .consent_answered(ctx, answer == Answer::Yes);
-                }
                 (Asker::Problem, answer) => {
                     if answer != Answer::Cancel {
                         self.about.report_note =
@@ -1068,6 +1065,9 @@ impl Shell {
                                 if self.needs_admin {
                                     nav = nav.admin(&mut self.to_admin);
                                 }
+                                if self.self_update.update_available() {
+                                    nav = nav.badge("about", UPDATE_BADGE);
+                                }
                                 nav = nav.back(go_back, can_go_back);
                                 nav.show(ui, &mut self.text, t);
                             },
@@ -1206,19 +1206,16 @@ impl Shell {
                 if self.needs_admin {
                     nav = nav.admin(&mut self.to_admin);
                 }
+                if self.self_update.update_available() {
+                    nav = nav.badge("about", UPDATE_BADGE);
+                }
                 nav = nav.back(&mut go_back, can_go_back);
                 nav.show(ui, &mut self.text, &t);
             });
         if compact && self.menu_open {
             self.menu_over_page(ui.ctx(), &t, &mut go_back, can_go_back);
         }
-        // FusionPC asks nothing on the internet on its own until the person agreed, once.
-        if self.question.is_none()
-            && let Some(question) = self.self_update.consent_question()
-        {
-            self.question = Some(question);
-            self.asked_by = Asker::UpdateChecks;
-        }
+        self.self_update.poll();
         // Keys and the mouse's back button go back too, but never from an open question.
         let asked = self.question.is_none() && crate::back::Back::asked(ui.ctx());
         if (go_back || asked)
@@ -1346,7 +1343,12 @@ impl Shell {
                             } else if self.page == "apps" {
                                 let t = self.theme;
                                 self.apps.set_dialog_open(self.question.is_some());
-                                match self.apps.show(ui, &mut self.text, &t) {
+                                self.apps.set_own_update(self.self_update.notice());
+                                let shown = self.apps.show(ui, &mut self.text, &t);
+                                if self.apps.take_asked_updates() {
+                                    self.self_update.check_now(ui.ctx());
+                                }
+                                match shown {
                                     Some(crate::apps::Action::Ask(q)) => {
                                         self.question = Some(q);
                                         self.asked_by = Asker::Uninstall;
@@ -1369,6 +1371,9 @@ impl Shell {
                                     Some(crate::apps::Action::AskLeftovers(q)) => {
                                         self.question = Some(q);
                                         self.asked_by = Asker::Leftovers;
+                                    }
+                                    Some(crate::apps::Action::OpenAbout) => {
+                                        self.go_to("about");
                                     }
                                     None => {}
                                 }

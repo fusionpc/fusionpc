@@ -149,6 +149,8 @@ pub struct Nav<'a> {
     dev: bool,
     admin: Option<&'a mut bool>,
     back: Option<(&'a mut bool, bool)>,
+    /// A short word in a pill on one page's line (its tag, the word): "Update" on About.
+    badge: Option<(&'static str, &'a str)>,
 }
 
 impl<'a> Nav<'a> {
@@ -159,7 +161,15 @@ impl<'a> Nav<'a> {
             dev: false,
             admin: None,
             back: None,
+            badge: None,
         }
+    }
+
+    /// Puts `word` in a small pill at the end of the line of the page `tag`, and adds it to what
+    /// a screen reader hears for that line.
+    pub fn badge(mut self, tag: &'static str, word: &'a str) -> Self {
+        self.badge = Some((tag, word));
+        self
     }
 
     /// Shows the back arrow before the app's name; pressing it sets `pressed`. Greyed out when
@@ -275,7 +285,21 @@ impl<'a> Nav<'a> {
             } else {
                 Sense::CLICK
             };
-            let r = item(ui, text, t, line_id(line.tag), sense, line, lit, expanded);
+            let badge = self
+                .badge
+                .filter(|(tag, _)| *tag == line.tag)
+                .map(|(_, word)| word);
+            let r = item(
+                ui,
+                text,
+                t,
+                line_id(line.tag),
+                sense,
+                line,
+                lit,
+                expanded,
+                badge,
+            );
             rects = rects.union(r.rect);
             if r.clicked() {
                 clicked = Some(*line);
@@ -403,6 +427,7 @@ fn item(
     line: &Line,
     lit: bool,
     expanded: Option<bool>,
+    badge: Option<&str>,
 ) -> Response {
     let ctx = ui.ctx().clone();
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ITEM), Sense::hover());
@@ -464,8 +489,30 @@ fn item(
             None,
         );
     }
-    let name = line.label;
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TreeItem, true, name));
+    if let Some(word) = badge {
+        // A pill in the accent colour where a group's chevron would be; footer pages have none.
+        let on = Ink::new(t.on_accent, t.accent);
+        let size = text.measure(&ctx, word, Role::Caption, on, None);
+        let pill = Rect::from_min_size(
+            pos2(shape.right() - 8.0 - size.x - 12.0, y - 10.0),
+            vec2(size.x + 12.0, 20.0),
+        );
+        ui.painter()
+            .rect_filled(pill, CornerRadius::same(10), t.accent);
+        text.paint(
+            ui,
+            pos2(pill.left() + 6.0, y - size.y / 2.0),
+            word,
+            Role::Caption,
+            on,
+            None,
+        );
+    }
+    let name = match badge {
+        Some(word) => format!("{}, {word}", line.label),
+        None => line.label.to_string(),
+    };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TreeItem, true, &name));
     ctx.accesskit_node_builder(id, |node| {
         node.set_selected(lit);
         if let Some(open) = expanded {
@@ -600,6 +647,49 @@ mod tests {
             }
             assert_eq!(fill(&t, false, State::Rest), Color32::TRANSPARENT);
         }
+    }
+
+    /// The labels of the menu's lines in one AccessKit frame, with or without a badge on About.
+    fn heard(badge: Option<&str>) -> Vec<String> {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let t = Theme::light(crate::theme::WINDOWS_BLUE);
+        let mut text = Text::new();
+        let mut open = "home";
+        let mut expanded = Vec::new();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(280.0, 1200.0))),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            let mut nav = Nav::new(&mut open, &mut expanded);
+            if let Some(word) = badge {
+                nav = nav.badge("about", word);
+            }
+            nav.show(ui, &mut text, &t);
+        });
+        out.textures_delta.clear();
+        let tree = out.platform_output.accesskit_update.expect("a tree");
+        tree.nodes
+            .iter()
+            .filter(|(_, n)| n.role() == accesskit::Role::TreeItem)
+            .filter_map(|(_, n)| n.label().map(str::to_string))
+            .collect()
+    }
+
+    #[test]
+    fn a_badge_marks_only_its_own_line_and_is_read_out() {
+        let plain = heard(None);
+        assert!(plain.iter().any(|l| l == "About"), "{plain:?}");
+        let marked = heard(Some("Update"));
+        assert!(marked.iter().any(|l| l == "About, Update"), "{marked:?}");
+        assert!(!marked.iter().any(|l| l == "About"), "{marked:?}");
+        assert_eq!(
+            marked.iter().filter(|l| l.contains("Update")).count(),
+            1,
+            "{marked:?}"
+        );
+        assert_eq!(plain.len(), marked.len(), "no line comes or goes");
     }
 
     /// One AccessKit frame: a tree named Menu, groups saying whether they are open, the open

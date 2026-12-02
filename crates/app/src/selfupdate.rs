@@ -24,10 +24,8 @@ pub struct SelfUpdate {
     state: UpdateState,
     job: Option<Receiver<Status>>,
     trimmed: Option<Receiver<Vec<OldCopy>>>,
-    /// Whether the person allowed the daily check; `None` until they answered.
+    /// Whether the person switched the daily check on in About; `None` (never chosen) is off.
     checks: Option<bool>,
-    /// The question about the daily check was put this run.
-    asked: bool,
 }
 
 impl SelfUpdate {
@@ -53,7 +51,6 @@ impl SelfUpdate {
             job: None,
             trimmed: None,
             checks: updatepage::checks_allowed(),
-            asked: false,
         };
         let (send, receive) = channel();
         let repaint = ctx.clone();
@@ -83,26 +80,33 @@ impl SelfUpdate {
         self.job = Some(receive);
     }
 
-    /// The question about the daily check, once, while the person has not answered it: FusionPC
-    /// asks nothing on the internet on its own before they agree.
-    pub fn consent_question(&mut self) -> Option<Question> {
-        if self.checks.is_some() || self.asked {
-            return None;
-        }
-        self.asked = true;
-        Some(Question::new(
-            "Check for a newer FusionPC once a day?",
-            vec![
-                "FusionPC would ask its release page on GitHub once a day whether a newer version exists. It sends nothing about you or this PC.".into(),
-                "Cancel keeps the check off. You can change this any time in About.".into(),
-            ],
-            "Check once a day",
-        ))
+    /// Asks the release feed now, because the person asked for updates (the Updates tab); does
+    /// nothing while another job runs.
+    pub fn check_now(&mut self, ctx: &egui::Context) {
+        self.run(ctx, "Checking for updates\u{2026}", updatepage::check);
     }
 
-    /// Remembers the answer about the daily check, and checks now if it is on and due.
-    pub fn consent_answered(&mut self, ctx: &egui::Context, on: bool) {
-        self.set_checks(ctx, on);
+    /// Takes in what a running job or the trim of older copies found. Called every frame, so the
+    /// badge on About follows a check started from any page.
+    pub fn poll(&mut self) {
+        if let Some(job) = &self.job
+            && let Ok(status) = job.try_recv()
+        {
+            self.job = None;
+            self.state.busy = None;
+            self.state.status = status;
+        }
+        if let Some(job) = &self.trimmed
+            && let Ok(old) = job.try_recv()
+        {
+            self.trimmed = None;
+            self.state.old = old;
+        }
+    }
+
+    /// Whether the last check found a newer FusionPC, for the badge on About in the menu.
+    pub fn update_available(&self) -> bool {
+        self.state.status.available().is_some()
     }
 
     /// Remembers the choice; with it on, saved and a check due, checks now. Only the choice just
@@ -131,19 +135,7 @@ impl SelfUpdate {
     }
 
     pub fn show(&mut self, ui: &mut Ui, text: &mut Text, t: &Theme) -> Option<Action> {
-        if let Some(job) = &self.job
-            && let Ok(status) = job.try_recv()
-        {
-            self.job = None;
-            self.state.busy = None;
-            self.state.status = status;
-        }
-        if let Some(job) = &self.trimmed
-            && let Ok(old) = job.try_recv()
-        {
-            self.trimmed = None;
-            self.state.old = old;
-        }
+        self.poll();
         let idle = self.state.busy.is_none();
         let installs = updatepage::installs();
         let page = self
@@ -317,19 +309,36 @@ mod tests {
             job: None,
             trimmed: None,
             checks,
-            asked: false,
         }
     }
 
     #[test]
-    fn the_daily_check_is_asked_about_once_and_only_until_answered() {
-        let mut fresh = page(None);
-        let question = fresh.consent_question().expect("asked the first time");
-        assert_eq!(question.title, "Check for a newer FusionPC once a day?");
-        assert!(fresh.consent_question().is_none(), "not twice in a run");
-        for answered in [Some(true), Some(false)] {
-            assert!(page(answered).consent_question().is_none(), "{answered:?}");
+    fn the_badge_shows_only_while_a_newer_version_waits() {
+        use fusionpc_core::selfupdate::Release;
+        let mut update = page(None);
+        assert!(!update.update_available(), "never checked");
+        update.state.status.release = Some(Release {
+            version: "0.2.0".to_string(),
+            page: "https://github.com/fusionpc/fusionpc/releases/tag/v0.2.0".to_string(),
+            prerelease: false,
+            asset: None,
+            zip: None,
+        });
+        update.state.status.state = State::UpToDate;
+        assert!(!update.update_available(), "a release this copy already is");
+        for waiting in [
+            State::ReadyToDownload,
+            State::ReadyToInstall,
+            State::ErrorDownloading("x".to_string()),
+        ] {
+            update.state.status.state = waiting.clone();
+            assert!(update.update_available(), "{waiting:?}");
         }
+        update.state.status.state = State::NetworkError("offline".to_string());
+        assert!(
+            !update.update_available(),
+            "a failed check says nothing new"
+        );
     }
 
     fn checked() -> Status {
@@ -337,6 +346,40 @@ mod tests {
             last_checked: 42,
             ..Status::default()
         }
+    }
+
+    fn found_newer() -> Status {
+        Status {
+            state: State::ReadyToDownload,
+            release: Some(fusionpc_core::selfupdate::Release {
+                version: "9.9.9".to_string(),
+                page: "https://github.com/fusionpc/fusionpc/releases".to_string(),
+                prerelease: false,
+                asset: None,
+                zip: None,
+            }),
+            ..Status::default()
+        }
+    }
+
+    #[test]
+    fn a_check_started_from_any_page_reaches_the_badge() {
+        let ctx = egui::Context::default();
+        let mut update = page(None);
+        // Never the real feed from a test: a job that answers at once.
+        update.run(&ctx, "Checking for updates\u{2026}", Status::default);
+        assert!(update.state.busy.is_some());
+        // Its answer is replaced by one that found a newer version.
+        let (send, receive) = channel();
+        let _ = send.send(found_newer());
+        update.job = Some(receive);
+        update.poll();
+        assert!(update.state.busy.is_none(), "the job is taken in");
+        assert!(update.update_available());
+        assert_eq!(
+            update.notice().as_deref(),
+            Some("FusionPC 9.9.9 is available (About).")
+        );
     }
 
     #[test]

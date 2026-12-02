@@ -7,10 +7,11 @@ FusionPC is built so that nothing about you or your PC leaves your PC.
   your files or your PC leaves it.
 - It makes **only the network connections below**, each one named, and none of them carries anything but a
   request for something public:
-  - **Its own update check**, only if you allow it: on first start FusionPC asks whether it may check once a
-    day, and About has a switch for it; until you say yes it asks only when you press Check for updates. Then,
-    at most once a day, it asks the release feed (GitHub's "latest release" page for FusionPC) which version
-    is newest. The request is a plain HTTPS
+  - **Its own update check**, only when you ask: when you press Check for updates in About, or open or
+    refresh the Updates tab in Applications. About also has a switch, off until you turn it on, for a check
+    at most once a day. FusionPC never asks you about it in a dialog; a newer version shows as an "Update"
+    label on About in the menu, a line on the Updates tab and on the Overview. Each check asks the release
+    feed (GitHub's "latest release" page for FusionPC) which version is newest. The request is a plain HTTPS
     request that names the program and its version (`FusionPC/<version>`), like any browser names itself; the
     server sees your internet address, as every website does. While FusionPC's releases are not signed, it only
     tells you a newer version exists and links to its release page; it downloads nothing. Once they are signed,

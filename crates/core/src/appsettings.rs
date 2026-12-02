@@ -26,8 +26,8 @@ pub struct Settings {
     pub tools_cards: Option<bool>,
     /// The folder the Space page looked at last.
     pub space_folder: Option<String>,
-    /// Whether FusionPC may ask its release page once a day for a newer version. `None` until the
-    /// person has answered; nothing is asked on its own before that.
+    /// Whether FusionPC may ask its release page once a day for a newer version: the switch in
+    /// About. `None` (never switched) is off; nothing is asked on its own before it is on.
     pub update_checks: Option<bool>,
 }
 

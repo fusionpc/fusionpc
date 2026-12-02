@@ -51,6 +51,14 @@ pub enum Action {
     RunAsAdmin,
     /// The leftover review; a yes goes back through [`AppsPage::remove_leftovers`].
     AskLeftovers(Question),
+    /// Open About, where FusionPC's own update is.
+    OpenAbout,
+}
+
+/// Whether the Updates tab, drawn in egui pass `now`, was not drawn in the pass before (`last`):
+/// the person has just come to it.
+fn came_back(last: Option<u64>, now: u64) -> bool {
+    last.is_none_or(|last| now > last.saturating_add(1))
 }
 
 /// What an update run says as it goes.
@@ -118,6 +126,13 @@ const SHOW_APPS: usize = 2;
 #[derive(Default)]
 pub struct AppsPage {
     tab: usize,
+    /// The person asked for updates on the Updates tab (opened it, or pressed Check again): the
+    /// shell asks FusionPC's own release feed too. Taken by [`AppsPage::take_asked_updates`].
+    asked_updates: bool,
+    /// The egui pass in which the Updates tab was last drawn, to tell a return to it from staying.
+    updates_seen: Option<u64>,
+    /// FusionPC's own newer version, in a sentence, shown at the top of the Updates tab.
+    own_update: Option<String>,
     programs: Option<Vec<Program>>,
     /// Whether Last used has little to go on: Windows records no app starts for this person and
     /// FusionPC is not administrator, so the records that still work are closed. Read once.
@@ -240,6 +255,17 @@ impl AppsPage {
         });
         self.updates = None;
         self.asking = Some(receive);
+    }
+
+    /// Whether the person asked for updates since the last call: FusionPC's own feed is asked
+    /// then, on their say, even with the daily check off.
+    pub fn take_asked_updates(&mut self) -> bool {
+        std::mem::take(&mut self.asked_updates)
+    }
+
+    /// FusionPC's own newer version, in a sentence, or `None` when there is none.
+    pub fn set_own_update(&mut self, notice: Option<String>) {
+        self.own_update = notice;
     }
 
     /// Shows tab `index` (0 Installed, 1 Updates, 2 Catalog, 3 Windows features).
@@ -506,6 +532,13 @@ impl AppsPage {
         ui.add_space(16.0);
         let ground = t.window;
         if self.tab == UPDATES {
+            // Each time the person comes to the tab, FusionPC's own feed is asked again; WinGet's
+            // list is kept until Check again.
+            let pass = ui.ctx().cumulative_pass_nr();
+            if came_back(self.updates_seen, pass) {
+                self.asked_updates = true;
+            }
+            self.updates_seen = Some(pass);
             if self.updates.is_none() && self.asking.is_none() {
                 self.ask_updates(ui.ctx());
             }
@@ -873,6 +906,26 @@ impl AppsPage {
             ink,
             Some(wrap),
         );
+        // A row of its own, there whether or not FusionPC has a newer version, so nothing under it
+        // moves when a check finds one.
+        let mut open_about = false;
+        ui.add_space(8.0);
+        let row = egui::vec2(ui.available_width(), crate::widgets::BUTTON_HEIGHT);
+        ui.allocate_ui_with_layout(
+            row,
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.set_min_size(row);
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if let Some(own) = &self.own_update {
+                    text.label(ui, own, Role::BodyStrong, ink, None);
+                    open_about = Button::new("Open About").show(ui, text, t).clicked();
+                }
+            },
+        );
+        if open_about {
+            return Some(Action::OpenAbout);
+        }
         if let (Some((_, count)), Some(name)) = (&self.run, &self.updating) {
             ui.add_space(8.0);
             let at = self.done.len() + 1;
@@ -935,6 +988,7 @@ impl AppsPage {
                 if Button::new("Check again").show(ui, text, t).clicked() {
                     self.done.clear();
                     self.ask_updates(ui.ctx());
+                    self.asked_updates = true;
                 }
             }
         });
@@ -1181,6 +1235,96 @@ mod tests {
             Action::AskLeftovers(q) | Action::AskInstall(q) => Some(q.title),
             _ => None,
         }
+    }
+
+    /// The buttons one frame of the Updates tab draws, as a screen reader hears them.
+    fn updates_buttons(page: &mut AppsPage) -> Vec<String> {
+        updates_button_places(page)
+            .into_iter()
+            .map(|(label, _)| label)
+            .collect()
+    }
+
+    /// The buttons one frame of the Updates tab draws, each with the top of its place.
+    fn updates_button_places(page: &mut AppsPage) -> Vec<(String, f64)> {
+        use egui::accesskit;
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let t = Theme::light(crate::theme::WINDOWS_BLUE);
+        let mut text = Text::new();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            let _ = page.updates_tab(ui, &mut text, &t);
+        });
+        out.textures_delta.clear();
+        let tree = out.platform_output.accesskit_update.expect("a tree");
+        tree.nodes
+            .iter()
+            .filter(|(_, n)| n.role() == accesskit::Role::Button)
+            .filter_map(|(_, n)| {
+                let top = n.bounds().map_or(f64::NAN, |b| b.y0);
+                n.label().map(|l| (l.to_string(), top))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_buttons_stay_put_when_fusionpcs_own_update_appears() {
+        let mut page = AppsPage {
+            updates: Some(Ok(Vec::new())),
+            ..AppsPage::default()
+        };
+        let top = |places: &[(String, f64)]| {
+            places
+                .iter()
+                .find(|(l, _)| l == "Check again")
+                .map(|(_, y)| *y)
+                .expect("Check again is drawn")
+        };
+        let before = top(&updates_button_places(&mut page));
+        page.set_own_update(Some("FusionPC 0.2.0 is available (About).".to_string()));
+        let after = top(&updates_button_places(&mut page));
+        assert!((before - after).abs() < 0.5, "{before} then {after}");
+    }
+
+    #[test]
+    fn coming_back_to_the_updates_tab_asks_again_and_staying_does_not() {
+        assert!(came_back(None, 0), "the first time");
+        assert!(
+            !came_back(Some(7), 8),
+            "drawn in the pass before: still there"
+        );
+        assert!(!came_back(Some(8), 8), "the same pass drawn twice");
+        assert!(
+            came_back(Some(7), 9),
+            "a pass without it: the person left and came back"
+        );
+        assert!(!came_back(Some(u64::MAX), u64::MAX), "no overflow");
+    }
+
+    #[test]
+    fn the_updates_tab_names_fusionpcs_own_update_while_one_waits() {
+        let mut page = AppsPage {
+            updates: Some(Ok(Vec::new())),
+            ..AppsPage::default()
+        };
+        assert!(!updates_buttons(&mut page).iter().any(|b| b == "Open About"));
+        page.set_own_update(Some("FusionPC 0.2.0 is available (About).".to_string()));
+        let buttons = updates_buttons(&mut page);
+        assert!(buttons.iter().any(|b| b == "Open About"), "{buttons:?}");
+        assert!(buttons.iter().any(|b| b == "Check again"), "{buttons:?}");
+        page.set_own_update(None);
+        assert!(!updates_buttons(&mut page).iter().any(|b| b == "Open About"));
+        // Asking for updates is told once, then forgotten.
+        page.asked_updates = true;
+        assert!(page.take_asked_updates());
+        assert!(!page.take_asked_updates());
     }
 
     #[test]

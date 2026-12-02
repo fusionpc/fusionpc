@@ -90,7 +90,7 @@ pub fn facts(system: &str) -> Vec<(&'static str, String)> {
         ("No warranty", NO_WARRANTY.to_string()),
         (
             "Privacy",
-            "No telemetry, no accounts, no ads. Everything FusionPC learns stays on this PC; the only thing it asks the internet by itself, once a day, is whether a newer FusionPC exists.".to_string(),
+            "No telemetry, no accounts, no ads. Everything FusionPC learns stays on this PC; it asks the internet whether a newer FusionPC exists only when you check for updates, or once a day if you switch that on in About.".to_string(),
         ),
         ("This PC", system.to_string()),
         (

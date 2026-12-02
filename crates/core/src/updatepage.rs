@@ -86,8 +86,8 @@ fn due_with(state: &UpdateState, allowed: Option<bool>, now: i64) -> bool {
         && state.status.due(now)
 }
 
-/// Whether the person allowed the daily check: `None` until they answered. A press of Check for
-/// updates asks once whatever this says.
+/// Whether the person switched the daily check on in About: `None` (never switched) counts as off.
+/// Check for updates, and opening the Updates tab, ask once whatever this says.
 pub fn checks_allowed() -> Option<bool> {
     checks_allowed_in(crate::appsettings::default_path().as_deref())
 }

@@ -33,9 +33,10 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ### New
 
-- **Update checks only with your consent**: FusionPC asks once whether it may check for a newer version
-  once a day; About has a switch to change it. Until you agree it checks only when you press Check for
-  updates.
+- **Update checks only when you ask, and no dialog about them**: FusionPC checks for a newer version when
+  you press Check for updates in About or open the Updates tab in Applications. About has a switch, off
+  until you turn it on, for a check once a day. A newer version shows as an "Update" label on About in the
+  menu, a line with Open About on the Updates tab, and a line on the Overview.
 - **Junk files warns about Windows Security's ransomware protection** (Controlled folder access) when it may
   stop a clean partway, and opens the setting to allow FusionPC once. With Windows.old in the list it says
   that removing it takes several minutes.

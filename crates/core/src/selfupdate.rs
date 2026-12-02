@@ -273,6 +273,29 @@ impl Status {
         now - self.last_checked >= CHECK_EVERY_SECONDS
     }
 
+    /// The saved answer for the version running now (`current`): a release that is not newer
+    /// than it means FusionPC is up to date, whatever an older copy saved. When it was checked
+    /// stays, so the daily check still waits its day.
+    pub fn settled(self, current: &str) -> Status {
+        let waiting = matches!(
+            self.state,
+            State::ReadyToDownload | State::ReadyToInstall | State::ErrorDownloading(_)
+        );
+        let stale = self
+            .release
+            .as_ref()
+            .is_some_and(|r| !newer(current, &r.version));
+        if waiting && stale {
+            Status {
+                state: State::UpToDate,
+                installer: None,
+                ..self
+            }
+        } else {
+            self
+        }
+    }
+
     /// The newer version, when there is one.
     pub fn available(&self) -> Option<&Release> {
         match self.state {
@@ -333,11 +356,14 @@ fn state_path(folder: &Path) -> PathBuf {
     folder.join("update-state.json")
 }
 
+/// What the updater remembered, as it stands for the version running now: a release saved as
+/// newer by an older copy is no longer newer once FusionPC has been updated to it.
 pub fn load(folder: &Path) -> Status {
     std::fs::read_to_string(state_path(folder))
         .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
+        .and_then(|text| serde_json::from_str::<Status>(&text).ok())
         .unwrap_or_default()
+        .settled(env!("CARGO_PKG_VERSION"))
 }
 
 pub fn save(folder: &Path, status: &Status) -> io::Result<()> {
@@ -904,6 +930,50 @@ mod tests {
         let env =
             |n: &str| (n == "FUSIONPC_UPDATE_FEED").then(|| "https://example.org/feed".to_string());
         assert_eq!(source(&env).expect("set").feed, "https://example.org/feed");
+    }
+
+    #[test]
+    fn a_release_saved_as_newer_is_not_offered_once_fusionpc_runs_that_version() {
+        let release = Release {
+            version: "0.1.1".into(),
+            page: "https://example.org/release".into(),
+            prerelease: false,
+            asset: None,
+            zip: None,
+        };
+        for state in [
+            State::ReadyToDownload,
+            State::ReadyToInstall,
+            State::ErrorDownloading("failed".into()),
+        ] {
+            let saved = Status {
+                state,
+                last_checked: 50,
+                release: Some(release.clone()),
+                installer: Some(PathBuf::from("old.msi")),
+            };
+            let older = saved.clone().settled("0.1.0");
+            assert_eq!(older, saved, "still newer than 0.1.0");
+            for current in ["0.1.1", "0.2.0"] {
+                let now = saved.clone().settled(current);
+                assert_eq!(now.state, State::UpToDate, "{current}");
+                assert!(now.available().is_none() && now.installer.is_none());
+                assert_eq!(now.last_checked, 50, "the daily check still waits its day");
+            }
+        }
+        // Read back from the file by the version running now.
+        let dir = TempDir::new();
+        let here = Status {
+            state: State::ReadyToDownload,
+            last_checked: 50,
+            release: Some(Release {
+                version: env!("CARGO_PKG_VERSION").into(),
+                ..release
+            }),
+            installer: None,
+        };
+        save(dir.path(), &here).expect("saved");
+        assert!(load(dir.path()).available().is_none());
     }
 
     #[test]
