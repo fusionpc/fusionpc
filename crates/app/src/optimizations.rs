@@ -7,18 +7,21 @@
 //! (`fusionpc_core::bundles`). Pressing one asks first (the one question dialog), naming what
 //! changes and what is left alone.
 //!
+//! Each setting says its risk beside its switch unless it is Safe, and a drop-down narrows the
+//! list by risk (`fusionpc_core::optimizations::Show`); it only hides rows, nothing is switched.
+//!
 //! A setting that only shows after a sign-out says so beside its switch once it is changed;
 //! FusionPC never restarts Explorer or signs out for the person.
 
 use eframe::egui::Ui;
 use fusionpc_core::bundles::{self, Bundle, Prompt};
-use fusionpc_core::optimizations::{self, Entry};
+use fusionpc_core::optimizations::{self, Entry, Show};
 use fusionpc_core::registry::SystemRegistry;
-use fusionpc_core::tweaks::State;
+use fusionpc_core::tweaks::{Risk, State};
 
 use crate::text::{Ink, Role, Text};
 use crate::theme::Theme;
-use crate::widgets::{Button, Question, Row, Toggle, row};
+use crate::widgets::{Button, DropDown, Question, Row, Toggle, row};
 
 /// The group Taskbar and Start shows.
 pub const TASKBAR_GROUP: &str = "Taskbar";
@@ -39,6 +42,8 @@ pub struct OptimizationsPage {
     prompt: Option<Prompt>,
     /// What the last bundle did.
     note: Option<String>,
+    /// Which risks the list shows, as an index into [`Show::ALL`].
+    show: usize,
 }
 
 impl Default for OptimizationsPage {
@@ -49,6 +54,7 @@ impl Default for OptimizationsPage {
             bundles: bundles::all(),
             prompt: None,
             note: None,
+            show: 0,
         }
     }
 }
@@ -151,10 +157,10 @@ impl OptimizationsPage {
         let Some(entries) = &mut self.entries else {
             return (None, false);
         };
-        let shown: Vec<usize> = (0..entries.len())
-            .filter(|&i| group.is_none_or(|g| entries[i].group == g))
-            .collect();
-        let subset: Vec<Entry> = shown.iter().map(|&i| entries[i].clone()).collect();
+        let awaited = crate::widgets::highlight::awaited(ui.ctx());
+        let (in_group, shown, show) = rows(entries, group, self.show, awaited.as_deref());
+        self.show = show;
+        let subset: Vec<Entry> = in_group.iter().map(|&i| entries[i].clone()).collect();
         text.label(
             ui,
             &optimizations::subtitle(&subset),
@@ -197,6 +203,19 @@ impl OptimizationsPage {
                     action = Some(asked);
                 }
             }
+            if group.is_none() {
+                ui.add_space(20.0);
+                let labels: Vec<&str> = Show::ALL.iter().map(|s| s.label()).collect();
+                DropDown::new("optimizations-risk", &mut self.show, &labels)
+                    .name("Show risks")
+                    .width(200.0)
+                    .show(ui, text, t);
+                if shown.is_empty() {
+                    ui.add_space(8.0);
+                    let said = "No settings at this risk.";
+                    text.label(ui, said, Role::Body, quiet, Some(wrap));
+                }
+            }
             let Some(entries) = &mut self.entries else {
                 return (action, false);
             };
@@ -214,7 +233,7 @@ impl OptimizationsPage {
                         text.label(ui, &entry.group, Role::BodyStrong, ink, None);
                     });
                     ui.add_space(8.0);
-                } else if index == shown[0] {
+                } else if shown.first() == Some(&index) {
                     ui.add_space(16.0);
                 }
                 ui.spacing_mut().item_spacing.y = row::SPACING;
@@ -222,14 +241,18 @@ impl OptimizationsPage {
                 // Partly on shows on (with "Partly on" beside it), so it can be switched off.
                 let mut on = entry.state != State::Off;
                 let detail = optimizations::detail(entry);
-                let (_, response) = Row::new(group_glyph(&entry.group), &entry.name, &detail)
-                    .status(status(entry))
-                    .show(ui, text, t, |ui, text| {
-                        Toggle::new(&mut on, "")
-                            .name(&entry.name)
-                            .enabled(can)
-                            .show(ui, text, t)
-                    });
+                let said = status(entry);
+                let mut row =
+                    Row::new(group_glyph(&entry.group), &entry.name, &detail).status(&said);
+                if warns(entry) {
+                    row = row.status_color(t.caution);
+                }
+                let (_, response) = row.show(ui, text, t, |ui, text| {
+                    Toggle::new(&mut on, "")
+                        .name(&entry.name)
+                        .enabled(can)
+                        .show(ui, text, t)
+                });
                 if response.changed() {
                     switched = Some((index, on));
                 }
@@ -244,6 +267,45 @@ impl OptimizationsPage {
     }
 }
 
+/// What the page lists, by index into `entries`: the settings of `group` (every one when `None`),
+/// then those of them at the risks the drop-down's choice `show` admits. Taskbar and Start (a
+/// group) has no Caution or Moderate settings, so it has no drop-down and lists them all. The
+/// setting a search chose (`awaited`, its title) is listed whatever the drop-down says: the
+/// drop-down goes back to every risk. Returns the group's settings, those listed, and the choice.
+fn rows(
+    entries: &[Entry],
+    group: Option<&str>,
+    show: usize,
+    awaited: Option<&str>,
+) -> (Vec<usize>, Vec<usize>, usize) {
+    let in_group: Vec<usize> = (0..entries.len())
+        .filter(|&i| group.is_none_or(|g| entries[i].group == g))
+        .collect();
+    let choice = |show: usize| Show::ALL.get(show).copied().unwrap_or_default();
+    let hidden = |i: usize| !choice(show).admits(entries[i].risk);
+    let show = match awaited {
+        Some(title)
+            if in_group
+                .iter()
+                .any(|&i| entries[i].name == title && hidden(i)) =>
+        {
+            0
+        }
+        _ => show,
+    };
+    let risks = if group.is_none() {
+        choice(show)
+    } else {
+        Show::Everything
+    };
+    let shown = in_group
+        .iter()
+        .copied()
+        .filter(|&i| risks.admits(entries[i].risk))
+        .collect();
+    (in_group, shown, show)
+}
+
 /// The question before a bundle changes settings; with nothing to change it only says so.
 fn question(bundle: &Bundle, prompt: &Prompt) -> Question {
     let (title, lines) = bundles::prompt_lines(bundle, prompt);
@@ -256,18 +318,33 @@ fn question(bundle: &Bundle, prompt: &Prompt) -> Question {
     }
 }
 
-/// What a setting says beside its switch: that it waits for a sign-out, that it is only partly
-/// on, or that FusionPC does not recommend it.
-fn status(entry: &Entry) -> &'static str {
-    if entry.restart_pending {
+/// What a setting says beside its switch: that FusionPC does not recommend it, or else its risk
+/// (nothing for Safe), then that it waits for a sign-out or is only partly on. The risk stays
+/// while a setting waits or is partly on.
+fn status(entry: &Entry) -> String {
+    let risk = if optimizations::warning(entry).is_some() {
+        "Not recommended"
+    } else {
+        optimizations::risk_status(entry.risk)
+    };
+    let now = if entry.restart_pending {
         "Sign out or restart Explorer to apply"
     } else if entry.state == State::Partly {
         "Partly on"
-    } else if optimizations::warning(entry).is_some() {
-        "Not recommended"
     } else {
         ""
+    };
+    match (risk.is_empty(), now.is_empty()) {
+        (true, _) => now.to_string(),
+        (false, true) => risk.to_string(),
+        (false, false) => format!("{risk} \u{b7} {now}"),
     }
+}
+
+/// Whether the status is drawn in the caution colour: Not recommended or Caution, whatever else
+/// it says.
+fn warns(entry: &Entry) -> bool {
+    optimizations::warning(entry).is_some() || entry.risk == Risk::Caution
 }
 
 /// The Segoe Fluent Icons glyph for a group; a group without its own gets the settings one.
@@ -329,22 +406,128 @@ mod tests {
             description: "Gives games priority.".into(),
             note: None,
             group: "Gaming".into(),
+            risk: tweak.risk,
             state: State::Partly,
             needs_admin: false,
             restart_pending: false,
             started_as: State::Off,
             elsewhere: false,
         };
-        assert_eq!(status(&entry), "Partly on");
+        entry.risk = Risk::Safe;
+        let warned = tweak.warning.is_some();
+        let before = if warned {
+            "Not recommended \u{b7} "
+        } else {
+            ""
+        };
+        assert_eq!(status(&entry), format!("{before}Partly on"));
         entry.restart_pending = true;
-        assert_eq!(status(&entry), "Sign out or restart Explorer to apply");
+        assert_eq!(
+            status(&entry),
+            format!("{before}Sign out or restart Explorer to apply")
+        );
         entry.restart_pending = false;
+        entry.risk = tweak.risk;
         entry.state = State::On;
         let expected = if tweak.warning.is_some() {
             "Not recommended"
         } else {
-            ""
+            optimizations::risk_status(tweak.risk)
         };
         assert_eq!(status(&entry), expected);
+        entry.risk = Risk::Moderate;
+        if tweak.warning.is_none() {
+            assert_eq!(status(&entry), "Moderate");
+            assert!(!warns(&entry));
+            entry.risk = Risk::Caution;
+            assert_eq!(status(&entry), "Caution");
+            assert!(warns(&entry));
+            entry.risk = Risk::Safe;
+            assert_eq!(status(&entry), "");
+        }
+    }
+
+    #[test]
+    fn caution_stays_while_a_setting_waits_or_is_partly_on() {
+        let tweak = tweaks::all()
+            .iter()
+            .find(|t| t.risk == Risk::Caution && t.warning.is_none())
+            .or_else(|| tweaks::all().iter().find(|t| t.risk == Risk::Caution))
+            .expect("a Caution tweak");
+        let mut entry = entry("Hardware clock in UTC", "Speed", Risk::Caution);
+        entry.id = tweak.id;
+        let risk = if tweak.warning.is_some() {
+            "Not recommended"
+        } else {
+            "Caution"
+        };
+        entry.state = State::On;
+        entry.restart_pending = true;
+        assert_eq!(
+            status(&entry),
+            format!("{risk} \u{b7} Sign out or restart Explorer to apply")
+        );
+        assert!(warns(&entry));
+        entry.restart_pending = false;
+        entry.state = State::Partly;
+        assert_eq!(status(&entry), format!("{risk} \u{b7} Partly on"));
+        assert!(warns(&entry));
+    }
+
+    fn entry(name: &str, group: &str, risk: Risk) -> Entry {
+        Entry {
+            id: "x",
+            error: None,
+            name: name.into(),
+            description: String::new(),
+            note: None,
+            group: group.into(),
+            risk,
+            state: State::Off,
+            needs_admin: false,
+            restart_pending: false,
+            started_as: State::Off,
+            elsewhere: false,
+        }
+    }
+
+    #[test]
+    fn the_drop_down_narrows_the_list_but_never_hides_what_a_search_chose() {
+        let entries = [
+            entry("Show seconds", "Taskbar", Risk::Cosmetic),
+            entry("Faster menus", "Speed", Risk::Safe),
+            entry("No Fast startup", "Speed", Risk::Moderate),
+            entry("Clock in UTC", "Speed", Risk::Caution),
+        ];
+        let safe = Show::ALL
+            .iter()
+            .position(|s| *s == Show::SafeOnly)
+            .expect("safe");
+        let no_caution = Show::ALL
+            .iter()
+            .position(|s| *s == Show::NoCaution)
+            .expect("no caution");
+        // Every risk lists every setting.
+        assert_eq!(
+            rows(&entries, None, 0, None),
+            (vec![0, 1, 2, 3], vec![0, 1, 2, 3], 0)
+        );
+        assert_eq!(rows(&entries, None, safe, None).1, [0, 1]);
+        assert_eq!(rows(&entries, None, no_caution, None).1, [0, 1, 2]);
+        // A choice past the list is every risk.
+        assert_eq!(rows(&entries, None, 99, None).1, [0, 1, 2, 3]);
+        // A search that chose a hidden setting brings back every risk; one already listed changes nothing.
+        assert_eq!(
+            rows(&entries, None, safe, Some("Clock in UTC")),
+            (vec![0, 1, 2, 3], vec![0, 1, 2, 3], 0)
+        );
+        assert_eq!(rows(&entries, None, safe, Some("Faster menus")).2, safe);
+        assert_eq!(rows(&entries, None, safe, Some("Not a setting")).2, safe);
+        // A group's page has no drop-down: all of its settings, whatever was chosen elsewhere.
+        assert_eq!(
+            rows(&entries, Some("Taskbar"), safe, None),
+            (vec![0], vec![0], safe)
+        );
+        assert_eq!(rows(&entries, Some("Speed"), safe, None).1, [1, 2, 3]);
     }
 }

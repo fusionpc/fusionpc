@@ -450,7 +450,7 @@ Small reversible optimizations
 Usage: fusionpc-cli.exe tweaks <COMMAND>
 
 Commands:
-  list     List the optimizations and whether each is on
+  list     List the optimizations, whether each is on, and its risk
   on       Switch one on (what it replaces is saved first)
   off      Switch one off, restoring what was there before
   presets  The named groups of optimizations
