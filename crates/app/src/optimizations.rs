@@ -10,14 +10,18 @@
 //! Each setting says its risk beside its switch unless it is Safe, and a drop-down narrows the
 //! list by risk (`fusionpc_core::optimizations::Show`); it only hides rows, nothing is switched.
 //!
+//! Each setting's Details button opens a dialog with what exactly it changes: every registry
+//! value, what is there now and what switching it off puts back
+//! (`fusionpc_core::tweaks::what_changes`, the same catalog data as `docs/tweaks.md`).
+//!
 //! A setting that only shows after a sign-out says so beside its switch once it is changed;
 //! FusionPC never restarts Explorer or signs out for the person.
 
 use eframe::egui::Ui;
 use fusionpc_core::bundles::{self, Bundle, Prompt};
 use fusionpc_core::optimizations::{self, Entry, Show};
-use fusionpc_core::registry::SystemRegistry;
-use fusionpc_core::tweaks::{Risk, State};
+use fusionpc_core::registry::{Registry, SystemRegistry};
+use fusionpc_core::tweaks::{self, Risk, State};
 
 use crate::text::{Ink, Role, Text};
 use crate::theme::Theme;
@@ -32,6 +36,8 @@ pub enum Action {
     RunAsAdmin,
     /// Ask this question; a yes goes back through [`OptimizationsPage::run_bundle`].
     Ask(Question),
+    /// Show what a setting changes; there is nothing to answer.
+    Details(Question),
 }
 
 pub struct OptimizationsPage {
@@ -220,6 +226,7 @@ impl OptimizationsPage {
                 return (action, false);
             };
             let mut switched = None;
+            let mut details = None;
             let mut last_group = "";
             for &index in &shown {
                 let entry = &entries[index];
@@ -247,15 +254,30 @@ impl OptimizationsPage {
                 if warns(entry) {
                     row = row.status_color(t.caution);
                 }
-                let (_, response) = row.show(ui, text, t, |ui, text| {
-                    Toggle::new(&mut on, "")
+                let (_, (response, asked)) = row.show(ui, text, t, |ui, text| {
+                    // Laid out from the right: the switch, then Details.
+                    let response = Toggle::new(&mut on, "")
                         .name(&entry.name)
                         .enabled(can)
+                        .show(ui, text, t);
+                    // A word, not an icon: an ⓘ here would read as a tooltip.
+                    let said = format!("{} details", entry.name);
+                    let asked = Button::new("Details")
+                        .spoken(&said)
                         .show(ui, text, t)
+                        .clicked();
+                    (response, asked)
                 });
                 if response.changed() {
                     switched = Some((index, on));
                 }
+                if asked {
+                    details = Some(index);
+                }
+            }
+            if let Some(entry) = details.and_then(|i| entries.get(i)) {
+                let q = details_question(entry, &SystemRegistry, undo_dir.as_deref());
+                action = Some(Action::Details(q));
             }
             let mut changed = false;
             if let (Some((index, on)), Some(dir)) = (switched, &undo_dir) {
@@ -318,6 +340,29 @@ fn question(bundle: &Bundle, prompt: &Prompt) -> Question {
     }
 }
 
+/// What a setting changes, as a dialog with only Close: each registry value, what is there now
+/// and what switching it off puts back. A setting of the person's own while FusionPC runs as
+/// another account says only why it cannot be shown.
+fn details_question(
+    entry: &Entry,
+    reg: &dyn Registry,
+    undo_dir: Option<&std::path::Path>,
+) -> Question {
+    let lines = match tweaks::find(entry.id) {
+        Some(tweak) if !entry.elsewhere => {
+            let mut lines = vec![entry.description.clone()];
+            lines.extend(tweaks::what_changes(reg, tweak, undo_dir).lines());
+            lines
+        }
+        _ => vec![optimizations::detail(entry)],
+    };
+    Question {
+        title: entry.name.clone(),
+        lines,
+        ..Question::default()
+    }
+}
+
 /// What a setting says beside its switch: that FusionPC does not recommend it, or else its risk
 /// (nothing for Safe), then that it waits for a sign-out or is only partly on. The risk stays
 /// while a setting waits or is partly on.
@@ -366,7 +411,7 @@ fn group_glyph(group: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fusionpc_core::tweaks;
+    use fusionpc_core::registry::{Hive, Value, View};
 
     #[test]
     fn every_group_in_the_catalog_has_its_own_icon_and_taskbar_is_one() {
@@ -491,6 +536,30 @@ mod tests {
         }
     }
 
+    /// A registry that holds nothing and refuses every write.
+    struct Empty;
+
+    impl Registry for Empty {
+        fn subkeys(&self, _: Hive, _: View, _: &str) -> std::io::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        fn values(&self, _: Hive, _: View, _: &str) -> std::io::Result<Vec<(String, Value)>> {
+            Ok(Vec::new())
+        }
+        fn get(&self, _: Hive, _: View, _: &str, _: &str) -> std::io::Result<Option<Value>> {
+            Ok(None)
+        }
+        fn set(&self, _: Hive, _: View, _: &str, _: &str, _: &Value) -> std::io::Result<()> {
+            Err(std::io::Error::other("read only"))
+        }
+        fn delete_value(&self, _: Hive, _: View, _: &str, _: &str) -> std::io::Result<()> {
+            Err(std::io::Error::other("read only"))
+        }
+        fn delete_key(&self, _: Hive, _: View, _: &str) -> std::io::Result<()> {
+            Err(std::io::Error::other("read only"))
+        }
+    }
+
     #[test]
     fn the_drop_down_narrows_the_list_but_never_hides_what_a_search_chose() {
         let entries = [
@@ -529,5 +598,28 @@ mod tests {
             (vec![0], vec![0], safe)
         );
         assert_eq!(rows(&entries, Some("Speed"), safe, None).1, [1, 2, 3]);
+    }
+
+    #[test]
+    fn details_say_each_value_unless_the_setting_belongs_to_another_account() {
+        let tweak = tweaks::find("show-file-extensions").expect("tweak");
+        let mut entry = optimizations::read()
+            .into_iter()
+            .find(|e| e.id == tweak.id)
+            .expect("listed");
+        let q = details_question(&entry, &Empty, None);
+        assert_eq!(q.title, tweak.name);
+        assert_eq!(q.yes, None, "only Close");
+        assert_eq!(q.lines.first(), Some(&entry.description));
+        assert!(
+            q.lines
+                .iter()
+                .any(|l| l.contains(r"Explorer\Advanced\HideFileExt: sets 0, now not set")),
+            "{:?}",
+            q.lines
+        );
+        entry.elsewhere = true;
+        let q = details_question(&entry, &Empty, None);
+        assert_eq!(q.lines, [optimizations::detail(&entry)]);
     }
 }

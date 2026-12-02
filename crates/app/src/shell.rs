@@ -1407,6 +1407,10 @@ impl Shell {
                                         self.question = Some(q);
                                         self.asked_by = Asker::Bundle;
                                     }
+                                    Some(crate::optimizations::Action::Details(q)) => {
+                                        self.question = Some(q);
+                                        self.asked_by = Asker::Notice;
+                                    }
                                     None => {}
                                 }
                                 if changed {

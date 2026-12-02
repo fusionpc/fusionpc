@@ -1673,6 +1673,9 @@ pub enum TweakCommand {
         #[arg(long, value_enum)]
         risk: Option<RiskArg>,
     },
+    /// What one changes: each registry value, what is there now, and what switching it off
+    /// puts back.
+    Show { id: String },
     /// Switch one on (what it replaces is saved first).
     On { id: String },
     /// Switch one off, restoring what was there before.
@@ -1800,6 +1803,22 @@ pub fn tweaks(command: &TweakCommand) -> Result<(), String> {
             } else {
                 Err(format!("{} could not be changed", outcome.failed.len()))
             }
+        }
+        TweakCommand::Show { id } => {
+            let tweak = tweaks::find(id).ok_or_else(|| {
+                format!("no optimization named {id:?}; see `fusionpc-cli tweaks list`")
+            })?;
+            let dir = tweak_dir().ok();
+            println!(
+                "{}
+{}
+",
+                tweak.name, tweak.description
+            );
+            for line in tweaks::what_changes(&reg, tweak, dir.as_deref()).lines() {
+                println!("  {line}");
+            }
+            Ok(())
         }
         TweakCommand::On { id } | TweakCommand::Off { id } => {
             let tweak = tweaks::find(id).ok_or_else(|| {

@@ -133,10 +133,10 @@ pub const TOPICS: &[Topic] = &[
     Topic {
         id: "optimizations",
         title: "Optimizations",
-        what: "Small, well-known Windows settings that make it quieter or quicker: over thirty for Explorer, the taskbar, speed, gaming, privacy, notifications and Windows' AI features (Recall, Click to Do, Copilot in Windows and Edge, AI in Paint and Notepad), plus presets (Quieter Windows, Faster desktop, Privacy first, Tidy Explorer) that switch a named list on together after showing you what is in it. Every one is listed with its registry values in docs/tweaks.md.",
+        what: "Small, well-known Windows settings that make it quieter or quicker: over thirty for Explorer, the taskbar, speed, gaming, privacy, notifications and Windows' AI features (Recall, Click to Do, Copilot in Windows and Edge, AI in Paint and Notepad), plus presets (Quieter Windows, Faster desktop, Privacy first, Tidy Explorer) that switch a named list on together after showing you what is in it. Every one is listed with its registry values in docs/tweaks.md, and its Details button shows them with what is there now and what switching it off puts back.",
         never: "Turn off security features, remove programs, or change anything without saving what was there first.",
         undo: "Switch the optimization off: exactly what was there before comes back.",
-        command: "fusionpc-cli tweaks list|on|off|presets|preset",
+        command: "fusionpc-cli tweaks list|show|on|off|presets|preset",
         admin: "One machine-wide setting needs it.",
     },
     Topic {
@@ -145,7 +145,7 @@ pub const TOPICS: &[Topic] = &[
         what: "The optimizations for the taskbar, Start and Search on one page: where the buttons sit, what the taskbar shows (Task View, the search box, widgets, badges, seconds in the clock, End task), how it behaves on more than one display, the Show desktop corner, Start's recommendations and search highlights. The same switches as on Optimizations.",
         never: "Restart Explorer or sign you out: a change shows after you sign out or restart Explorer yourself. It does not touch the taskbar's pinned apps or its auto-hide setting.",
         undo: "Switch it off: exactly what was there before comes back.",
-        command: "fusionpc-cli tweaks list|on|off",
+        command: "fusionpc-cli tweaks list|show|on|off",
         admin: "No.",
     },
     Topic {
