@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "FusionPC optimization catalog",
-  "description": "The optimizations (tweaks) and presets FusionPC offers. Each tweak is a handful of registry values; FusionPC saves what was there before it sets them and puts it back on request. The Rust loader (crates/core/src/tweaks.rs) enforces the rules a schema cannot: unique kebab-case ids, a machine-wide change must say needs_admin, presets may only name existing tweaks.",
+  "description": "The optimizations (tweaks) and presets FusionPC offers. Each tweak is a handful of registry values; FusionPC saves what was there before it sets them and puts it back on request. The Rust loader (crates/core/src/tweaks.rs) enforces the rules a schema cannot: unique kebab-case ids, a machine-wide change must say needs_admin, a tweak with a warning must be caution, presets may only name existing tweaks and never a caution one.",
   "type": "object",
   "additionalProperties": false,
   "required": ["tweaks"],
@@ -21,11 +21,15 @@
     "tweak": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "group", "description", "changes"],
+      "required": ["id", "name", "group", "risk", "description", "changes"],
       "properties": {
         "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
         "name": { "type": "string", "minLength": 1 },
         "group": { "type": "string", "minLength": 1 },
+        "risk": {
+          "enum": ["cosmetic", "safe", "moderate", "caution"],
+          "description": "cosmetic: changes only how Windows looks or where things are. safe: changes how Windows behaves, and nothing a person relies on stops working. moderate: something some people use stops working or works differently, and the note says what. caution: can leave the PC less protected or cause trouble when used for the wrong reason; a tweak with a warning must be caution, and no preset may include one."
+        },
         "description": { "type": "string", "minLength": 20 },
         "note": { "type": "string", "description": "What the person gives up or has to know." },
         "warning": { "type": "string", "description": "Why FusionPC does not recommend it. The switch then says Not recommended, and no preset may include it." },

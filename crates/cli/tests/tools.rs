@@ -718,6 +718,35 @@ fn tweaks_list_groups_the_optimizations_and_unknown_ones_are_refused() {
         assert!(shown.contains(group), "{group} in {shown}");
     }
     assert!(shown.contains("show-file-extensions"), "{shown}");
+    // Each line says its risk, and --risk lists only those up to that level.
+    assert!(
+        shown.contains("Cosmetic") && shown.contains("Caution"),
+        "{shown}"
+    );
+    let safe = sb.read_only(&["tweaks", "list", "--risk", "safe"]);
+    assert_eq!(code(&safe), 0, "{}", errors(&safe));
+    let safe = text(&safe);
+    assert!(safe.contains("show-file-extensions"), "{safe}");
+    assert!(
+        !safe.contains("Moderate") && !safe.contains("Caution"),
+        "{safe}"
+    );
+    assert!(!safe.contains("no-automatic-updates"), "{safe}");
+    // Each level lists those up to it, and only those.
+    let level = |risk: &str| text(&sb.read_only(&["tweaks", "list", "--risk", risk]));
+    let cosmetic = level("cosmetic");
+    assert!(
+        cosmetic.contains("show-file-extensions") && !cosmetic.contains(" Safe "),
+        "{cosmetic}"
+    );
+    let moderate = level("moderate");
+    assert!(
+        moderate.contains("Moderate") && !moderate.contains("Caution"),
+        "{moderate}"
+    );
+    assert!(level("caution").contains("no-automatic-updates"));
+    let bad = sb.read_only(&["tweaks", "list", "--risk", "risky"]);
+    assert_eq!(code(&bad), 2, "{}", errors(&bad));
     // Unknown ids fail before anything is written (this does not touch the registry).
     for verb in ["on", "off"] {
         let out = sb.sandboxed(&["tweaks", verb, "no-such-tweak"]);

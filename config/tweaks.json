@@ -5,6 +5,7 @@
       "id": "show-file-extensions",
       "name": "Show file extensions",
       "group": "Explorer",
+      "risk": "cosmetic",
       "description": "Show .exe, .pdf and the rest in File Explorer, so a file cannot pretend to be something it is not.",
       "changes": [
         {
@@ -19,6 +20,7 @@
       "id": "show-hidden-files",
       "name": "Show hidden files and folders",
       "group": "Explorer",
+      "risk": "safe",
       "description": "Show files marked hidden in File Explorer.",
       "note": "Protected system files stay hidden.",
       "changes": [
@@ -34,6 +36,7 @@
       "id": "classic-context-menu",
       "name": "Full right-click menu",
       "group": "Explorer",
+      "risk": "cosmetic",
       "description": "Use the complete right-click menu in Windows 11 instead of the short one with Show more options.",
       "note": "Takes effect after Explorer restarts or you sign out.",
       "min_build": 22000,
@@ -66,6 +69,7 @@
       "id": "end-task-in-taskbar",
       "name": "End task from the taskbar",
       "group": "Taskbar",
+      "risk": "safe",
       "description": "Add End task to the right-click menu of a taskbar button, to close a frozen app quickly.",
       "min_build": 22631,
       "changes": [
@@ -81,6 +85,7 @@
       "id": "faster-menus",
       "name": "Faster menus",
       "group": "Speed",
+      "risk": "safe",
       "description": "Open menus after 100 ms instead of the default 400 ms.",
       "note": "Takes effect after you sign out.",
       "changes": [
@@ -96,6 +101,7 @@
       "id": "no-startup-delay",
       "name": "No delay for startup apps",
       "group": "Speed",
+      "risk": "safe",
       "description": "Windows waits a few seconds after sign-in, and until it is idle, before starting your startup apps. This starts them right away.",
       "note": "Takes effect after you sign out. On a slow or older PC, Windows can feel sluggish for the first minute after sign-in.",
       "changes": [
@@ -117,6 +123,7 @@
       "id": "no-transparency",
       "name": "Turn off transparency effects",
       "group": "Speed",
+      "risk": "cosmetic",
       "description": "Solid taskbar, Start and window backgrounds. Uses a little less graphics power.",
       "changes": [
         {
@@ -131,6 +138,7 @@
       "id": "no-game-recording",
       "name": "Turn off background game recording",
       "group": "Speed",
+      "risk": "moderate",
       "description": "Stop Xbox Game Bar from recording in the background while you play.",
       "note": "Game Bar clips and screenshots (Win+Alt+R) stop working.",
       "changes": [
@@ -152,6 +160,7 @@
       "id": "no-suggestions",
       "name": "No tips, suggestions and ads",
       "group": "Privacy",
+      "risk": "safe",
       "description": "Stop Windows from showing suggested apps in Start, tips on the lock screen and promotions in Settings.",
       "changes": [
         {
@@ -214,6 +223,7 @@
       "id": "no-advertising-id",
       "name": "Turn off the advertising ID",
       "group": "Privacy",
+      "risk": "safe",
       "description": "Stop apps from using a personal ID to show you targeted ads.",
       "changes": [
         {
@@ -228,6 +238,7 @@
       "id": "no-web-search-in-start",
       "name": "Search only your PC from Start",
       "group": "Privacy",
+      "risk": "safe",
       "description": "Stop Start search from sending what you type to the web for suggestions.",
       "note": "Also hides the small search highlights picture in the taskbar search box. Sign out and back in to see a change either way. Needs administrator rights, because Windows protects policy settings.",
       "needs_admin": true,
@@ -244,8 +255,9 @@
       "id": "no-fast-startup",
       "name": "Full shutdown (turn off Fast Startup)",
       "group": "Behaviour",
+      "risk": "moderate",
       "description": "Make Shut down really shut Windows down, which clears stuck problems and makes updates apply cleanly. Starting takes a few seconds longer.",
-      "note": "Needs administrator rights.",
+      "note": "Starting the PC after Shut down takes a little longer, as Windows starts from scratch. Needs administrator rights.",
       "needs_admin": true,
       "changes": [
         {
@@ -260,6 +272,7 @@
       "id": "open-explorer-to-this-pc",
       "name": "Open File Explorer to This PC",
       "group": "Explorer",
+      "risk": "cosmetic",
       "description": "Start File Explorer on This PC, with your drives, instead of Home or Quick access.",
       "changes": [
         {
@@ -274,6 +287,7 @@
       "id": "full-path-in-title",
       "name": "Show the full path in the title bar",
       "group": "Explorer",
+      "risk": "cosmetic",
       "description": "Show the whole folder path in the File Explorer title instead of just the folder name.",
       "changes": [
         {
@@ -288,6 +302,7 @@
       "id": "no-recent-in-quick-access",
       "name": "Do not show recent and frequent files",
       "group": "Explorer",
+      "risk": "cosmetic",
       "description": "Stop File Explorer from listing the files and folders you opened lately on its home page.",
       "note": "This only hides the lists; it does not clear what Windows already remembers (see Privacy).",
       "changes": [
@@ -309,6 +324,7 @@
       "id": "taskbar-left",
       "name": "Taskbar icons on the left",
       "group": "Taskbar",
+      "risk": "cosmetic",
       "description": "Align the Windows 11 taskbar icons and Start button to the left, like Windows 10.",
       "min_build": 22000,
       "changes": [
@@ -324,6 +340,7 @@
       "id": "hide-task-view",
       "name": "Hide the Task View button",
       "group": "Taskbar",
+      "risk": "cosmetic",
       "description": "Remove the Task View button from the taskbar. Win+Tab still opens it.",
       "changes": [
         {
@@ -338,6 +355,7 @@
       "id": "hide-search-box",
       "name": "Hide the taskbar search box",
       "group": "Taskbar",
+      "risk": "cosmetic",
       "description": "Remove the search box from the taskbar. Pressing the Windows key and typing still searches.",
       "changes": [
         {
@@ -352,6 +370,7 @@
       "id": "show-seconds-in-clock",
       "name": "Show seconds in the taskbar clock",
       "group": "Taskbar",
+      "risk": "cosmetic",
       "description": "Add the seconds to the clock in the corner of the taskbar.",
       "note": "Uses a little more power because the clock updates every second.",
       "min_build": 22621,
@@ -368,6 +387,7 @@
       "id": "never-combine-taskbar-buttons",
       "name": "Never combine taskbar buttons",
       "group": "Taskbar",
+      "risk": "cosmetic",
       "description": "Give every open window its own labelled taskbar button, as in Windows 7, instead of grouping them under one icon.",
       "note": "Takes effect after Explorer restarts or you sign out.",
       "min_build": 22631,
@@ -384,6 +404,7 @@
       "id": "no-window-animations",
       "name": "No window minimise and maximise animation",
       "group": "Speed",
+      "risk": "cosmetic",
       "description": "Windows snap open and closed instead of sliding, which feels quicker.",
       "note": "Takes effect after you sign out.",
       "changes": [
@@ -399,6 +420,7 @@
       "id": "faster-shutdown",
       "name": "Faster shutdown",
       "group": "Speed",
+      "risk": "moderate",
       "description": "Close stuck apps after 2 seconds instead of 5 and 20 when shutting down or signing out.",
       "note": "An app that is slow to save may lose unsaved work when you shut down. Save first. Takes effect after you sign out.",
       "changes": [
@@ -426,6 +448,7 @@
       "id": "visual-effects-performance",
       "name": "Visual effects for speed",
       "group": "Speed",
+      "risk": "cosmetic",
       "description": "Switch to the Adjust for best performance profile: fewer animations, no fading or shadows in lists, no taskbar animations.",
       "note": "Sign out and back in to see all of it. Fonts stay smooth.",
       "changes": [
@@ -459,6 +482,7 @@
       "id": "game-mode-on",
       "name": "Game Mode on",
       "group": "Gaming",
+      "risk": "safe",
       "description": "Let Windows prioritise a game you are playing and hold back updates and notifications while you play.",
       "changes": [
         {
@@ -479,6 +503,7 @@
       "id": "gpu-scheduling",
       "name": "Hardware-accelerated GPU scheduling",
       "group": "Gaming",
+      "risk": "moderate",
       "description": "Let the graphics card manage its own memory scheduling, which can lower latency in games on supported hardware.",
       "note": "Needs a recent graphics card and driver. Restart to apply. Switch it off if a game misbehaves.",
       "needs_admin": true,
@@ -496,6 +521,7 @@
       "id": "no-tailored-experiences",
       "name": "No tailored experiences",
       "group": "Privacy",
+      "risk": "safe",
       "description": "Stop Windows from using your diagnostic data to suggest tips, ads and recommendations.",
       "changes": [
         {
@@ -510,6 +536,7 @@
       "id": "no-feedback-prompts",
       "name": "No feedback prompts",
       "group": "Privacy",
+      "risk": "safe",
       "description": "Stop Windows from asking how it is doing.",
       "changes": [
         {
@@ -524,6 +551,7 @@
       "id": "no-app-launch-tracking",
       "name": "Do not track the apps you open",
       "group": "Privacy",
+      "risk": "moderate",
       "description": "Stop Windows from keeping count of which apps you launch to rank Start and search results.",
       "note": "The Most used list in Start stops updating, and so does Last used in Applications, Installed apps, unless FusionPC runs as administrator.",
       "changes": [
@@ -539,6 +567,7 @@
       "id": "no-language-tracking",
       "name": "Hide your language list from websites",
       "group": "Privacy",
+      "risk": "safe",
       "description": "Stop websites from reading the list of languages you have installed.",
       "changes": [
         {
@@ -553,6 +582,7 @@
       "id": "no-activity-history",
       "name": "No activity history",
       "group": "Privacy",
+      "risk": "moderate",
       "description": "Stop Windows from recording and uploading the apps and files you used (Timeline).",
       "note": "Needs administrator rights. Apps that resume where you left off on another device stop doing so.",
       "needs_admin": true,
@@ -581,6 +611,7 @@
       "id": "minimal-diagnostics",
       "name": "Send the least diagnostic data",
       "group": "Privacy",
+      "risk": "safe",
       "description": "Ask Windows to send only the required diagnostic data to Microsoft.",
       "note": "Needs administrator rights. Home and Pro editions still send the basic required level; this asks for the least Windows allows.",
       "needs_admin": true,
@@ -597,6 +628,7 @@
       "id": "no-welcome-experience",
       "name": "No Get even more out of Windows screens",
       "group": "Notifications",
+      "risk": "safe",
       "description": "Stop the full-screen suggestions to finish setting up Windows after updates.",
       "changes": [
         {
@@ -611,6 +643,7 @@
       "id": "no-sticky-keys-prompt",
       "name": "No Sticky Keys pop-up",
       "group": "Behaviour",
+      "risk": "moderate",
       "description": "Stop the Sticky Keys, Filter Keys and Toggle Keys pop-ups that appear when Shift is pressed five times or held down.",
       "note": "The features stay available in Settings; only the keyboard shortcuts that turn them on are disabled.",
       "changes": [
@@ -638,6 +671,7 @@
       "id": "no-online-speech",
       "name": "No online speech recognition",
       "group": "Privacy",
+      "risk": "moderate",
       "description": "Stop Windows from sending what you say to Microsoft for cloud speech recognition.",
       "note": "Voice typing and Cortana-style features that need the cloud stop working; offline dictation still works.",
       "changes": [
@@ -653,6 +687,7 @@
       "id": "no-inking-personalization",
       "name": "No inking and typing personalization",
       "group": "Privacy",
+      "risk": "safe",
       "description": "Stop Windows from collecting what you write and type to personalise suggestions.",
       "changes": [
         {
@@ -673,6 +708,7 @@
       "id": "no-location-for-apps",
       "name": "Block location for apps",
       "group": "Privacy",
+      "risk": "moderate",
       "description": "Stop apps from asking where this PC is. Maps and weather lose automatic location.",
       "note": "Find My Device and apps that need your position will ask you to switch it back on.",
       "changes": [
@@ -688,6 +724,7 @@
       "id": "hide-start-recommended",
       "name": "Hide Start recommendations",
       "group": "Taskbar",
+      "risk": "cosmetic",
       "description": "Remove the Recommended list of recent files and apps from the Start menu.",
       "min_build": 22621,
       "changes": [
@@ -703,6 +740,7 @@
       "id": "classic-alt-tab",
       "name": "Classic Alt+Tab",
       "group": "Behaviour",
+      "risk": "cosmetic",
       "description": "Switch windows with the plain Windows 10 style Alt+Tab, without Edge tabs mixed in.",
       "note": "Takes effect after you sign out.",
       "changes": [
@@ -718,6 +756,7 @@
       "id": "dark-mode",
       "name": "Dark mode",
       "group": "Explorer",
+      "risk": "cosmetic",
       "description": "Use the dark theme for Windows and apps.",
       "changes": [
         {
@@ -738,6 +777,7 @@
       "id": "accent-on-taskbar",
       "name": "Accent colour on Start and taskbar",
       "group": "Taskbar",
+      "risk": "cosmetic",
       "description": "Colour the taskbar and Start with your accent colour.",
       "note": "Needs dark mode to show.",
       "changes": [
@@ -753,6 +793,7 @@
       "id": "show-status-bar",
       "name": "Show the Explorer status bar",
       "group": "Explorer",
+      "risk": "cosmetic",
       "description": "Show the item count and selection size at the bottom of File Explorer.",
       "changes": [
         {
@@ -767,6 +808,7 @@
       "id": "explorer-check-boxes",
       "name": "Check boxes to select files",
       "group": "Explorer",
+      "risk": "cosmetic",
       "description": "Show a check box on each file, for selecting several with the mouse alone.",
       "changes": [
         {
@@ -781,6 +823,7 @@
       "id": "explorer-separate-process",
       "name": "Separate process for each folder",
       "group": "Explorer",
+      "risk": "safe",
       "description": "Open each Explorer window on its own, so one that hangs does not take the others down.",
       "note": "Uses a little more memory.",
       "changes": [
@@ -796,6 +839,7 @@
       "id": "tidy-context-menu",
       "name": "Shorter right-click menu",
       "group": "Explorer",
+      "risk": "cosmetic",
       "description": "Remove Cast to Device, Give access to and Include in library from the right-click menu.",
       "note": "Takes effect after Explorer restarts or you sign out.",
       "changes": [
@@ -823,6 +867,7 @@
       "id": "no-lock-screen",
       "name": "Skip the lock screen",
       "group": "Behaviour",
+      "risk": "safe",
       "description": "Go straight to the sign-in box, without the lock screen picture.",
       "note": "Needs administrator rights.",
       "needs_admin": true,
@@ -839,6 +884,7 @@
       "id": "no-sign-in-blur",
       "name": "No blur on the sign-in screen",
       "group": "Behaviour",
+      "risk": "cosmetic",
       "description": "Show the sign-in background sharp instead of frosted.",
       "note": "Needs administrator rights.",
       "needs_admin": true,
@@ -855,8 +901,9 @@
       "id": "no-steps-recorder",
       "name": "Turn off Steps Recorder",
       "group": "Privacy",
+      "risk": "moderate",
       "description": "Stop Windows from recording your clicks and screens as steps.",
-      "note": "Needs administrator rights.",
+      "note": "Steps Recorder no longer records, for anyone on this PC. Needs administrator rights.",
       "needs_admin": true,
       "changes": [
         {
@@ -871,7 +918,9 @@
       "id": "no-password-reveal",
       "name": "Hide the password reveal eye",
       "group": "Privacy",
+      "risk": "moderate",
       "description": "Remove the eye button that shows a password while you type it.",
+      "note": "You can no longer look at a password while you type it to check it.",
       "changes": [
         {
           "hive": "current_user",
@@ -885,6 +934,7 @@
       "id": "no-update-sharing",
       "name": "No sharing of updates with other PCs",
       "group": "Privacy",
+      "risk": "safe",
       "description": "Download Windows updates only from Microsoft, and do not upload them to other PCs on the internet.",
       "note": "Needs administrator rights.",
       "needs_admin": true,
@@ -901,6 +951,7 @@
       "id": "no-settings-sync",
       "name": "Turn off settings sync",
       "group": "Privacy",
+      "risk": "moderate",
       "description": "Stop syncing themes, passwords and settings with your Microsoft account.",
       "note": "Needs administrator rights.",
       "needs_admin": true,
@@ -923,6 +974,7 @@
       "id": "no-camera-for-apps",
       "name": "Block camera for apps",
       "group": "Privacy",
+      "risk": "moderate",
       "description": "Stop apps from using the camera.",
       "note": "Video calls ask you to switch it back on.",
       "changes": [
@@ -938,6 +990,7 @@
       "id": "no-microphone-for-apps",
       "name": "Block microphone for apps",
       "group": "Privacy",
+      "risk": "moderate",
       "description": "Stop apps from using the microphone.",
       "note": "Calls and voice typing ask you to switch it back on.",
       "changes": [
@@ -953,6 +1006,7 @@
       "id": "no-personal-data-for-apps",
       "name": "Block account, calendar, contacts and messages for apps",
       "group": "Privacy",
+      "risk": "moderate",
       "description": "Stop apps from reading your account details, calendar, contacts and messages.",
       "changes": [
         {
@@ -985,6 +1039,7 @@
       "id": "no-background-apps",
       "name": "Stop apps running in the background",
       "group": "Speed",
+      "risk": "moderate",
       "description": "Apps only work while you use them, which saves memory and battery.",
       "note": "Mail and chat apps stop notifying you while closed.",
       "changes": [
@@ -1000,6 +1055,7 @@
       "id": "frequent-restore-points",
       "name": "Allow restore points more often",
       "group": "Behaviour",
+      "risk": "safe",
       "description": "Windows creates only one restore point every 24 hours. This lets it create one before every change.",
       "note": "Needs administrator rights.",
       "needs_admin": true,
@@ -1016,6 +1072,7 @@
       "id": "no-recall-snapshots",
       "name": "Recall does not save snapshots",
       "group": "AI",
+      "risk": "moderate",
       "description": "Stop Recall from taking and keeping pictures of your screen to search later.",
       "note": "Recall is only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. Snapshots already saved stay until you delete them in Settings > Privacy & security > Recall & snapshots.",
       "needs_admin": true,
@@ -1033,6 +1090,7 @@
       "id": "no-click-to-do",
       "name": "Turn off Click to Do",
       "group": "AI",
+      "risk": "moderate",
       "description": "Stop Click to Do from looking at what is on your screen to suggest actions.",
       "note": "Only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings.",
       "needs_admin": true,
@@ -1050,6 +1108,7 @@
       "id": "no-windows-copilot",
       "name": "Turn off Copilot in Windows",
       "group": "AI",
+      "risk": "moderate",
       "description": "Turn off the Copilot side panel built into Windows.",
       "note": "The newer Copilot is an app: remove it on the Applications page. Sign out and back in to see a change. Needs administrator rights, because Windows protects policy settings.",
       "needs_admin": true,
@@ -1067,6 +1126,7 @@
       "id": "hide-copilot-button",
       "name": "Hide the Copilot button",
       "group": "AI",
+      "risk": "cosmetic",
       "description": "Remove the Copilot button from the taskbar.",
       "note": "Newer versions of Windows manage this button in Settings instead.",
       "min_build": 22621,
@@ -1083,6 +1143,7 @@
       "id": "no-copilot-in-edge",
       "name": "Turn off Copilot in Edge",
       "group": "AI",
+      "risk": "moderate",
       "description": "Hide Copilot in Microsoft Edge and stop it from reading the page you are on.",
       "note": "This hides Edge's whole sidebar, which holds Copilot. Restart Edge to see a change. Needs administrator rights, because Windows protects policy settings.",
       "needs_admin": true,
@@ -1105,6 +1166,7 @@
       "id": "no-ai-in-paint",
       "name": "Turn off AI in Paint",
       "group": "AI",
+      "risk": "moderate",
       "description": "Remove Cocreator, Image Creator and Generative fill from Paint. Drawing and editing stay as they are.",
       "note": "For everyone on this PC. Needs administrator rights.",
       "needs_admin": true,
@@ -1134,6 +1196,7 @@
       "id": "no-ai-in-notepad",
       "name": "Turn off AI in Notepad",
       "group": "AI",
+      "risk": "moderate",
       "description": "Remove Rewrite, Summarize and the other AI features from Notepad.",
       "note": "For everyone on this PC. Needs administrator rights.",
       "needs_admin": true,
@@ -1151,6 +1214,7 @@
       "id": "no-copilot-setup-screen",
       "name": "No Microsoft 365 Copilot setup screen",
       "group": "AI",
+      "risk": "safe",
       "description": "Stop Windows from showing the screen that offers to set up and pin Microsoft 365 Copilot.",
       "note": "Needs administrator rights, because Windows protects policy settings.",
       "needs_admin": true,
@@ -1168,6 +1232,7 @@
       "id": "verbose-sign-in",
       "name": "Say what Windows is doing at sign-in",
       "group": "Behaviour",
+      "risk": "cosmetic",
       "description": "Show messages like \"Applying user settings\" while Windows starts and signs in, instead of only the spinning dots, so a slow step can be seen.",
       "needs_admin": true,
       "changes": [
@@ -1183,6 +1248,7 @@
       "id": "detailed-blue-screen",
       "name": "Detailed blue screen",
       "group": "Behaviour",
+      "risk": "cosmetic",
       "description": "When Windows stops with an error, show the technical details instead of only the sad face, so the cause can be looked up.",
       "needs_admin": true,
       "changes": [
@@ -1204,6 +1270,7 @@
       "id": "num-lock-on",
       "name": "Num Lock on at sign-in",
       "group": "Behaviour",
+      "risk": "safe",
       "description": "Start with the number keys of the keypad on, every time you sign in.",
       "changes": [
         {
@@ -1218,6 +1285,7 @@
       "id": "scrollbars-always-visible",
       "name": "Scrollbars always visible",
       "group": "Behaviour",
+      "risk": "cosmetic",
       "description": "Keep scrollbars full size in Settings and Windows apps instead of thin lines that appear only on hover.",
       "changes": [
         {
@@ -1232,6 +1300,7 @@
       "id": "no-mouse-acceleration",
       "name": "No mouse acceleration",
       "group": "Gaming",
+      "risk": "safe",
       "description": "Move the pointer the same distance however fast the mouse moves (\"Enhance pointer precision\" off), which games and drawing prefer.",
       "note": "Takes effect after signing out and in again.",
       "changes": [
@@ -1259,7 +1328,9 @@
       "id": "no-window-snapping",
       "name": "No window snapping",
       "group": "Behaviour",
+      "risk": "moderate",
       "description": "Stop windows from snapping to the sides and corners of the screen when dragged there.",
+      "note": "Snap layouts and dragging a window to an edge or corner to fill part of the screen stop working.",
       "changes": [
         {
           "hive": "current_user",
@@ -1273,6 +1344,7 @@
       "id": "long-paths",
       "name": "Allow long file paths",
       "group": "Behaviour",
+      "risk": "safe",
       "description": "Let programs that support it use paths longer than 260 characters, which developer tools and deep folders need.",
       "needs_admin": true,
       "changes": [
@@ -1288,8 +1360,9 @@
       "id": "no-widgets",
       "name": "Turn off Widgets",
       "group": "Taskbar",
+      "risk": "moderate",
       "description": "Remove the Widgets board (news, weather, stocks) and its button from the taskbar.",
-      "note": "Takes effect after signing out and in again.",
+      "note": "The Widgets board, with its news, weather and stocks, is gone until you switch this off. Takes effect after signing out and in again.",
       "needs_admin": true,
       "changes": [
         {
@@ -1304,6 +1377,7 @@
       "id": "hide-explorer-home-and-gallery",
       "name": "Hide Home and Gallery in File Explorer",
       "group": "Explorer",
+      "risk": "cosmetic",
       "description": "Take Home and Gallery out of File Explorer's side pane, so it opens with your drives and folders.",
       "min_build": 22621,
       "changes": [
@@ -1325,6 +1399,7 @@
       "id": "no-folder-type-discovery",
       "name": "Stop File Explorer guessing folder types",
       "group": "Explorer",
+      "risk": "safe",
       "description": "Open every folder with the same plain view instead of switching to a music or picture layout, which also opens big folders faster.",
       "changes": [
         {
@@ -1339,6 +1414,7 @@
       "id": "no-shortcut-arrow",
       "name": "No arrow on shortcuts",
       "group": "Explorer",
+      "risk": "cosmetic",
       "description": "Remove the small arrow Windows draws on shortcut icons, on the desktop and in folders.",
       "note": "Sign out to see it. FusionPC puts a transparent icon in ProgramData for it.",
       "needs_admin": true,
@@ -1355,6 +1431,7 @@
       "id": "hide-onedrive-in-explorer",
       "name": "Hide OneDrive in File Explorer",
       "group": "Explorer",
+      "risk": "cosmetic",
       "description": "Take OneDrive out of File Explorer's side pane. OneDrive keeps syncing and its folder stays under your user folder.",
       "note": "A OneDrive update can put it back; switch it on again then.",
       "changes": [
@@ -1370,6 +1447,7 @@
       "id": "explorer-compact-view",
       "name": "Compact spacing in File Explorer",
       "group": "Explorer",
+      "risk": "cosmetic",
       "description": "Put less space between files and folders in File Explorer, so more fit on screen, as in Windows 10.",
       "min_build": 22000,
       "changes": [
@@ -1385,6 +1463,7 @@
       "id": "explorer-expand-to-open-folder",
       "name": "Side pane follows the open folder",
       "group": "Explorer",
+      "risk": "cosmetic",
       "description": "Open File Explorer's side pane down to the folder you are in, so you always see where it is.",
       "changes": [
         {
@@ -1399,6 +1478,7 @@
       "id": "explorer-show-all-folders",
       "name": "All folders in the side pane",
       "group": "Explorer",
+      "risk": "cosmetic",
       "description": "Show the desktop's folders in File Explorer's side pane too (Control Panel, Recycle Bin, your user folder), as a full tree.",
       "changes": [
         {
@@ -1413,6 +1493,7 @@
       "id": "no-wpbt",
       "name": "Block programs planted by the firmware (WPBT)",
       "group": "Privacy",
+      "risk": "moderate",
       "description": "Stop Windows from running programs a PC maker hid in the firmware (the Windows Platform Binary Table), which reinstall themselves after a reset.",
       "needs_admin": true,
       "changes": [
@@ -1428,6 +1509,7 @@
       "id": "no-device-companion-apps",
       "name": "No companion apps for new devices",
       "group": "Privacy",
+      "risk": "safe",
       "description": "Stop Windows from downloading device pictures and makers' apps (Razer, Logitech and others) when you plug something in.",
       "needs_admin": true,
       "changes": [
@@ -1443,6 +1525,7 @@
       "id": "hide-settings-home",
       "name": "Hide the Home page of Settings",
       "group": "Behaviour",
+      "risk": "cosmetic",
       "description": "Open Settings on System instead of its Home page of suggestions and promotions.",
       "min_build": 22631,
       "needs_admin": true,
@@ -1459,6 +1542,7 @@
       "id": "clock-in-utc",
       "name": "Hardware clock in UTC (for dual boot)",
       "group": "Behaviour",
+      "risk": "caution",
       "description": "Keep the PC's hardware clock in UTC, as Linux does, so the time stops jumping when you switch between Windows and Linux.",
       "note": "Only for PCs that also start Linux. Restart afterwards.",
       "needs_admin": true,
@@ -1475,6 +1559,7 @@
       "id": "storage-sense-on",
       "name": "Storage Sense on",
       "group": "Behaviour",
+      "risk": "safe",
       "description": "Let Windows clean up on its own when the drive runs low on space: temporary files, and files in the Recycle Bin for more than 30 days.",
       "note": "Files in Downloads are never touched unless you choose that in Windows' Storage settings.",
       "changes": [
@@ -1490,6 +1575,7 @@
       "id": "quiet-edge-start",
       "name": "Edge without welcome screens or Rewards",
       "group": "Behaviour",
+      "risk": "safe",
       "description": "Skip Microsoft Edge's first-run welcome screens and hide Microsoft Rewards offers.",
       "note": "Restart Edge to see a change. Needs administrator rights, because Windows protects policy settings.",
       "needs_admin": true,
@@ -1512,6 +1598,7 @@
       "id": "no-consumer-features",
       "name": "No suggested apps installed by Windows",
       "group": "Privacy",
+      "risk": "safe",
       "description": "Stop Windows from installing promoted apps and games (Candy Crush and the like) on its own.",
       "note": "Windows honours this policy fully on Enterprise and Education; on Home and Pro it reduces the suggestions.",
       "needs_admin": true,
@@ -1528,6 +1615,7 @@
       "id": "no-website-suggestions-in-start",
       "name": "No suggested websites in Start",
       "group": "Privacy",
+      "risk": "safe",
       "description": "Stop the Recommended list in Start from suggesting websites based on what you browse.",
       "note": "Needs administrator rights, because Windows protects policy settings.",
       "needs_admin": true,
@@ -1545,6 +1633,7 @@
       "id": "taskbar-no-badges",
       "name": "No badges on taskbar buttons",
       "group": "Taskbar",
+      "risk": "cosmetic",
       "description": "Stop apps from putting counters and dots on their taskbar buttons (unread mail and the like).",
       "changes": [
         {
@@ -1559,6 +1648,7 @@
       "id": "taskbar-on-all-displays",
       "name": "Taskbar on every display",
       "group": "Taskbar",
+      "risk": "cosmetic",
       "description": "Show the taskbar on each monitor, not only the main one.",
       "note": "Only matters with more than one display.",
       "changes": [
@@ -1574,6 +1664,7 @@
       "id": "taskbar-buttons-where-open",
       "name": "Buttons on the display where the window is",
       "group": "Taskbar",
+      "risk": "cosmetic",
       "description": "Show each window's taskbar button only on the monitor it is on.",
       "note": "Only matters with the taskbar on every display.",
       "changes": [
@@ -1589,6 +1680,7 @@
       "id": "taskbar-never-combine-other-displays",
       "name": "Never combine buttons on other displays",
       "group": "Taskbar",
+      "risk": "cosmetic",
       "description": "Keep a separate, labelled button per window on the taskbars of other monitors too.",
       "min_build": 22631,
       "changes": [
@@ -1604,6 +1696,7 @@
       "id": "taskbar-no-show-desktop-corner",
       "name": "No Show desktop in the far corner",
       "group": "Taskbar",
+      "risk": "cosmetic",
       "description": "Stop the sliver at the far right of the taskbar from hiding every window when clicked or touched.",
       "min_build": 22621,
       "changes": [
@@ -1619,6 +1712,7 @@
       "id": "no-search-highlights",
       "name": "No search highlights",
       "group": "Taskbar",
+      "risk": "cosmetic",
       "description": "Stop Search from showing daily trivia, holidays and trending searches.",
       "changes": [
         {
@@ -1633,6 +1727,7 @@
       "id": "feature-updates-later",
       "name": "Big Windows updates later",
       "group": "Updates",
+      "risk": "safe",
       "description": "Get the yearly feature update (a new version of Windows) 90 days after it comes out, once early problems are fixed. Monthly security fixes still come as usual.",
       "note": "For Windows Pro, Education and Enterprise; Windows Home ignores it.",
       "needs_admin": true,
@@ -1655,6 +1750,7 @@
       "id": "no-restart-while-signed-in",
       "name": "No automatic restart while you are signed in",
       "group": "Updates",
+      "risk": "moderate",
       "description": "Windows waits for you to restart after installing updates instead of restarting by itself while someone is signed in.",
       "note": "Restart now and then so updates can finish.",
       "needs_admin": true,
@@ -1671,6 +1767,7 @@
       "id": "no-automatic-updates",
       "name": "Stop automatic updates",
       "group": "Updates",
+      "risk": "caution",
       "description": "Windows no longer downloads or installs updates by itself. Check for updates in Settings still works.",
       "warning": "Windows stops getting security fixes on its own, which leaves the PC open to known attacks. Check for updates by hand often, or switch this back off.",
       "needs_admin": true,

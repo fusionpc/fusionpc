@@ -95,6 +95,14 @@ pub fn clear(ctx: &egui::Context) {
     ctx.data_mut(|d| d.remove::<Chosen>(key()));
 }
 
+/// The title of the row a search chose that has not been drawn yet, so a page that narrows its
+/// list can make sure that row is in it.
+pub fn awaited(ctx: &egui::Context) -> Option<String> {
+    ctx.data(|d| d.get_temp::<Chosen>(key()))
+        .filter(|chosen| chosen.seen.is_none())
+        .map(|chosen| chosen.title)
+}
+
 /// The title of the row a search hit `label` (`Name · Page`) points at; a page has none.
 pub fn title_of(label: &str) -> Option<&str> {
     label.rsplit_once(" \u{b7} ").map(|(name, _)| name)
@@ -142,6 +150,25 @@ pub fn row(ui: &Ui, rect: Rect, title: &str, t: &Theme) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chosen_row_is_awaited_until_it_is_drawn() {
+        let ctx = egui::Context::default();
+        assert_eq!(awaited(&ctx), None);
+        choose(&ctx, "Clock in UTC");
+        assert_eq!(awaited(&ctx).as_deref(), Some("Clock in UTC"));
+        // Once its page has drawn it, it is no longer awaited.
+        let drawn = Chosen {
+            title: "Clock in UTC".into(),
+            asked: 0.0,
+            seen: Some(1.0),
+        };
+        ctx.data_mut(|d| d.insert_temp(key(), drawn));
+        assert_eq!(awaited(&ctx), None);
+        choose(&ctx, "Faster menus");
+        clear(&ctx);
+        assert_eq!(awaited(&ctx), None);
+    }
 
     #[test]
     fn a_setting_hit_names_its_row_and_a_page_hit_names_none() {

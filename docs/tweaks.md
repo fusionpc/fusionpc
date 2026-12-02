@@ -4,6 +4,13 @@
 
 Each optimization is a few registry values. Before one is switched on, FusionPC saves what was there; switching it off puts exactly that back. Nothing here removes a program or turns off a security feature.
 
+Each one has a risk level, from least to most:
+
+- **Cosmetic:** Changes only how Windows looks or where things are.
+- **Safe:** Changes how Windows behaves; nothing you rely on stops working.
+- **Moderate:** Something some people use stops working or works differently; its note says what.
+- **Caution:** Can leave the PC less protected, or cause trouble when used for the wrong reason. Never in a bundle.
+
 ## Explorer
 
 ### Show file extensions
@@ -11,6 +18,7 @@ Each optimization is a few registry values. Before one is switched on, FusionPC 
 Show .exe, .pdf and the rest in File Explorer, so a file cannot pretend to be something it is not.
 
 - **Id:** `show-file-extensions`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `HideFileExt` = 0 (number)
@@ -20,6 +28,7 @@ Show .exe, .pdf and the rest in File Explorer, so a file cannot pretend to be so
 Show files marked hidden in File Explorer.
 
 - **Id:** `show-hidden-files`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Good to know:** Protected system files stay hidden.
 - **Registry values it sets:**
@@ -30,6 +39,7 @@ Show files marked hidden in File Explorer.
 Use the complete right-click menu in Windows 11 instead of the short one with Show more options.
 
 - **Id:** `classic-context-menu`
+- **Risk:** Cosmetic
 - **Applies to:** Windows build 22000 and newer
 - **Good to know:** Takes effect after Explorer restarts or you sign out.
 - **Registry values it sets:**
@@ -41,6 +51,7 @@ Use the complete right-click menu in Windows 11 instead of the short one with Sh
 Start File Explorer on This PC, with your drives, instead of Home or Quick access.
 
 - **Id:** `open-explorer-to-this-pc`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `LaunchTo` = 1 (number)
@@ -50,6 +61,7 @@ Start File Explorer on This PC, with your drives, instead of Home or Quick acces
 Show the whole folder path in the File Explorer title instead of just the folder name.
 
 - **Id:** `full-path-in-title`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\CabinetState` → `FullPath` = 1 (number)
@@ -59,6 +71,7 @@ Show the whole folder path in the File Explorer title instead of just the folder
 Stop File Explorer from listing the files and folders you opened lately on its home page.
 
 - **Id:** `no-recent-in-quick-access`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Good to know:** This only hides the lists; it does not clear what Windows already remembers (see Privacy).
 - **Registry values it sets:**
@@ -70,6 +83,7 @@ Stop File Explorer from listing the files and folders you opened lately on its h
 Use the dark theme for Windows and apps.
 
 - **Id:** `dark-mode`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` → `AppsUseLightTheme` = 0 (number)
@@ -80,6 +94,7 @@ Use the dark theme for Windows and apps.
 Show the item count and selection size at the bottom of File Explorer.
 
 - **Id:** `show-status-bar`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `ShowStatusBar` = 1 (number)
@@ -89,6 +104,7 @@ Show the item count and selection size at the bottom of File Explorer.
 Show a check box on each file, for selecting several with the mouse alone.
 
 - **Id:** `explorer-check-boxes`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `AutoCheckSelect` = 1 (number)
@@ -98,6 +114,7 @@ Show a check box on each file, for selecting several with the mouse alone.
 Open each Explorer window on its own, so one that hangs does not take the others down.
 
 - **Id:** `explorer-separate-process`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Good to know:** Uses a little more memory.
 - **Registry values it sets:**
@@ -108,6 +125,7 @@ Open each Explorer window on its own, so one that hangs does not take the others
 Remove Cast to Device, Give access to and Include in library from the right-click menu.
 
 - **Id:** `tidy-context-menu`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Good to know:** Takes effect after Explorer restarts or you sign out.
 - **Registry values it sets:**
@@ -120,6 +138,7 @@ Remove Cast to Device, Give access to and Include in library from the right-clic
 Take Home and Gallery out of File Explorer's side pane, so it opens with your drives and folders.
 
 - **Id:** `hide-explorer-home-and-gallery`
+- **Risk:** Cosmetic
 - **Applies to:** Windows build 22621 and newer
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Classes\CLSID\{f874310e-b6b7-47dc-bc84-b9e6b38f5903}` → `System.IsPinnedToNameSpaceTree` = 0 (number)
@@ -130,6 +149,7 @@ Take Home and Gallery out of File Explorer's side pane, so it opens with your dr
 Open every folder with the same plain view instead of switching to a music or picture layout, which also opens big folders faster.
 
 - **Id:** `no-folder-type-discovery`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\Bags\AllFolders\Shell` → `FolderType` = "NotSpecified" (text)
@@ -139,6 +159,7 @@ Open every folder with the same plain view instead of switching to a music or pi
 Remove the small arrow Windows draws on shortcut icons, on the desktop and in folders.
 
 - **Id:** `no-shortcut-arrow`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Good to know:** Sign out to see it. FusionPC puts a transparent icon in ProgramData for it.
@@ -150,6 +171,7 @@ Remove the small arrow Windows draws on shortcut icons, on the desktop and in fo
 Take OneDrive out of File Explorer's side pane. OneDrive keeps syncing and its folder stays under your user folder.
 
 - **Id:** `hide-onedrive-in-explorer`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Good to know:** A OneDrive update can put it back; switch it on again then.
 - **Registry values it sets:**
@@ -160,6 +182,7 @@ Take OneDrive out of File Explorer's side pane. OneDrive keeps syncing and its f
 Put less space between files and folders in File Explorer, so more fit on screen, as in Windows 10.
 
 - **Id:** `explorer-compact-view`
+- **Risk:** Cosmetic
 - **Applies to:** Windows build 22000 and newer
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `UseCompactMode` = 1 (number)
@@ -169,6 +192,7 @@ Put less space between files and folders in File Explorer, so more fit on screen
 Open File Explorer's side pane down to the folder you are in, so you always see where it is.
 
 - **Id:** `explorer-expand-to-open-folder`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `NavPaneExpandToCurrentFolder` = 1 (number)
@@ -178,6 +202,7 @@ Open File Explorer's side pane down to the folder you are in, so you always see 
 Show the desktop's folders in File Explorer's side pane too (Control Panel, Recycle Bin, your user folder), as a full tree.
 
 - **Id:** `explorer-show-all-folders`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `NavPaneShowAllFolders` = 1 (number)
@@ -189,6 +214,7 @@ Show the desktop's folders in File Explorer's side pane too (Control Panel, Recy
 Add End task to the right-click menu of a taskbar button, to close a frozen app quickly.
 
 - **Id:** `end-task-in-taskbar`
+- **Risk:** Safe
 - **Applies to:** Windows build 22631 and newer
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings` → `TaskbarEndTask` = 1 (number)
@@ -198,6 +224,7 @@ Add End task to the right-click menu of a taskbar button, to close a frozen app 
 Align the Windows 11 taskbar icons and Start button to the left, like Windows 10.
 
 - **Id:** `taskbar-left`
+- **Risk:** Cosmetic
 - **Applies to:** Windows build 22000 and newer
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `TaskbarAl` = 0 (number)
@@ -207,6 +234,7 @@ Align the Windows 11 taskbar icons and Start button to the left, like Windows 10
 Remove the Task View button from the taskbar. Win+Tab still opens it.
 
 - **Id:** `hide-task-view`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `ShowTaskViewButton` = 0 (number)
@@ -216,6 +244,7 @@ Remove the Task View button from the taskbar. Win+Tab still opens it.
 Remove the search box from the taskbar. Pressing the Windows key and typing still searches.
 
 - **Id:** `hide-search-box`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Search` → `SearchboxTaskbarMode` = 0 (number)
@@ -225,6 +254,7 @@ Remove the search box from the taskbar. Pressing the Windows key and typing stil
 Add the seconds to the clock in the corner of the taskbar.
 
 - **Id:** `show-seconds-in-clock`
+- **Risk:** Cosmetic
 - **Applies to:** Windows build 22621 and newer
 - **Good to know:** Uses a little more power because the clock updates every second.
 - **Registry values it sets:**
@@ -235,6 +265,7 @@ Add the seconds to the clock in the corner of the taskbar.
 Give every open window its own labelled taskbar button, as in Windows 7, instead of grouping them under one icon.
 
 - **Id:** `never-combine-taskbar-buttons`
+- **Risk:** Cosmetic
 - **Applies to:** Windows build 22631 and newer
 - **Good to know:** Takes effect after Explorer restarts or you sign out.
 - **Registry values it sets:**
@@ -245,6 +276,7 @@ Give every open window its own labelled taskbar button, as in Windows 7, instead
 Remove the Recommended list of recent files and apps from the Start menu.
 
 - **Id:** `hide-start-recommended`
+- **Risk:** Cosmetic
 - **Applies to:** Windows build 22621 and newer
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `Start_IrisRecommendations` = 0 (number)
@@ -254,6 +286,7 @@ Remove the Recommended list of recent files and apps from the Start menu.
 Colour the taskbar and Start with your accent colour.
 
 - **Id:** `accent-on-taskbar`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Good to know:** Needs dark mode to show.
 - **Registry values it sets:**
@@ -264,9 +297,10 @@ Colour the taskbar and Start with your accent colour.
 Remove the Widgets board (news, weather, stocks) and its button from the taskbar.
 
 - **Id:** `no-widgets`
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
-- **Good to know:** Takes effect after signing out and in again.
+- **Good to know:** The Widgets board, with its news, weather and stocks, is gone until you switch this off. Takes effect after signing out and in again.
 - **Registry values it sets:**
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Dsh` → `AllowNewsAndInterests` = 0 (number)
 
@@ -275,6 +309,7 @@ Remove the Widgets board (news, weather, stocks) and its button from the taskbar
 Stop apps from putting counters and dots on their taskbar buttons (unread mail and the like).
 
 - **Id:** `taskbar-no-badges`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `TaskbarBadges` = 0 (number)
@@ -284,6 +319,7 @@ Stop apps from putting counters and dots on their taskbar buttons (unread mail a
 Show the taskbar on each monitor, not only the main one.
 
 - **Id:** `taskbar-on-all-displays`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Good to know:** Only matters with more than one display.
 - **Registry values it sets:**
@@ -294,6 +330,7 @@ Show the taskbar on each monitor, not only the main one.
 Show each window's taskbar button only on the monitor it is on.
 
 - **Id:** `taskbar-buttons-where-open`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Good to know:** Only matters with the taskbar on every display.
 - **Registry values it sets:**
@@ -304,6 +341,7 @@ Show each window's taskbar button only on the monitor it is on.
 Keep a separate, labelled button per window on the taskbars of other monitors too.
 
 - **Id:** `taskbar-never-combine-other-displays`
+- **Risk:** Cosmetic
 - **Applies to:** Windows build 22631 and newer
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `MMTaskbarGlomLevel` = 2 (number)
@@ -313,6 +351,7 @@ Keep a separate, labelled button per window on the taskbars of other monitors to
 Stop the sliver at the far right of the taskbar from hiding every window when clicked or touched.
 
 - **Id:** `taskbar-no-show-desktop-corner`
+- **Risk:** Cosmetic
 - **Applies to:** Windows build 22621 and newer
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `TaskbarSd` = 0 (number)
@@ -322,6 +361,7 @@ Stop the sliver at the far right of the taskbar from hiding every window when cl
 Stop Search from showing daily trivia, holidays and trending searches.
 
 - **Id:** `no-search-highlights`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\SearchSettings` → `IsDynamicSearchBoxEnabled` = 0 (number)
@@ -333,6 +373,7 @@ Stop Search from showing daily trivia, holidays and trending searches.
 Open menus after 100 ms instead of the default 400 ms.
 
 - **Id:** `faster-menus`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Good to know:** Takes effect after you sign out.
 - **Registry values it sets:**
@@ -343,6 +384,7 @@ Open menus after 100 ms instead of the default 400 ms.
 Windows waits a few seconds after sign-in, and until it is idle, before starting your startup apps. This starts them right away.
 
 - **Id:** `no-startup-delay`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Good to know:** Takes effect after you sign out. On a slow or older PC, Windows can feel sluggish for the first minute after sign-in.
 - **Registry values it sets:**
@@ -354,6 +396,7 @@ Windows waits a few seconds after sign-in, and until it is idle, before starting
 Solid taskbar, Start and window backgrounds. Uses a little less graphics power.
 
 - **Id:** `no-transparency`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` → `EnableTransparency` = 0 (number)
@@ -363,6 +406,7 @@ Solid taskbar, Start and window backgrounds. Uses a little less graphics power.
 Stop Xbox Game Bar from recording in the background while you play.
 
 - **Id:** `no-game-recording`
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Good to know:** Game Bar clips and screenshots (Win+Alt+R) stop working.
 - **Registry values it sets:**
@@ -374,6 +418,7 @@ Stop Xbox Game Bar from recording in the background while you play.
 Windows snap open and closed instead of sliding, which feels quicker.
 
 - **Id:** `no-window-animations`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Good to know:** Takes effect after you sign out.
 - **Registry values it sets:**
@@ -384,6 +429,7 @@ Windows snap open and closed instead of sliding, which feels quicker.
 Close stuck apps after 2 seconds instead of 5 and 20 when shutting down or signing out.
 
 - **Id:** `faster-shutdown`
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Good to know:** An app that is slow to save may lose unsaved work when you shut down. Save first. Takes effect after you sign out.
 - **Registry values it sets:**
@@ -396,6 +442,7 @@ Close stuck apps after 2 seconds instead of 5 and 20 when shutting down or signi
 Switch to the Adjust for best performance profile: fewer animations, no fading or shadows in lists, no taskbar animations.
 
 - **Id:** `visual-effects-performance`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Good to know:** Sign out and back in to see all of it. Fonts stay smooth.
 - **Registry values it sets:**
@@ -409,6 +456,7 @@ Switch to the Adjust for best performance profile: fewer animations, no fading o
 Apps only work while you use them, which saves memory and battery.
 
 - **Id:** `no-background-apps`
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Good to know:** Mail and chat apps stop notifying you while closed.
 - **Registry values it sets:**
@@ -421,6 +469,7 @@ Apps only work while you use them, which saves memory and battery.
 Stop Windows from showing suggested apps in Start, tips on the lock screen and promotions in Settings.
 
 - **Id:** `no-suggestions`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager` → `SubscribedContent-338388Enabled` = 0 (number)
@@ -438,6 +487,7 @@ Stop Windows from showing suggested apps in Start, tips on the lock screen and p
 Stop apps from using a personal ID to show you targeted ads.
 
 - **Id:** `no-advertising-id`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo` → `Enabled` = 0 (number)
@@ -447,6 +497,7 @@ Stop apps from using a personal ID to show you targeted ads.
 Stop Start search from sending what you type to the web for suggestions.
 
 - **Id:** `no-web-search-in-start`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Good to know:** Also hides the small search highlights picture in the taskbar search box. Sign out and back in to see a change either way. Needs administrator rights, because Windows protects policy settings.
@@ -458,6 +509,7 @@ Stop Start search from sending what you type to the web for suggestions.
 Stop Windows from using your diagnostic data to suggest tips, ads and recommendations.
 
 - **Id:** `no-tailored-experiences`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Privacy` → `TailoredExperiencesWithDiagnosticDataEnabled` = 0 (number)
@@ -467,6 +519,7 @@ Stop Windows from using your diagnostic data to suggest tips, ads and recommenda
 Stop Windows from asking how it is doing.
 
 - **Id:** `no-feedback-prompts`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Siuf\Rules` → `NumberOfSIUFInPeriod` = 0 (number)
@@ -476,6 +529,7 @@ Stop Windows from asking how it is doing.
 Stop Windows from keeping count of which apps you launch to rank Start and search results.
 
 - **Id:** `no-app-launch-tracking`
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Good to know:** The Most used list in Start stops updating, and so does Last used in Applications, Installed apps, unless FusionPC runs as administrator.
 - **Registry values it sets:**
@@ -486,6 +540,7 @@ Stop Windows from keeping count of which apps you launch to rank Start and searc
 Stop websites from reading the list of languages you have installed.
 
 - **Id:** `no-language-tracking`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Control Panel\International\User Profile` → `HttpAcceptLanguageOptOut` = 1 (number)
@@ -495,6 +550,7 @@ Stop websites from reading the list of languages you have installed.
 Stop Windows from recording and uploading the apps and files you used (Timeline).
 
 - **Id:** `no-activity-history`
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Good to know:** Needs administrator rights. Apps that resume where you left off on another device stop doing so.
@@ -508,6 +564,7 @@ Stop Windows from recording and uploading the apps and files you used (Timeline)
 Ask Windows to send only the required diagnostic data to Microsoft.
 
 - **Id:** `minimal-diagnostics`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Good to know:** Needs administrator rights. Home and Pro editions still send the basic required level; this asks for the least Windows allows.
@@ -519,6 +576,7 @@ Ask Windows to send only the required diagnostic data to Microsoft.
 Stop Windows from sending what you say to Microsoft for cloud speech recognition.
 
 - **Id:** `no-online-speech`
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Good to know:** Voice typing and Cortana-style features that need the cloud stop working; offline dictation still works.
 - **Registry values it sets:**
@@ -529,6 +587,7 @@ Stop Windows from sending what you say to Microsoft for cloud speech recognition
 Stop Windows from collecting what you write and type to personalise suggestions.
 
 - **Id:** `no-inking-personalization`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\InputPersonalization` → `RestrictImplicitInkCollection` = 1 (number)
@@ -539,6 +598,7 @@ Stop Windows from collecting what you write and type to personalise suggestions.
 Stop apps from asking where this PC is. Maps and weather lose automatic location.
 
 - **Id:** `no-location-for-apps`
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Good to know:** Find My Device and apps that need your position will ask you to switch it back on.
 - **Registry values it sets:**
@@ -549,9 +609,10 @@ Stop apps from asking where this PC is. Maps and weather lose automatic location
 Stop Windows from recording your clicks and screens as steps.
 
 - **Id:** `no-steps-recorder`
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
-- **Good to know:** Needs administrator rights.
+- **Good to know:** Steps Recorder no longer records, for anyone on this PC. Needs administrator rights.
 - **Registry values it sets:**
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\AppCompat` → `DisableUAR` = 1 (number)
 
@@ -560,7 +621,9 @@ Stop Windows from recording your clicks and screens as steps.
 Remove the eye button that shows a password while you type it.
 
 - **Id:** `no-password-reveal`
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
+- **Good to know:** You can no longer look at a password while you type it to check it.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Windows\CredUI` → `DisablePasswordReveal` = 1 (number)
 
@@ -569,6 +632,7 @@ Remove the eye button that shows a password while you type it.
 Download Windows updates only from Microsoft, and do not upload them to other PCs on the internet.
 
 - **Id:** `no-update-sharing`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Good to know:** Needs administrator rights.
@@ -580,6 +644,7 @@ Download Windows updates only from Microsoft, and do not upload them to other PC
 Stop syncing themes, passwords and settings with your Microsoft account.
 
 - **Id:** `no-settings-sync`
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Good to know:** Needs administrator rights.
@@ -592,6 +657,7 @@ Stop syncing themes, passwords and settings with your Microsoft account.
 Stop apps from using the camera.
 
 - **Id:** `no-camera-for-apps`
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Good to know:** Video calls ask you to switch it back on.
 - **Registry values it sets:**
@@ -602,6 +668,7 @@ Stop apps from using the camera.
 Stop apps from using the microphone.
 
 - **Id:** `no-microphone-for-apps`
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Good to know:** Calls and voice typing ask you to switch it back on.
 - **Registry values it sets:**
@@ -612,6 +679,7 @@ Stop apps from using the microphone.
 Stop apps from reading your account details, calendar, contacts and messages.
 
 - **Id:** `no-personal-data-for-apps`
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userAccountInformation` → `Value` = "Deny" (text)
@@ -624,6 +692,7 @@ Stop apps from reading your account details, calendar, contacts and messages.
 Stop Windows from running programs a PC maker hid in the firmware (the Windows Platform Binary Table), which reinstall themselves after a reset.
 
 - **Id:** `no-wpbt`
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Registry values it sets:**
@@ -634,6 +703,7 @@ Stop Windows from running programs a PC maker hid in the firmware (the Windows P
 Stop Windows from downloading device pictures and makers' apps (Razer, Logitech and others) when you plug something in.
 
 - **Id:** `no-device-companion-apps`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Registry values it sets:**
@@ -644,6 +714,7 @@ Stop Windows from downloading device pictures and makers' apps (Razer, Logitech 
 Stop Windows from installing promoted apps and games (Candy Crush and the like) on its own.
 
 - **Id:** `no-consumer-features`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Good to know:** Windows honours this policy fully on Enterprise and Education; on Home and Pro it reduces the suggestions.
@@ -655,6 +726,7 @@ Stop Windows from installing promoted apps and games (Candy Crush and the like) 
 Stop the Recommended list in Start from suggesting websites based on what you browse.
 
 - **Id:** `no-website-suggestions-in-start`
+- **Risk:** Safe
 - **Applies to:** Windows build 22000 and newer
 - **Needs administrator rights:** yes
 - **Good to know:** Needs administrator rights, because Windows protects policy settings.
@@ -668,9 +740,10 @@ Stop the Recommended list in Start from suggesting websites based on what you br
 Make Shut down really shut Windows down, which clears stuck problems and makes updates apply cleanly. Starting takes a few seconds longer.
 
 - **Id:** `no-fast-startup`
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
-- **Good to know:** Needs administrator rights.
+- **Good to know:** Starting the PC after Shut down takes a little longer, as Windows starts from scratch. Needs administrator rights.
 - **Registry values it sets:**
   - `HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Power` → `HiberbootEnabled` = 0 (number)
 
@@ -679,6 +752,7 @@ Make Shut down really shut Windows down, which clears stuck problems and makes u
 Stop the Sticky Keys, Filter Keys and Toggle Keys pop-ups that appear when Shift is pressed five times or held down.
 
 - **Id:** `no-sticky-keys-prompt`
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Good to know:** The features stay available in Settings; only the keyboard shortcuts that turn them on are disabled.
 - **Registry values it sets:**
@@ -691,6 +765,7 @@ Stop the Sticky Keys, Filter Keys and Toggle Keys pop-ups that appear when Shift
 Switch windows with the plain Windows 10 style Alt+Tab, without Edge tabs mixed in.
 
 - **Id:** `classic-alt-tab`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Good to know:** Takes effect after you sign out.
 - **Registry values it sets:**
@@ -701,6 +776,7 @@ Switch windows with the plain Windows 10 style Alt+Tab, without Edge tabs mixed 
 Go straight to the sign-in box, without the lock screen picture.
 
 - **Id:** `no-lock-screen`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Good to know:** Needs administrator rights.
@@ -712,6 +788,7 @@ Go straight to the sign-in box, without the lock screen picture.
 Show the sign-in background sharp instead of frosted.
 
 - **Id:** `no-sign-in-blur`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Good to know:** Needs administrator rights.
@@ -723,6 +800,7 @@ Show the sign-in background sharp instead of frosted.
 Windows creates only one restore point every 24 hours. This lets it create one before every change.
 
 - **Id:** `frequent-restore-points`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Good to know:** Needs administrator rights.
@@ -734,6 +812,7 @@ Windows creates only one restore point every 24 hours. This lets it create one b
 Show messages like "Applying user settings" while Windows starts and signs in, instead of only the spinning dots, so a slow step can be seen.
 
 - **Id:** `verbose-sign-in`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Registry values it sets:**
@@ -744,6 +823,7 @@ Show messages like "Applying user settings" while Windows starts and signs in, i
 When Windows stops with an error, show the technical details instead of only the sad face, so the cause can be looked up.
 
 - **Id:** `detailed-blue-screen`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Registry values it sets:**
@@ -755,6 +835,7 @@ When Windows stops with an error, show the technical details instead of only the
 Start with the number keys of the keypad on, every time you sign in.
 
 - **Id:** `num-lock-on`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Control Panel\Keyboard` → `InitialKeyboardIndicators` = "2" (text)
@@ -764,6 +845,7 @@ Start with the number keys of the keypad on, every time you sign in.
 Keep scrollbars full size in Settings and Windows apps instead of thin lines that appear only on hover.
 
 - **Id:** `scrollbars-always-visible`
+- **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Control Panel\Accessibility` → `DynamicScrollbars` = 0 (number)
@@ -773,7 +855,9 @@ Keep scrollbars full size in Settings and Windows apps instead of thin lines tha
 Stop windows from snapping to the sides and corners of the screen when dragged there.
 
 - **Id:** `no-window-snapping`
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
+- **Good to know:** Snap layouts and dragging a window to an edge or corner to fill part of the screen stop working.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Control Panel\Desktop` → `WindowArrangementActive` = "0" (text)
 
@@ -782,6 +866,7 @@ Stop windows from snapping to the sides and corners of the screen when dragged t
 Let programs that support it use paths longer than 260 characters, which developer tools and deep folders need.
 
 - **Id:** `long-paths`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Registry values it sets:**
@@ -792,6 +877,7 @@ Let programs that support it use paths longer than 260 characters, which develop
 Open Settings on System instead of its Home page of suggestions and promotions.
 
 - **Id:** `hide-settings-home`
+- **Risk:** Cosmetic
 - **Applies to:** Windows build 22631 and newer
 - **Needs administrator rights:** yes
 - **Registry values it sets:**
@@ -802,6 +888,7 @@ Open Settings on System instead of its Home page of suggestions and promotions.
 Keep the PC's hardware clock in UTC, as Linux does, so the time stops jumping when you switch between Windows and Linux.
 
 - **Id:** `clock-in-utc`
+- **Risk:** Caution
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Good to know:** Only for PCs that also start Linux. Restart afterwards.
@@ -813,6 +900,7 @@ Keep the PC's hardware clock in UTC, as Linux does, so the time stops jumping wh
 Let Windows clean up on its own when the drive runs low on space: temporary files, and files in the Recycle Bin for more than 30 days.
 
 - **Id:** `storage-sense-on`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Good to know:** Files in Downloads are never touched unless you choose that in Windows' Storage settings.
 - **Registry values it sets:**
@@ -823,6 +911,7 @@ Let Windows clean up on its own when the drive runs low on space: temporary file
 Skip Microsoft Edge's first-run welcome screens and hide Microsoft Rewards offers.
 
 - **Id:** `quiet-edge-start`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Good to know:** Restart Edge to see a change. Needs administrator rights, because Windows protects policy settings.
@@ -837,6 +926,7 @@ Skip Microsoft Edge's first-run welcome screens and hide Microsoft Rewards offer
 Let Windows prioritise a game you are playing and hold back updates and notifications while you play.
 
 - **Id:** `game-mode-on`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\GameBar` → `AutoGameModeEnabled` = 1 (number)
@@ -847,6 +937,7 @@ Let Windows prioritise a game you are playing and hold back updates and notifica
 Let the graphics card manage its own memory scheduling, which can lower latency in games on supported hardware.
 
 - **Id:** `gpu-scheduling`
+- **Risk:** Moderate
 - **Applies to:** Windows build 19041 and newer
 - **Needs administrator rights:** yes
 - **Good to know:** Needs a recent graphics card and driver. Restart to apply. Switch it off if a game misbehaves.
@@ -858,6 +949,7 @@ Let the graphics card manage its own memory scheduling, which can lower latency 
 Move the pointer the same distance however fast the mouse moves ("Enhance pointer precision" off), which games and drawing prefer.
 
 - **Id:** `no-mouse-acceleration`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Good to know:** Takes effect after signing out and in again.
 - **Registry values it sets:**
@@ -872,6 +964,7 @@ Move the pointer the same distance however fast the mouse moves ("Enhance pointe
 Stop the full-screen suggestions to finish setting up Windows after updates.
 
 - **Id:** `no-welcome-experience`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement` → `ScoobeSystemSettingEnabled` = 0 (number)
@@ -883,6 +976,7 @@ Stop the full-screen suggestions to finish setting up Windows after updates.
 Stop Recall from taking and keeping pictures of your screen to search later.
 
 - **Id:** `no-recall-snapshots`
+- **Risk:** Moderate
 - **Applies to:** Windows build 26100 and newer
 - **Needs administrator rights:** yes
 - **Good to know:** Recall is only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. Snapshots already saved stay until you delete them in Settings > Privacy & security > Recall & snapshots.
@@ -894,6 +988,7 @@ Stop Recall from taking and keeping pictures of your screen to search later.
 Stop Click to Do from looking at what is on your screen to suggest actions.
 
 - **Id:** `no-click-to-do`
+- **Risk:** Moderate
 - **Applies to:** Windows build 26100 and newer
 - **Needs administrator rights:** yes
 - **Good to know:** Only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings.
@@ -905,6 +1000,7 @@ Stop Click to Do from looking at what is on your screen to suggest actions.
 Turn off the Copilot side panel built into Windows.
 
 - **Id:** `no-windows-copilot`
+- **Risk:** Moderate
 - **Applies to:** Windows build 22621 and newer
 - **Needs administrator rights:** yes
 - **Good to know:** The newer Copilot is an app: remove it on the Applications page. Sign out and back in to see a change. Needs administrator rights, because Windows protects policy settings.
@@ -916,6 +1012,7 @@ Turn off the Copilot side panel built into Windows.
 Remove the Copilot button from the taskbar.
 
 - **Id:** `hide-copilot-button`
+- **Risk:** Cosmetic
 - **Applies to:** Windows build 22621 and newer
 - **Good to know:** Newer versions of Windows manage this button in Settings instead.
 - **Registry values it sets:**
@@ -926,6 +1023,7 @@ Remove the Copilot button from the taskbar.
 Hide Copilot in Microsoft Edge and stop it from reading the page you are on.
 
 - **Id:** `no-copilot-in-edge`
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Good to know:** This hides Edge's whole sidebar, which holds Copilot. Restart Edge to see a change. Needs administrator rights, because Windows protects policy settings.
@@ -938,6 +1036,7 @@ Hide Copilot in Microsoft Edge and stop it from reading the page you are on.
 Remove Cocreator, Image Creator and Generative fill from Paint. Drawing and editing stay as they are.
 
 - **Id:** `no-ai-in-paint`
+- **Risk:** Moderate
 - **Applies to:** Windows build 22000 and newer
 - **Needs administrator rights:** yes
 - **Good to know:** For everyone on this PC. Needs administrator rights.
@@ -951,6 +1050,7 @@ Remove Cocreator, Image Creator and Generative fill from Paint. Drawing and edit
 Remove Rewrite, Summarize and the other AI features from Notepad.
 
 - **Id:** `no-ai-in-notepad`
+- **Risk:** Moderate
 - **Applies to:** Windows build 22000 and newer
 - **Needs administrator rights:** yes
 - **Good to know:** For everyone on this PC. Needs administrator rights.
@@ -962,6 +1062,7 @@ Remove Rewrite, Summarize and the other AI features from Notepad.
 Stop Windows from showing the screen that offers to set up and pin Microsoft 365 Copilot.
 
 - **Id:** `no-copilot-setup-screen`
+- **Risk:** Safe
 - **Applies to:** Windows build 22000 and newer
 - **Needs administrator rights:** yes
 - **Good to know:** Needs administrator rights, because Windows protects policy settings.
@@ -975,6 +1076,7 @@ Stop Windows from showing the screen that offers to set up and pin Microsoft 365
 Get the yearly feature update (a new version of Windows) 90 days after it comes out, once early problems are fixed. Monthly security fixes still come as usual.
 
 - **Id:** `feature-updates-later`
+- **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Good to know:** For Windows Pro, Education and Enterprise; Windows Home ignores it.
@@ -987,6 +1089,7 @@ Get the yearly feature update (a new version of Windows) 90 days after it comes 
 Windows waits for you to restart after installing updates instead of restarting by itself while someone is signed in.
 
 - **Id:** `no-restart-while-signed-in`
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Good to know:** Restart now and then so updates can finish.
@@ -998,6 +1101,7 @@ Windows waits for you to restart after installing updates instead of restarting 
 Windows no longer downloads or installs updates by itself. Check for updates in Settings still works.
 
 - **Id:** `no-automatic-updates`
+- **Risk:** Caution
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Not recommended:** Windows stops getting security fixes on its own, which leaves the PC open to known attacks. Check for updates by hand often, or switch this back off.

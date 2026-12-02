@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use crate::registry::{Registry, SystemRegistry};
-use crate::tweaks::{self, State};
+use crate::tweaks::{self, Risk, State};
 
 /// One optimization and whether it is switched on here.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,6 +19,8 @@ pub struct Entry {
     /// What the person gives up, when there is something to know.
     pub note: Option<String>,
     pub group: String,
+    /// How much it can cost the person.
+    pub risk: Risk,
     pub state: State,
     pub needs_admin: bool,
     /// Switched just now, and its note says it only shows after a restart or a sign-out.
@@ -67,6 +69,7 @@ pub fn read() -> Vec<Entry> {
                 description: tweak.description.to_string(),
                 note: tweak.note.map(str::to_string),
                 group: tweak.group.to_string(),
+                risk: tweak.risk,
                 state,
                 needs_admin: tweak.needs_admin,
                 restart_pending: false,
@@ -75,6 +78,52 @@ pub fn read() -> Vec<Entry> {
             }
         })
         .collect()
+}
+
+/// Which optimizations the page lists, by risk. Only narrows the list; nothing is switched.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Show {
+    #[default]
+    Everything,
+    /// Cosmetic and Safe.
+    SafeOnly,
+    /// Everything but Caution.
+    NoCaution,
+}
+
+impl Show {
+    /// In the order the drop-down lists them.
+    pub const ALL: [Show; 3] = [Show::Everything, Show::SafeOnly, Show::NoCaution];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Show::Everything => "Every risk",
+            Show::SafeOnly => "Safe and cosmetic",
+            Show::NoCaution => "All but Caution",
+        }
+    }
+
+    /// The highest risk this choice lists.
+    pub fn highest(self) -> Risk {
+        match self {
+            Show::Everything => Risk::Caution,
+            Show::SafeOnly => Risk::Safe,
+            Show::NoCaution => Risk::Moderate,
+        }
+    }
+
+    pub fn admits(self, risk: Risk) -> bool {
+        risk <= self.highest()
+    }
+}
+
+/// What a setting's risk says beside its switch: nothing for Safe, which most are, so the
+/// others stand out.
+pub fn risk_status(risk: Risk) -> &'static str {
+    match risk {
+        Risk::Safe => "",
+        other => other.label(),
+    }
 }
 
 pub fn subtitle(entries: &[Entry]) -> String {
@@ -253,6 +302,7 @@ mod tests {
             description: tweak.description.into(),
             note: None,
             group: tweak.group.into(),
+            risk: tweak.risk,
             state: State::Off,
             needs_admin: false,
             restart_pending: false,
@@ -443,6 +493,7 @@ mod tests {
             description: "Gives games priority.".into(),
             note: note.map(str::to_string),
             group: "Gaming".into(),
+            risk: Risk::Safe,
             state,
             needs_admin,
             restart_pending: false,
@@ -482,5 +533,21 @@ mod tests {
             println!("{:<10?} [{}] {}", item.state, item.group, item.name);
         }
         assert!(!entries.is_empty());
+    }
+
+    #[test]
+    fn the_risk_choice_narrows_the_list_and_never_hides_safe_ones() {
+        assert_eq!(Show::default(), Show::Everything);
+        for risk in Risk::ALL {
+            assert!(Show::Everything.admits(risk));
+        }
+        assert!(Show::SafeOnly.admits(Risk::Cosmetic) && Show::SafeOnly.admits(Risk::Safe));
+        assert!(!Show::SafeOnly.admits(Risk::Moderate));
+        assert!(Show::NoCaution.admits(Risk::Moderate) && !Show::NoCaution.admits(Risk::Caution));
+        let labels: Vec<&str> = Show::ALL.iter().map(|s| s.label()).collect();
+        assert_eq!(labels.len(), 3);
+        assert!(labels.iter().all(|l| !l.is_empty()));
+        assert_eq!(risk_status(Risk::Safe), "");
+        assert_eq!(risk_status(Risk::Caution), "Caution");
     }
 }

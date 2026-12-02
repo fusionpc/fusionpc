@@ -1667,8 +1667,12 @@ pub fn about_system(json: bool) -> Result<(), String> {
 
 #[derive(Subcommand)]
 pub enum TweakCommand {
-    /// List the optimizations and whether each is on.
-    List,
+    /// List the optimizations, whether each is on, and its risk.
+    List {
+        /// List only those up to this risk (cosmetic, safe, moderate, caution).
+        #[arg(long, value_enum)]
+        risk: Option<RiskArg>,
+    },
     /// Switch one on (what it replaces is saved first).
     On { id: String },
     /// Switch one off, restoring what was there before.
@@ -1685,6 +1689,27 @@ pub enum TweakCommand {
     },
 }
 
+/// A risk level on the command line, least first.
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub enum RiskArg {
+    Cosmetic,
+    Safe,
+    Moderate,
+    Caution,
+}
+
+impl RiskArg {
+    fn level(self) -> fusionpc_core::tweaks::Risk {
+        use fusionpc_core::tweaks::Risk;
+        match self {
+            RiskArg::Cosmetic => Risk::Cosmetic,
+            RiskArg::Safe => Risk::Safe,
+            RiskArg::Moderate => Risk::Moderate,
+            RiskArg::Caution => Risk::Caution,
+        }
+    }
+}
+
 fn tweak_dir() -> Result<PathBuf, String> {
     std::env::var_os("APPDATA")
         .map(|a| PathBuf::from(a).join("FusionPC"))
@@ -1696,9 +1721,13 @@ pub fn tweaks(command: &TweakCommand) -> Result<(), String> {
     let reg = SystemRegistry;
     let build = fusionpc_core::system::read_here().build;
     match command {
-        TweakCommand::List => {
+        TweakCommand::List { risk } => {
+            let highest = risk.map_or(tweaks::Risk::Caution, RiskArg::level);
             let mut group = "";
-            for tweak in tweaks::available(build) {
+            for tweak in tweaks::available(build)
+                .into_iter()
+                .filter(|t| t.risk <= highest)
+            {
                 if tweak.group != group {
                     group = tweak.group;
                     println!("\n{group}");
@@ -1718,7 +1747,12 @@ pub fn tweaks(command: &TweakCommand) -> Result<(), String> {
                 } else {
                     ""
                 };
-                println!("  {state} {:<28} {}{admin}{warned}", tweak.id, tweak.name);
+                println!(
+                    "  {state} {:<8} {:<28} {}{admin}{warned}",
+                    tweak.risk.label(),
+                    tweak.id,
+                    tweak.name
+                );
             }
             Ok(())
         }
