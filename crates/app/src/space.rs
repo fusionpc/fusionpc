@@ -84,6 +84,8 @@ pub struct SpacePage {
     watched: Option<std::time::Instant>,
     /// Whether the folder was analyzed once on opening; the page lives for the session.
     started: bool,
+    /// Where the folder looked at is remembered for next time; `None` keeps nothing.
+    settings: Option<PathBuf>,
     /// The Largest files table's order; biggest first until a heading is pressed.
     sorted: Sorted,
     /// Each file type's icon by lower-case extension, read once; `None` when Windows gave none.
@@ -113,6 +115,7 @@ impl Default for SpacePage {
             picker: Default::default(),
             watched: None,
             started: false,
+            settings: fusionpc_core::appsettings::default_path(),
             sorted: Sorted::by(BY_SIZE),
             icons: HashMap::new(),
         }
@@ -154,12 +157,7 @@ impl SpacePage {
         let Some((folder, cancel)) = spacepage::begin(&mut self.state) else {
             return;
         };
-        // Remembered for next time, as the WinUI app does.
-        if let Some(path) = fusionpc_core::appsettings::default_path() {
-            let mut settings = fusionpc_core::appsettings::load(&path);
-            settings.space_folder = Some(self.state.folder.clone());
-            let _ = fusionpc_core::appsettings::save(&path, &settings);
-        }
+        self.remember();
         let (send, receive) = channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
@@ -167,6 +165,16 @@ impl SpacePage {
             ctx.request_repaint();
         });
         self.measuring = Some(receive);
+    }
+
+    /// Keeps the folder looked at for next time, as the WinUI app does.
+    fn remember(&self) {
+        let Some(path) = &self.settings else {
+            return;
+        };
+        let mut settings = fusionpc_core::appsettings::load(path);
+        settings.space_folder = Some(self.state.folder.clone());
+        let _ = fusionpc_core::appsettings::save(path, &settings);
     }
 
     /// Measures the folder shown in the background when it was shown from inside another, so its
@@ -194,23 +202,29 @@ impl SpacePage {
 
     /// Goes to `folder`, from what was measured if it can, else by measuring it.
     fn open(&mut self, ctx: &egui::Context, folder: &Path) {
+        if self.state.running {
+            return;
+        }
         if spacepage::go(&mut self.state, folder) {
             self.analyze(ctx);
+        } else {
+            self.remember();
         }
     }
 
-    /// Goes back (or `forward`) a folder. Returns whether there was one to go to.
+    /// Goes back (or `forward`) a folder. Returns whether there is one to go to, even while
+    /// measuring, when it waits: Back then stays on this page.
     fn step(&mut self, ctx: &egui::Context, forward: bool) -> bool {
-        let can = if forward {
-            self.state.history.can_forward()
-        } else {
-            self.state.history.can_back()
-        };
-        if !can || self.state.running {
+        if self.state.history.next(forward).is_none() {
             return false;
+        }
+        if self.state.running {
+            return true;
         }
         if spacepage::step(&mut self.state, forward) {
             self.analyze(ctx);
+        } else {
+            self.remember();
         }
         true
     }
@@ -436,30 +450,36 @@ impl SpacePage {
                         }
                     });
                     ui.add_space(8.0);
-                    // The path, each folder in it a place to go; the last is the one shown.
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        let crumbs = spacepage::crumbs(&here);
-                        let last = crumbs.len().saturating_sub(1);
-                        for (i, (label, path)) in crumbs.into_iter().enumerate() {
-                            if i > 0 {
-                                text.label(ui, "\u{203a}", Role::Subtitle, quiet, None);
-                            }
-                            if i == last {
-                                text.label(ui, &label, Role::Subtitle, ink, None);
-                            } else {
-                                let said = format!("Go to {}", path.display());
-                                if Button::new(&label)
-                                    .spoken(&said)
-                                    .enabled(!running)
-                                    .show(ui, text, t)
-                                    .clicked()
-                                {
-                                    go = Some(path);
+                    // The path, each folder in it a place to go; the last is the one shown. One
+                    // line that scrolls sideways when long, so the map below never moves.
+                    egui::ScrollArea::horizontal()
+                        .id_salt("space-path")
+                        .stick_to_right(true)
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                let crumbs = spacepage::crumbs(&here);
+                                let last = crumbs.len().saturating_sub(1);
+                                for (i, (label, path)) in crumbs.into_iter().enumerate() {
+                                    if i > 0 {
+                                        text.label(ui, "\u{203a}", Role::Subtitle, quiet, None);
+                                    }
+                                    if i == last {
+                                        text.label(ui, &label, Role::Subtitle, ink, None);
+                                    } else {
+                                        let said = format!("Go to {}", path.display());
+                                        if Button::new(&label)
+                                            .spoken(&said)
+                                            .enabled(!running)
+                                            .show(ui, text, t)
+                                            .clicked()
+                                        {
+                                            go = Some(path);
+                                        }
+                                    }
                                 }
-                            }
-                        }
-                    });
+                            })
+                        });
                     text.label(
                         ui,
                         &spacepage::summary(report, at),
@@ -481,14 +501,23 @@ impl SpacePage {
                         let said = "Each box is as big as what it holds. Blue boxes are folders: click one to look inside. Grey boxes are files.";
                         text.label(ui, said, Role::Body, quiet, Some(wrap));
                     }
-                    let details = spacepage::details(&self.state).cloned();
+                    // The report already copied when it was measured here, else one measured here in
+                    // the background.
+                    let measured_here = (at > 0)
+                        .then(|| spacepage::details(&self.state).cloned())
+                        .flatten();
+                    let details = if at == 0 {
+                        Some(report)
+                    } else {
+                        measured_here.as_ref()
+                    };
                     if details.is_none() {
                         ui.add_space(8.0);
                         let said =
                             "Measuring this folder's kinds of file and largest files\u{2026}";
                         text.label(ui, said, Role::Body, quiet, Some(wrap));
                     }
-                    let report = details.as_ref().unwrap_or(report);
+                    let report = details.unwrap_or(report);
                     if details.is_some() && !report.kinds.is_empty() {
                         heading(ui, text, t, "By kind of file");
                         kinds_card(ui, text, t, report);
@@ -982,6 +1011,164 @@ mod tests {
         // By folder: C:\a, C:\b, C:\c.
         sort_files(&mut files, Sorted::by(3));
         assert_eq!(names(&files), ["Big.iso", "small.txt", "unknown.bin"]);
+    }
+
+    /// A folder of its own under the temporary folder, removed when dropped.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let nanos = SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos());
+            let dir = std::env::temp_dir().join(format!(
+                "fusionpc-space-{name}-{}-{nanos}",
+                std::process::id()
+            ));
+            Self(dir)
+        }
+
+        fn write(&self, relative: &str, bytes: usize) {
+            let path = self.0.join(relative);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("folder");
+            std::fs::write(path, vec![0u8; bytes]).expect("file");
+        }
+    }
+
+    impl Drop for Scratch {
+        // Test-only: removes the scratch folder this test made under the temporary folder.
+        // `remove_dir_all` does not follow junctions, so a link inside it is removed, not its
+        // target.
+        #[allow(clippy::disallowed_methods)]
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// The page with `root` measured and shown, keeping nothing in the settings.
+    fn page_at(root: &Path) -> SpacePage {
+        let mut page = SpacePage {
+            settings: None,
+            started: true,
+            ..SpacePage::default()
+        };
+        page.state.reserves_loaded = true;
+        page.state.folder = root.to_string_lossy().into_owned();
+        let report = spacepage::analyze(root, &AtomicBool::new(false));
+        spacepage::arrived(&mut page.state, report);
+        page
+    }
+
+    /// One frame of the page; returns what a screen reader hears of it.
+    fn frame(page: &mut SpacePage, ctx: &egui::Context) -> Vec<String> {
+        ctx.enable_accesskit();
+        let t = Theme::light(crate::theme::WINDOWS_BLUE);
+        let mut text = Text::new();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 1400.0))),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            let _ = page.show(ui, &mut text, &t);
+        });
+        out.textures_delta.clear();
+        let tree = out.platform_output.accesskit_update.expect("a tree");
+        tree.nodes
+            .iter()
+            .filter_map(|(_, n)| n.label().or(n.value()).map(str::to_string))
+            .collect()
+    }
+
+    /// Waits for the background measuring of the folder shown, then draws it.
+    fn filled(page: &mut SpacePage, ctx: &egui::Context) -> Vec<String> {
+        for _ in 0..500 {
+            if spacepage::details(&page.state).is_some() {
+                break;
+            }
+            let _ = frame(page, ctx);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        frame(page, ctx)
+    }
+
+    #[test]
+    fn a_folder_opens_from_the_map_and_back_and_forward_return() {
+        let dir = Scratch::new("map");
+        dir.write("big/inner/a.bin", 4000);
+        dir.write("big/b.bin", 3000);
+        dir.write("c.bin", 1000);
+        let root = dir.0.clone();
+        let big = root.join("big");
+        let ctx = egui::Context::default();
+        let mut page = page_at(&root);
+        let said = frame(&mut page, &ctx);
+        assert!(
+            said.iter()
+                .any(|l| l == "By kind of file" || l == "Largest files")
+        );
+        assert!(!page.step_folder(&ctx, false), "nothing to go back to");
+
+        page.open(&ctx, &big);
+        assert!(!page.state.running, "shown from what was measured");
+        assert_eq!(spacepage::here(&page.state), Some(big.clone()));
+        let said = frame(&mut page, &ctx);
+        assert!(
+            said.iter().any(|l| l.starts_with("Measuring this folder")),
+            "{said:?}"
+        );
+        assert!(page.filling.is_some(), "its details are measured");
+        let said = filled(&mut page, &ctx);
+        assert!(said.iter().any(|l| l == "Largest files"), "{said:?}");
+        assert!(page.filling.is_none());
+        assert!(
+            said.iter()
+                .any(|l| l == &format!("Go to {}", root.display()))
+        );
+
+        assert!(page.step_folder(&ctx, false));
+        assert_eq!(spacepage::here(&page.state), Some(root.clone()));
+        assert!(page.step_folder(&ctx, true));
+        assert_eq!(spacepage::here(&page.state), Some(big));
+        let _ = frame(&mut page, &ctx);
+    }
+
+    #[test]
+    fn back_while_measuring_stays_on_the_page_and_waits() {
+        let dir = Scratch::new("busy");
+        dir.write("a/x.bin", 10);
+        let root = dir.0.clone();
+        let ctx = egui::Context::default();
+        let mut page = page_at(&root);
+        page.open(&ctx, &root.join("a"));
+        page.state.running = true;
+        assert!(page.step_folder(&ctx, false), "taken, so the shell stays");
+        assert_eq!(spacepage::here(&page.state), Some(root.join("a")));
+        page.open(&ctx, &root);
+        assert_eq!(spacepage::here(&page.state), Some(root.join("a")));
+        page.state.running = false;
+        assert!(!page.step_folder(&ctx, true), "nothing ahead");
+    }
+
+    #[test]
+    fn a_folder_not_measured_is_measured_and_shown() {
+        let dir = Scratch::new("above");
+        dir.write("a/x.bin", 10);
+        let root = dir.0.clone();
+        let ctx = egui::Context::default();
+        let mut page = page_at(&root.join("a"));
+        page.open(&ctx, &root);
+        assert!(page.state.running, "above what was measured");
+        for _ in 0..500 {
+            let _ = frame(&mut page, &ctx);
+            if !page.state.running {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(spacepage::here(&page.state), Some(root.clone()));
+        assert!(page.state.history.can_back());
+        assert!(page.step_folder(&ctx, false));
+        assert_eq!(spacepage::here(&page.state), Some(root.join("a")));
     }
 
     #[test]

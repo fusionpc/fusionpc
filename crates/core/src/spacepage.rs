@@ -53,6 +53,24 @@ impl History {
         }
     }
 
+    /// Where Back (or `forward`) would go, without going.
+    pub fn next(&self, forward: bool) -> Option<&PathBuf> {
+        if forward {
+            self.forward.last()
+        } else {
+            self.back.last()
+        }
+    }
+
+    /// Goes back (or `forward`) from `here`.
+    fn take(&mut self, forward: bool, here: Option<PathBuf>) -> Option<PathBuf> {
+        if forward {
+            self.forward(here)
+        } else {
+            self.back(here)
+        }
+    }
+
     /// Where Back goes from `here`, which Forward then returns to.
     pub fn back(&mut self, here: Option<PathBuf>) -> Option<PathBuf> {
         let to = self.back.pop()?;
@@ -89,6 +107,9 @@ pub struct SpaceState {
     /// Folders measured before, newest first, for going back without measuring again.
     pub earlier: Vec<SpaceReport>,
     pub history: History,
+    /// Back (`Some(false)`) or Forward (`Some(true)`) waiting for its folder to be measured: the
+    /// history moves only once the measuring starts.
+    pub stepping: Option<bool>,
     /// Why Analyze did not start, or why Show or Recycle failed.
     pub problem: Option<String>,
     /// Index into [`SIZE_FILTERS`], and whether to list only files not changed for a year.
@@ -230,9 +251,16 @@ pub fn begin(state: &mut SpaceState) -> Option<(PathBuf, Arc<AtomicBool>)> {
     }
     state.note = None;
     state.asking = None;
+    let stepping = state.stepping.take();
     match folder_from(&state.folder) {
         Ok(folder) => {
-            state.history.visit(here(state), &folder);
+            let from = here(state);
+            match stepping {
+                Some(forward) => {
+                    state.history.take(forward, from);
+                }
+                None => state.history.visit(from, &folder),
+            }
             state.problem = None;
             state.folder = folder.to_string_lossy().into_owned();
             state.running = true;
@@ -271,16 +299,13 @@ pub fn arrived(state: &mut SpaceState, report: SpaceReport) {
     state.at = 0;
 }
 
-/// Keeps `report`, measured in the background for a folder looked at inside another: shown at
-/// once if that folder is still the one shown, else kept for later.
+/// Keeps `report`, measured in the background for a folder looked at inside another: its kinds
+/// and largest files are shown under the map, which stays as it is, and the folder box is left
+/// alone.
 pub fn filled(state: &mut SpaceState, report: SpaceReport) {
-    if here(state).as_deref() == Some(report.root.as_path()) {
-        arrived(state, report);
-    } else {
-        state.earlier.retain(|r| r.root != report.root);
-        state.earlier.insert(0, report);
-        state.earlier.truncate(EARLIER);
-    }
+    state.earlier.retain(|r| r.root != report.root);
+    state.earlier.insert(0, report);
+    state.earlier.truncate(EARLIER);
 }
 
 /// Shows `path` from what was measured, if it is there: the report measured at that folder
@@ -329,6 +354,7 @@ pub fn go(state: &mut SpaceState, path: &Path) -> bool {
     if state.running {
         return false;
     }
+    state.stepping = None;
     let from = here(state);
     let shown = show(state, path);
     if shown {
@@ -338,35 +364,43 @@ pub fn go(state: &mut SpaceState, path: &Path) -> bool {
 }
 
 /// Goes back (or `forward`) through the folders looked at. Returns whether the folder has to be
-/// measured again, which happens only once it is no longer kept.
+/// measured again, which happens only once it is no longer kept; the history then moves when
+/// the measuring starts, so a folder that cannot be opened stays where Back finds it.
 pub fn step(state: &mut SpaceState, forward: bool) -> bool {
     if state.running {
         return false;
     }
-    let from = here(state);
-    let to = if forward {
-        state.history.forward(from)
-    } else {
-        state.history.back(from)
-    };
-    let Some(to) = to else {
+    let Some(to) = state.history.next(forward).cloned() else {
         return false;
     };
-    !show(state, &to)
+    let from = here(state);
+    if show(state, &to) {
+        state.history.take(forward, from);
+        state.stepping = None;
+        false
+    } else {
+        state.stepping = Some(forward);
+        true
+    }
 }
 
-/// The folder shown when it was not measured itself (it is inside one that was): its kinds of
-/// file and largest files are measured in the background.
+/// The folder shown when it was not measured itself (it is inside one that was) and its kinds of
+/// file and largest files are not known yet: they are measured in the background.
 pub fn needs_details(state: &SpaceState) -> Option<PathBuf> {
-    if state.at == 0 || state.running {
+    if state.at == 0 || state.running || details(state).is_some() {
         return None;
     }
     here(state)
 }
 
-/// The report whose kinds and largest files belong to the folder shown.
+/// The report whose kinds and largest files belong to the folder shown: the one shown when it
+/// was measured there, else one measured there in the background.
 pub fn details(state: &SpaceState) -> Option<&SpaceReport> {
-    state.report.as_ref().filter(|_| state.at == 0)
+    if state.at == 0 {
+        return state.report.as_ref();
+    }
+    let here = here(state)?;
+    state.earlier.iter().find(|r| r.root == here)
 }
 
 /// Each folder in `path`, from the drive down, with where it is: `C:\`, `Users`, `you`.
@@ -472,12 +506,18 @@ pub fn summary(report: &SpaceReport, at: usize) -> String {
 
 /// The map's boxes for folder `at` of the tree: the biggest items that have any size.
 pub fn map_items(report: &SpaceReport, at: usize) -> Vec<Entry> {
-    let entries = if at == 0 {
-        report.entries.clone()
-    } else {
-        report.tree.entries(&report.root, at)
-    };
-    entries
+    if at == 0 {
+        return report
+            .entries
+            .iter()
+            .filter(|e| e.size > 0)
+            .take(MAP_ITEMS)
+            .cloned()
+            .collect();
+    }
+    report
+        .tree
+        .entries(&report.root, at)
         .into_iter()
         .filter(|e| e.size > 0)
         .take(MAP_ITEMS)
@@ -648,14 +688,24 @@ mod tests {
         assert!(!step(&mut state, true), "forward");
         assert_eq!(here(&state), Some(b.clone()));
 
-        // Its own measuring arrives: the kinds and largest files are now that folder's.
+        // Its own measuring arrives: the kinds and largest files are now that folder's, and the
+        // map stays as it was.
+        let map = |s: &SpaceState| -> Vec<(String, u64)> {
+            map_items(s.report.as_ref().expect("report"), s.at)
+                .into_iter()
+                .map(|e| (e.name, e.size))
+                .collect()
+        };
+        let map_before = map(&state);
+        let typed = "typed while it measured".to_string();
+        state.folder = typed.clone();
         filled(&mut state, measure(&b));
-        assert_eq!(state.at, 0);
-        assert_eq!(
-            state.report.as_ref().map(|r| r.root.clone()),
-            Some(b.clone())
-        );
-        assert!(details(&state).is_some() && needs_details(&state).is_none());
+        assert_eq!(state.folder, typed, "the folder box is left alone");
+        state.folder = b.to_string_lossy().into_owned();
+        assert_eq!(here(&state), Some(b.clone()));
+        assert_eq!(map(&state), map_before);
+        assert_eq!(details(&state).map(|r| r.root.clone()), Some(b.clone()));
+        assert!(needs_details(&state).is_none());
 
         // The folder above is in the one measured before, which was kept.
         assert!(!go(&mut state, &root.join("a")));
@@ -663,6 +713,65 @@ mod tests {
         assert!(!step(&mut state, false));
         assert_eq!(here(&state), Some(b));
         assert_eq!(state.at, 0, "back at the report measured there");
+    }
+
+    #[test]
+    fn back_to_a_folder_no_longer_kept_measures_it_and_forward_still_returns() {
+        let dir = crate::testutil::TempDir::new();
+        let folders: Vec<PathBuf> = (0..=EARLIER + 1)
+            .map(|i| {
+                dir.write(&format!("f{i}/x.bin"), 10);
+                dir.path().join(format!("f{i}"))
+            })
+            .collect();
+        let mut state = SpaceState::default();
+        for folder in &folders {
+            state.folder = folder.to_string_lossy().into_owned();
+            let (at, _) = begin(&mut state).expect("starts");
+            state.running = false;
+            arrived(&mut state, measure(&at));
+        }
+        let last = folders.last().expect("last").clone();
+        for folder in folders.iter().rev().skip(1) {
+            let kept = state.earlier.iter().any(|r| &r.root == folder);
+            let measure_again = step(&mut state, false);
+            assert_eq!(measure_again, !kept, "{}", folder.display());
+            if measure_again {
+                assert_eq!(state.stepping, Some(false));
+                assert_eq!(state.folder, folder.to_string_lossy());
+                let (at, _) = begin(&mut state).expect("starts");
+                state.running = false;
+                arrived(&mut state, measure(&at));
+            }
+            assert_eq!(here(&state).as_ref(), Some(folder));
+        }
+        assert!(!state.history.can_back());
+        // Forward goes all the way back to where Back started.
+        while state.history.can_forward() {
+            if step(&mut state, true) {
+                let (at, _) = begin(&mut state).expect("starts");
+                state.running = false;
+                arrived(&mut state, measure(&at));
+            }
+        }
+        assert_eq!(here(&state), Some(last));
+    }
+
+    #[test]
+    fn back_to_a_folder_that_cannot_be_opened_keeps_it_for_later() {
+        let dir = crate::testutil::TempDir::new();
+        dir.write("here/y.bin", 10);
+        let (gone, there) = (dir.path().join("gone"), dir.path().join("here"));
+        let mut state = SpaceState::default();
+        state.history.visit(Some(gone.clone()), &there);
+        arrived(&mut state, measure(&there));
+        // `gone` was never made: a drive taken out looks the same.
+        assert!(step(&mut state, false), "not kept, so measured");
+        assert!(begin(&mut state).is_none(), "it is not there");
+        assert!(state.problem.is_some());
+        assert_eq!(state.stepping, None);
+        assert_eq!(state.history.next(false), Some(&gone));
+        assert!(!state.history.can_forward());
     }
 
     #[test]
