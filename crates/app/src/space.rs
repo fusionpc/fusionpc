@@ -4,11 +4,17 @@
 //! below can be shown in Explorer or moved to the Recycle Bin after the one question. Measuring
 //! is read-only and runs in the background with Stop. Below the folder box, the space Windows
 //! keeps for itself (the hibernation file, reserved storage) has a switch each (administrator).
+//!
+//! Clicking a folder's box, Up, or a folder in the path above the map shows it at once from what
+//! was measured; Back and Forward (the buttons, Alt+Left and Alt+Right, the mouse's side buttons)
+//! go through the folders looked at. A folder shown from inside another one has its kinds of file
+//! and largest files measured in the background.
 
 use crate::theme::space::{self as map, FILE, FOLDER, FOLDER_HOVER};
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::atomic::Ordering;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::SystemTime;
 
@@ -67,6 +73,8 @@ fn kind_color(kind: Kind) -> Color32 {
 pub struct SpacePage {
     state: SpaceState,
     measuring: Option<Receiver<SpaceReport>>,
+    /// A folder shown from inside another, being measured for its kinds and largest files.
+    filling: Option<(PathBuf, Receiver<SpaceReport>, Arc<AtomicBool>)>,
     reserves: Option<Receiver<Reserves>>,
     switching: Option<Receiver<Result<String, String>>>,
     elevated: bool,
@@ -98,6 +106,7 @@ impl Default for SpacePage {
         Self {
             state,
             measuring: None,
+            filling: None,
             reserves: None,
             switching: None,
             elevated: fusionpc_win::is_elevated() == Some(true),
@@ -160,6 +169,58 @@ impl SpacePage {
         self.measuring = Some(receive);
     }
 
+    /// Measures the folder shown in the background when it was shown from inside another, so its
+    /// kinds of file and largest files are its own; one started for another folder is stopped.
+    fn fill(&mut self, ctx: &egui::Context) {
+        let wanted = spacepage::needs_details(&self.state);
+        if self.filling.as_ref().map(|(p, _, _)| p) == wanted.as_ref() {
+            return;
+        }
+        if let Some((_, _, cancel)) = self.filling.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        let Some(folder) = wanted else {
+            return;
+        };
+        let (send, receive) = channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (ctx, stop, at) = (ctx.clone(), cancel.clone(), folder.clone());
+        std::thread::spawn(move || {
+            let _ = send.send(spacepage::analyze(&at, &stop));
+            ctx.request_repaint();
+        });
+        self.filling = Some((folder, receive, cancel));
+    }
+
+    /// Goes to `folder`, from what was measured if it can, else by measuring it.
+    fn open(&mut self, ctx: &egui::Context, folder: &Path) {
+        if spacepage::go(&mut self.state, folder) {
+            self.analyze(ctx);
+        }
+    }
+
+    /// Goes back (or `forward`) a folder. Returns whether there was one to go to.
+    fn step(&mut self, ctx: &egui::Context, forward: bool) -> bool {
+        let can = if forward {
+            self.state.history.can_forward()
+        } else {
+            self.state.history.can_back()
+        };
+        if !can || self.state.running {
+            return false;
+        }
+        if spacepage::step(&mut self.state, forward) {
+            self.analyze(ctx);
+        }
+        true
+    }
+
+    /// The keys and the mouse's side buttons: a folder back (or `forward`) while there is one;
+    /// for Back the shell then goes back a page. Returns whether a folder took it.
+    pub fn step_folder(&mut self, ctx: &egui::Context, forward: bool) -> bool {
+        self.step(ctx, forward)
+    }
+
     fn read_reserves(&mut self, ctx: &egui::Context) {
         let (send, receive) = channel();
         let ctx = ctx.clone();
@@ -201,7 +262,15 @@ impl SpacePage {
         {
             self.measuring = None;
             self.state.running = false;
-            self.state.report = Some(report);
+            spacepage::arrived(&mut self.state, report);
+        }
+        if let Some((_, job, _)) = &self.filling
+            && let Ok(report) = job.try_recv()
+        {
+            self.filling = None;
+            if !report.cancelled {
+                spacepage::filled(&mut self.state, report);
+            }
         }
         if let Some(job) = &self.reserves
             && let Ok(read) = job.try_recv()
@@ -232,13 +301,14 @@ impl SpacePage {
             });
         }
         ui.add_space(12.0);
-        let mut go: Option<String> = None;
+        let mut go: Option<PathBuf> = None;
+        let mut stepped: Option<bool> = None;
         let mut analyze = false;
         let running = self.state.running;
         let mut browse = false;
         let picking = self.picker.open_now();
         match self.picker.chosen() {
-            Some(Ok(folder)) if !running => go = Some(folder.to_string_lossy().into_owned()),
+            Some(Ok(folder)) if !running => go = Some(folder),
             Some(Err(why)) => {
                 self.state.problem = Some(format!("Windows' picker did not open: {why}"))
             }
@@ -272,7 +342,7 @@ impl SpacePage {
                     .show(ui, text, t)
                     .clicked()
                 {
-                    go = parent;
+                    go = parent.map(PathBuf::from);
                 }
                 if running {
                     let stopping = self.state.cancel.load(Ordering::Relaxed);
@@ -305,7 +375,7 @@ impl SpacePage {
                         .show(ui, text, t)
                         .clicked()
                 {
-                    go = Some(home);
+                    go = Some(PathBuf::from(home));
                 }
                 for drive in &self.state.drives {
                     if Button::new(drive)
@@ -313,7 +383,7 @@ impl SpacePage {
                         .show(ui, text, t)
                         .clicked()
                     {
-                        go = Some(drive.clone());
+                        go = Some(PathBuf::from(drive));
                     }
                 }
             });
@@ -343,39 +413,87 @@ impl SpacePage {
                     }
                 }
                 Some(report) => {
+                    let at = self.state.at;
+                    let here = report.tree.path(&report.root, at);
                     ui.add_space(16.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        if Button::new("Back")
+                            .glyph("\u{e72b}")
+                            .enabled(!running && self.state.history.can_back())
+                            .show(ui, text, t)
+                            .clicked()
+                        {
+                            stepped = Some(false);
+                        }
+                        if Button::new("Forward")
+                            .glyph("\u{e72a}")
+                            .enabled(!running && self.state.history.can_forward())
+                            .show(ui, text, t)
+                            .clicked()
+                        {
+                            stepped = Some(true);
+                        }
+                    });
+                    ui.add_space(8.0);
+                    // The path, each folder in it a place to go; the last is the one shown.
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        let crumbs = spacepage::crumbs(&here);
+                        let last = crumbs.len().saturating_sub(1);
+                        for (i, (label, path)) in crumbs.into_iter().enumerate() {
+                            if i > 0 {
+                                text.label(ui, "\u{203a}", Role::Subtitle, quiet, None);
+                            }
+                            if i == last {
+                                text.label(ui, &label, Role::Subtitle, ink, None);
+                            } else {
+                                let said = format!("Go to {}", path.display());
+                                if Button::new(&label)
+                                    .spoken(&said)
+                                    .enabled(!running)
+                                    .show(ui, text, t)
+                                    .clicked()
+                                {
+                                    go = Some(path);
+                                }
+                            }
+                        }
+                    });
                     text.label(
                         ui,
-                        &report.root.to_string_lossy(),
-                        Role::Subtitle,
-                        ink,
-                        Some(wrap),
-                    );
-                    text.label(
-                        ui,
-                        &spacepage::summary(report),
+                        &spacepage::summary(report, at),
                         Role::Body,
                         quiet,
                         Some(wrap),
                     );
                     heading(ui, text, t, "Biggest here");
-                    let items = spacepage::map_items(report);
+                    let owned = spacepage::map_items(report, at);
+                    let items: Vec<&space::Entry> = owned.iter().collect();
                     if items.is_empty() {
                         let said = "This folder is empty or cannot be read.";
                         text.label(ui, said, Role::Body, quiet, None);
                     } else {
                         if let Some(folder) = tree_map(ui, text, t, &items) {
-                            go = Some(folder);
+                            go = Some(PathBuf::from(folder));
                         }
                         ui.add_space(4.0);
                         let said = "Each box is as big as what it holds. Blue boxes are folders: click one to look inside. Grey boxes are files.";
                         text.label(ui, said, Role::Body, quiet, Some(wrap));
                     }
-                    if !report.kinds.is_empty() {
+                    let details = spacepage::details(&self.state).cloned();
+                    if details.is_none() {
+                        ui.add_space(8.0);
+                        let said =
+                            "Measuring this folder's kinds of file and largest files\u{2026}";
+                        text.label(ui, said, Role::Body, quiet, Some(wrap));
+                    }
+                    let report = details.as_ref().unwrap_or(report);
+                    if details.is_some() && !report.kinds.is_empty() {
                         heading(ui, text, t, "By kind of file");
                         kinds_card(ui, text, t, report);
                     }
-                    if !report.largest.is_empty() {
+                    if details.is_some() && !report.largest.is_empty() {
                         heading(ui, text, t, "Largest files");
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 12.0;
@@ -476,8 +594,10 @@ impl SpacePage {
                 }
             }
             if let Some(folder) = go {
-                self.state.folder = folder;
-                analyze = true;
+                self.open(ui.ctx(), &folder);
+            }
+            if let Some(forward) = stepped {
+                self.step(ui.ctx(), forward);
             }
             if browse {
                 let title = "Choose the folder to look at";
@@ -487,6 +607,7 @@ impl SpacePage {
             if analyze {
                 self.analyze(ui.ctx());
             }
+            self.fill(ui.ctx());
             action
         })
     }
