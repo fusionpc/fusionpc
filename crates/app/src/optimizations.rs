@@ -241,8 +241,9 @@ impl OptimizationsPage {
                 // Partly on shows on (with "Partly on" beside it), so it can be switched off.
                 let mut on = entry.state != State::Off;
                 let detail = optimizations::detail(entry);
+                let said = status(entry);
                 let mut row =
-                    Row::new(group_glyph(&entry.group), &entry.name, &detail).status(status(entry));
+                    Row::new(group_glyph(&entry.group), &entry.name, &detail).status(&said);
                 if warns(entry) {
                     row = row.status_color(t.caution);
                 }
@@ -317,24 +318,33 @@ fn question(bundle: &Bundle, prompt: &Prompt) -> Question {
     }
 }
 
-/// What a setting says beside its switch: that it waits for a sign-out, that it is only partly
-/// on, that FusionPC does not recommend it, or else its risk (nothing for Safe).
-fn status(entry: &Entry) -> &'static str {
-    if entry.restart_pending {
-        "Sign out or restart Explorer to apply"
-    } else if entry.state == State::Partly {
-        "Partly on"
-    } else if optimizations::warning(entry).is_some() {
+/// What a setting says beside its switch: that FusionPC does not recommend it, or else its risk
+/// (nothing for Safe), then that it waits for a sign-out or is only partly on. The risk stays
+/// while a setting waits or is partly on.
+fn status(entry: &Entry) -> String {
+    let risk = if optimizations::warning(entry).is_some() {
         "Not recommended"
     } else {
         optimizations::risk_status(entry.risk)
+    };
+    let now = if entry.restart_pending {
+        "Sign out or restart Explorer to apply"
+    } else if entry.state == State::Partly {
+        "Partly on"
+    } else {
+        ""
+    };
+    match (risk.is_empty(), now.is_empty()) {
+        (true, _) => now.to_string(),
+        (false, true) => risk.to_string(),
+        (false, false) => format!("{risk} \u{b7} {now}"),
     }
 }
 
-/// Whether the status is a warning, drawn in the caution colour: Not recommended or Caution.
+/// Whether the status is drawn in the caution colour: Not recommended or Caution, whatever else
+/// it says.
 fn warns(entry: &Entry) -> bool {
-    let said = status(entry);
-    said == "Not recommended" || said == Risk::Caution.label()
+    optimizations::warning(entry).is_some() || entry.risk == Risk::Caution
 }
 
 /// The Segoe Fluent Icons glyph for a group; a group without its own gets the settings one.
@@ -403,10 +413,21 @@ mod tests {
             started_as: State::Off,
             elsewhere: false,
         };
-        assert_eq!(status(&entry), "Partly on");
+        entry.risk = Risk::Safe;
+        let warned = tweak.warning.is_some();
+        let before = if warned {
+            "Not recommended \u{b7} "
+        } else {
+            ""
+        };
+        assert_eq!(status(&entry), format!("{before}Partly on"));
         entry.restart_pending = true;
-        assert_eq!(status(&entry), "Sign out or restart Explorer to apply");
+        assert_eq!(
+            status(&entry),
+            format!("{before}Sign out or restart Explorer to apply")
+        );
         entry.restart_pending = false;
+        entry.risk = tweak.risk;
         entry.state = State::On;
         let expected = if tweak.warning.is_some() {
             "Not recommended"
@@ -424,6 +445,33 @@ mod tests {
             entry.risk = Risk::Safe;
             assert_eq!(status(&entry), "");
         }
+    }
+
+    #[test]
+    fn caution_stays_while_a_setting_waits_or_is_partly_on() {
+        let tweak = tweaks::all()
+            .iter()
+            .find(|t| t.risk == Risk::Caution && t.warning.is_none())
+            .or_else(|| tweaks::all().iter().find(|t| t.risk == Risk::Caution))
+            .expect("a Caution tweak");
+        let mut entry = entry("Hardware clock in UTC", "Speed", Risk::Caution);
+        entry.id = tweak.id;
+        let risk = if tweak.warning.is_some() {
+            "Not recommended"
+        } else {
+            "Caution"
+        };
+        entry.state = State::On;
+        entry.restart_pending = true;
+        assert_eq!(
+            status(&entry),
+            format!("{risk} \u{b7} Sign out or restart Explorer to apply")
+        );
+        assert!(warns(&entry));
+        entry.restart_pending = false;
+        entry.state = State::Partly;
+        assert_eq!(status(&entry), format!("{risk} \u{b7} Partly on"));
+        assert!(warns(&entry));
     }
 
     fn entry(name: &str, group: &str, risk: Risk) -> Entry {
