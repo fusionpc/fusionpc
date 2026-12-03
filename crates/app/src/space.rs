@@ -31,7 +31,8 @@ use crate::text::{Ink, Role, Text};
 use crate::theme::{self, Theme};
 use crate::widgets::table::{Column, Line, Sorted, known_first, runs_descending};
 use crate::widgets::{
-    Button, CheckBox, DropDown, ProgressBar, Question, Row, Table, TextField, Toggle, card, row,
+    Button, CheckBox, DropDown, PathBar, ProgressBar, Question, Row, Table, TextField, Toggle,
+    card, row,
 };
 
 /// The Largest files table's columns after the name.
@@ -54,6 +55,8 @@ pub enum Action {
 }
 
 const MAP_HEIGHT: f32 = 320.0;
+/// The progress bar's height, kept free while nothing is measured.
+const PROGRESS_HEIGHT: f32 = 16.0;
 const MAP_GAP: f32 = 2.0;
 
 /// One colour per kind of file, fixed so a kind keeps its colour whatever else is there.
@@ -84,6 +87,8 @@ pub struct SpacePage {
     watched: Option<std::time::Instant>,
     /// Whether the folder was analyzed once on opening; the page lives for the session.
     started: bool,
+    /// The tallest the part under the map has been, kept as its least height.
+    below: f32,
     /// Where the folder looked at is remembered for next time; `None` keeps nothing.
     settings: Option<PathBuf>,
     /// The Largest files table's order; biggest first until a heading is pressed.
@@ -115,6 +120,7 @@ impl Default for SpacePage {
             picker: Default::default(),
             watched: None,
             started: false,
+            below: 0.0,
             settings: fusionpc_core::appsettings::default_path(),
             sorted: Sorted::by(BY_SIZE),
             icons: HashMap::new(),
@@ -301,19 +307,22 @@ impl SpacePage {
             self.read_reserves(ui.ctx());
         }
         let ground = t.window;
-        let ink = Ink::new(t.text, ground);
         let quiet = Ink::new(t.secondary, ground);
         let wrap = ui.available_width();
         let mut action = None;
         let said = "What fills a folder or drive, biggest first. Looking changes nothing.";
         text.label(ui, said, Role::Body, quiet, Some(wrap));
-        if self.state.running {
-            ui.add_space(8.0);
-            ui.scope(|ui| {
-                ui.set_max_width(320.0);
+        // The progress bar's place is kept while nothing runs, so the page never moves down
+        // when measuring starts.
+        ui.add_space(8.0);
+        ui.scope(|ui| {
+            ui.set_max_width(320.0);
+            if self.state.running {
                 ProgressBar::new(None).show(ui, t);
-            });
-        }
+            } else {
+                ui.allocate_exact_size(vec2(320.0, PROGRESS_HEIGHT), Sense::hover());
+            }
+        });
         ui.add_space(12.0);
         let mut go: Option<PathBuf> = None;
         let mut stepped: Option<bool> = None;
@@ -450,36 +459,11 @@ impl SpacePage {
                         }
                     });
                     ui.add_space(8.0);
-                    // The path, each folder in it a place to go; the last is the one shown. One
-                    // line that scrolls sideways when long, so the map below never moves.
-                    egui::ScrollArea::horizontal()
-                        .id_salt("space-path")
-                        .stick_to_right(true)
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 4.0;
-                                let crumbs = spacepage::crumbs(&here);
-                                let last = crumbs.len().saturating_sub(1);
-                                for (i, (label, path)) in crumbs.into_iter().enumerate() {
-                                    if i > 0 {
-                                        text.label(ui, "\u{203a}", Role::Subtitle, quiet, None);
-                                    }
-                                    if i == last {
-                                        text.label(ui, &label, Role::Subtitle, ink, None);
-                                    } else {
-                                        let said = format!("Go to {}", path.display());
-                                        if Button::new(&label)
-                                            .spoken(&said)
-                                            .enabled(!running)
-                                            .show(ui, text, t)
-                                            .clicked()
-                                        {
-                                            go = Some(path);
-                                        }
-                                    }
-                                }
-                            })
-                        });
+                    // The path, each folder in it a place to go; the last is the one shown.
+                    let crumbs = spacepage::crumbs(&here);
+                    if let Some(path) = PathBar::new(&crumbs).enabled(!running).show(ui, text, t) {
+                        go = Some(path);
+                    }
                     text.label(
                         ui,
                         &spacepage::summary(report, at),
@@ -491,135 +475,149 @@ impl SpacePage {
                     let owned = spacepage::map_items(report, at);
                     let items: Vec<&space::Entry> = owned.iter().collect();
                     if items.is_empty() {
-                        let said = "This folder is empty or cannot be read.";
-                        text.label(ui, said, Role::Body, quiet, None);
-                    } else {
-                        if let Some(folder) = tree_map(ui, text, t, &items) {
-                            go = Some(PathBuf::from(folder));
+                        // The map's place, so what is below stays where it was.
+                        ui.allocate_ui(vec2(ui.available_width(), MAP_HEIGHT), |ui| {
+                            ui.set_min_height(MAP_HEIGHT);
+                            let said = "This folder is empty or cannot be read.";
+                            text.label(ui, said, Role::Body, quiet, None);
+                        });
+                    } else if let Some(folder) = tree_map(ui, text, t, &items) {
+                        go = Some(PathBuf::from(folder));
+                    }
+                    ui.add_space(4.0);
+                    let said = "Each box is as big as what it holds. Blue boxes are folders: click one to look inside. Grey boxes are files.";
+                    text.label(ui, said, Role::Body, quiet, Some(wrap));
+                    // What is under the map never gets shorter while folders are looked at, so the
+                    // page cannot scroll back and move the map when a smaller folder is shown.
+                    let below = self.below;
+                    let under = ui.scope(|ui| {
+                        ui.set_min_height(below);
+                        // The report already copied when it was measured here, else one measured here in
+                        // the background.
+                        let measured_here = (at > 0)
+                            .then(|| spacepage::details(&self.state).cloned())
+                            .flatten();
+                        let details = if at == 0 {
+                            Some(report)
+                        } else {
+                            measured_here.as_ref()
+                        };
+                        if details.is_none() {
+                            ui.add_space(8.0);
+                            let said =
+                                "Measuring this folder's kinds of file and largest files\u{2026}";
+                            text.label(ui, said, Role::Body, quiet, Some(wrap));
                         }
-                        ui.add_space(4.0);
-                        let said = "Each box is as big as what it holds. Blue boxes are folders: click one to look inside. Grey boxes are files.";
-                        text.label(ui, said, Role::Body, quiet, Some(wrap));
-                    }
-                    // The report already copied when it was measured here, else one measured here in
-                    // the background.
-                    let measured_here = (at > 0)
-                        .then(|| spacepage::details(&self.state).cloned())
-                        .flatten();
-                    let details = if at == 0 {
-                        Some(report)
-                    } else {
-                        measured_here.as_ref()
-                    };
-                    if details.is_none() {
-                        ui.add_space(8.0);
-                        let said =
-                            "Measuring this folder's kinds of file and largest files\u{2026}";
-                        text.label(ui, said, Role::Body, quiet, Some(wrap));
-                    }
-                    let report = details.unwrap_or(report);
-                    if details.is_some() && !report.kinds.is_empty() {
-                        heading(ui, text, t, "By kind of file");
-                        kinds_card(ui, text, t, report);
-                    }
-                    if details.is_some() && !report.largest.is_empty() {
-                        heading(ui, text, t, "Largest files");
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 12.0;
-                            let names: Vec<&str> = SIZE_FILTERS.iter().map(|(l, _)| *l).collect();
-                            DropDown::new("space-size", &mut self.state.min_size, &names)
-                                .name("Size")
-                                .width(200.0)
-                                .show(ui, text, t);
-                            CheckBox::new(&mut self.state.only_old, "Not changed for over a year")
+                        let report = details.unwrap_or(report);
+                        if details.is_some() && !report.kinds.is_empty() {
+                            heading(ui, text, t, "By kind of file");
+                            kinds_card(ui, text, t, report);
+                        }
+                        if details.is_some() && !report.largest.is_empty() {
+                            heading(ui, text, t, "Largest files");
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 12.0;
+                                let names: Vec<&str> =
+                                    SIZE_FILTERS.iter().map(|(l, _)| *l).collect();
+                                DropDown::new("space-size", &mut self.state.min_size, &names)
+                                    .name("Size")
+                                    .width(200.0)
+                                    .show(ui, text, t);
+                                CheckBox::new(
+                                    &mut self.state.only_old,
+                                    "Not changed for over a year",
+                                )
                                 .ground(ground)
                                 .show(ui, text, t);
-                        });
-                        ui.add_space(6.0);
-                        if let Some(note) = &self.state.note {
-                            text.label(
-                                ui,
-                                note,
-                                Role::Body,
-                                Ink::new(theme::AREA_FINE, ground),
-                                Some(wrap),
-                            );
-                        }
-                        let files: Vec<_> = spacepage::shown_files(&self.state, SystemTime::now())
-                            .into_iter()
-                            .cloned()
-                            .collect();
-                        if files.is_empty() {
-                            text.label(
-                                ui,
-                                "No files match these filters.",
-                                Role::Body,
-                                quiet,
-                                None,
-                            );
-                        }
-                        let mut files = files;
-                        sort_files(&mut files, self.sorted);
-                        let mut ask: Option<PathBuf> = None;
-                        let table = Table::new("space-largest", &FILE_COLUMNS).picture();
-                        if !files.is_empty() {
-                            table.heading(ui, text, t, Some(&mut self.sorted), None);
-                            table.card(ui, t, |ui| {
-                                for (index, file) in files.iter().enumerate() {
-                                    let picture = self
-                                        .type_icon(ui.ctx(), file)
-                                        .map(|icon| (icon.id(), None));
-                                    let name = file_name(file);
-                                    let tip = file.path.to_string_lossy().into_owned();
-                                    let line = Line {
-                                        name: &name,
-                                        values: file_values(file),
-                                        picture,
-                                        glyph: "\u{E8A5}",
-                                        tip: &tip,
-                                        check: None,
-                                    };
-                                    table.line(ui, text, t, index, line, |ui, text| {
-                                        let said = format!("Recycle {name}");
-                                        if Button::new("Recycle")
-                                            .spoken(&said)
-                                            .show(ui, text, t)
-                                            .clicked()
-                                        {
-                                            ask = Some(file.path.clone());
-                                        }
-                                        let said = format!("Show {name} in File Explorer");
-                                        if Button::new("Show")
-                                            .spoken(&said)
-                                            .show(ui, text, t)
-                                            .clicked()
-                                        {
-                                            self.state.problem =
-                                                spacepage::show_in_explorer(&file.path).err();
-                                        }
-                                    });
-                                }
                             });
+                            ui.add_space(6.0);
+                            if let Some(note) = &self.state.note {
+                                text.label(
+                                    ui,
+                                    note,
+                                    Role::Body,
+                                    Ink::new(theme::AREA_FINE, ground),
+                                    Some(wrap),
+                                );
+                            }
+                            let files: Vec<_> =
+                                spacepage::shown_files(&self.state, SystemTime::now())
+                                    .into_iter()
+                                    .cloned()
+                                    .collect();
+                            if files.is_empty() {
+                                text.label(
+                                    ui,
+                                    "No files match these filters.",
+                                    Role::Body,
+                                    quiet,
+                                    None,
+                                );
+                            }
+                            let mut files = files;
+                            sort_files(&mut files, self.sorted);
+                            let mut ask: Option<PathBuf> = None;
+                            let table = Table::new("space-largest", &FILE_COLUMNS).picture();
+                            if !files.is_empty() {
+                                table.heading(ui, text, t, Some(&mut self.sorted), None);
+                                table.card(ui, t, |ui| {
+                                    for (index, file) in files.iter().enumerate() {
+                                        let picture = self
+                                            .type_icon(ui.ctx(), file)
+                                            .map(|icon| (icon.id(), None));
+                                        let name = file_name(file);
+                                        let tip = file.path.to_string_lossy().into_owned();
+                                        let line = Line {
+                                            name: &name,
+                                            values: file_values(file),
+                                            picture,
+                                            glyph: "\u{E8A5}",
+                                            tip: &tip,
+                                            check: None,
+                                        };
+                                        table.line(ui, text, t, index, line, |ui, text| {
+                                            let said = format!("Recycle {name}");
+                                            if Button::new("Recycle")
+                                                .spoken(&said)
+                                                .show(ui, text, t)
+                                                .clicked()
+                                            {
+                                                ask = Some(file.path.clone());
+                                            }
+                                            let said = format!("Show {name} in File Explorer");
+                                            if Button::new("Show")
+                                                .spoken(&said)
+                                                .show(ui, text, t)
+                                                .clicked()
+                                            {
+                                                self.state.problem =
+                                                    spacepage::show_in_explorer(&file.path).err();
+                                            }
+                                        });
+                                    }
+                                });
+                            }
+                            if let Some(path) = ask {
+                                self.state.note = None;
+                                let line = path.to_string_lossy().into_owned();
+                                self.state.asking = Some(path);
+                                action = Some(Action::Ask(Question::new(
+                                    "Move this file to the Recycle Bin?",
+                                    vec![line],
+                                    "Move it",
+                                )));
+                            }
                         }
-                        if let Some(path) = ask {
-                            self.state.note = None;
-                            let line = path.to_string_lossy().into_owned();
-                            self.state.asking = Some(path);
-                            action = Some(Action::Ask(Question::new(
-                                "Move this file to the Recycle Bin?",
-                                vec![line],
-                                "Move it",
-                            )));
+                        if report.unreadable > 0 {
+                            ui.add_space(8.0);
+                            let said = format!(
+                                "{} could not be read; they may need administrator rights.",
+                                spacepage::count(report.unreadable, "folder", "folders")
+                            );
+                            text.label(ui, &said, Role::Body, quiet, Some(wrap));
                         }
-                    }
-                    if report.unreadable > 0 {
-                        ui.add_space(8.0);
-                        let said = format!(
-                            "{} could not be read; they may need administrator rights.",
-                            spacepage::count(report.unreadable, "folder", "folders")
-                        );
-                        text.label(ui, &said, Role::Body, quiet, Some(wrap));
-                    }
+                    });
+                    self.below = self.below.max(under.response.rect.height());
                 }
             }
             if let Some(folder) = go {
@@ -1079,6 +1077,53 @@ mod tests {
             .collect()
     }
 
+    /// Where `label` is drawn from the top of the window, in one frame.
+    fn top_of(page: &mut SpacePage, ctx: &egui::Context, label: &str) -> f64 {
+        ctx.enable_accesskit();
+        let t = Theme::light(crate::theme::WINDOWS_BLUE);
+        let mut text = Text::new();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 1400.0))),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            let _ = page.show(ui, &mut text, &t);
+        });
+        out.textures_delta.clear();
+        let tree = out.platform_output.accesskit_update.expect("a tree");
+        tree.nodes
+            .iter()
+            .find(|(_, n)| n.label().or(n.value()) == Some(label))
+            .and_then(|(_, n)| n.bounds())
+            .map(|b| b.y0)
+            .expect("drawn")
+    }
+
+    #[test]
+    fn the_map_stays_where_it_was_when_a_folder_opens_or_is_measured() {
+        let dir = Scratch::new("still");
+        for i in 0..12 {
+            dir.write(&format!("big/f{i}.bin"), 1000 + i);
+        }
+        dir.write("small/x.bin", 10);
+        let root = dir.0.clone();
+        let ctx = egui::Context::default();
+        let mut page = page_at(&root);
+        let _ = frame(&mut page, &ctx);
+        let before = top_of(&mut page, &ctx, "Biggest here");
+        page.open(&ctx, &root.join("small"));
+        assert_eq!(top_of(&mut page, &ctx, "Biggest here"), before);
+        let _ = filled(&mut page, &ctx);
+        assert_eq!(top_of(&mut page, &ctx, "Biggest here"), before);
+        page.state.running = true;
+        assert_eq!(
+            top_of(&mut page, &ctx, "Biggest here"),
+            before,
+            "the progress bar has its place"
+        );
+        page.state.running = false;
+    }
+
     /// Waits for the background measuring of the folder shown, then draws it.
     fn filled(page: &mut SpacePage, ctx: &egui::Context) -> Vec<String> {
         for _ in 0..500 {
@@ -1117,6 +1162,10 @@ mod tests {
             "{said:?}"
         );
         assert!(page.filling.is_some(), "its details are measured");
+        assert!(
+            said.iter().any(|l| l == "big"),
+            "the folder shown is read by name"
+        );
         let said = filled(&mut page, &ctx);
         assert!(said.iter().any(|l| l == "Largest files"), "{said:?}");
         assert!(page.filling.is_none());
