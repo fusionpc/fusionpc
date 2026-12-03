@@ -1162,6 +1162,10 @@ mod tests {
             "{said:?}"
         );
         assert!(page.filling.is_some(), "its details are measured");
+        assert!(
+            said.iter().any(|l| l == "big"),
+            "the folder shown is read by name"
+        );
         let said = filled(&mut page, &ctx);
         assert!(said.iter().any(|l| l == "Largest files"), "{said:?}");
         assert!(page.filling.is_none());

@@ -57,6 +57,13 @@ impl<'a> PathBar<'a> {
         let more = text.measure(&ctx, MORE, Role::Body, quiet, None).x + 2.0 * PAD_X;
         let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::hover());
         let shown = fitting(&widths, separator, more, bar.width());
+        // The folder shown takes what is left when even the shortest path is too wide; its name
+        // is then cut with `…` and the tooltip says it whole.
+        let mut widths = widths;
+        let room = last_room(&widths, &shown, separator, more, bar.width());
+        if let Some(width) = widths.get_mut(last) {
+            *width = room;
+        }
         let mut chosen = None;
         let mut x = bar.left();
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar));
@@ -85,10 +92,20 @@ impl<'a> PathBar<'a> {
                     let (label, path) = &self.crumbs[*i];
                     let place = rect(widths[*i]);
                     if *i == last {
-                        child.allocate_rect(place, Sense::hover());
-                        let size = text.measure(&ctx, label, Role::Subtitle, ink, None);
+                        // Not a link: it is the folder shown. Read as its name.
+                        let response = child.allocate_rect(place, Sense::hover());
+                        let room = (place.width() - 2.0 * PAD_X).max(0.0);
+                        let (said, cut) = text.fit(&ctx, label, Role::Subtitle, ink, room);
+                        let size = text.measure(&ctx, &said, Role::Subtitle, ink, None);
                         let at = pos2(place.left() + PAD_X, place.center().y - size.y / 2.0);
-                        text.paint(&child, at, label, Role::Subtitle, ink, None);
+                        text.paint(&child, at, &said, Role::Subtitle, ink, None);
+                        response.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::Label, true, label)
+                        });
+                        if cut {
+                            let whole = path.display().to_string();
+                            Tooltip::new(&whole).show(&child, &response, text, t);
+                        }
                     } else if link(&mut child, text, t, place, label, path, self.enabled).clicked()
                     {
                         chosen = Some(path.clone());
@@ -117,18 +134,42 @@ fn link(
         Sense::hover()
     };
     let response = ui.allocate_rect(place, sense);
-    if enabled && response.hovered() {
+    let hovered = enabled && response.hovered();
+    if hovered {
         ui.painter().rect_filled(place, 4.0, t.selected);
     }
     focus_ring(ui, &response, place, 4, t);
     let colour = if enabled { t.text } else { t.secondary };
-    let ink = Ink::new(colour, t.window);
+    // The text is drawn on what is behind it: the hover fill while hovered.
+    let ground = if hovered { t.selected } else { t.window };
+    let ink = Ink::new(colour, ground);
     let size = text.measure(ui.ctx(), label, Role::Body, ink, None);
     let at = pos2(place.left() + PAD_X, place.center().y - size.y / 2.0);
     text.paint(ui, at, label, Role::Body, ink, None);
     let said = format!("Go to {}", path.display());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &said));
     response
+}
+
+/// How wide the last crumb may be: its own width, or what `shown` leaves of `room` when even
+/// that is too wide (never less than nothing).
+pub fn last_room(
+    widths: &[f32],
+    shown: &[Option<usize>],
+    separator: f32,
+    more: f32,
+    room: f32,
+) -> f32 {
+    let Some(last) = widths.len().checked_sub(1) else {
+        return 0.0;
+    };
+    let others: f32 = shown
+        .iter()
+        .filter(|k| **k != Some(last))
+        .map(|k| k.map_or(more, |i| widths.get(i).copied().unwrap_or(0.0)))
+        .sum::<f32>()
+        + shown.len().saturating_sub(1) as f32 * separator;
+    widths[last].min(room - others).max(0.0)
 }
 
 /// Which crumbs fit in `room`, given each one's width, the separator's and `…`'s: all of them
@@ -177,7 +218,25 @@ mod tests {
             [Some(0), None, Some(4)],
             "the drive and the last, whatever the room"
         );
-        assert_eq!(fitting(&[30.0, 900.0], 10.0, 20.0, 100.0).len(), 2);
+        let two = [30.0, 900.0];
+        let shown = fitting(&two, 10.0, 20.0, 600.0);
+        assert_eq!(shown.len(), 2);
+        assert_eq!(
+            last_room(&two, &shown, 10.0, 20.0, 600.0),
+            560.0,
+            "a long last name is cut to the room left"
+        );
+        assert_eq!(
+            last_room(
+                &widths,
+                &fitting(&widths, 10.0, 20.0, 1000.0),
+                10.0,
+                20.0,
+                1000.0
+            ),
+            80.0
+        );
+        assert_eq!(last_room(&two, &shown, 10.0, 20.0, 10.0), 0.0);
         assert!(fitting(&[], 10.0, 20.0, 100.0).is_empty());
     }
 }
