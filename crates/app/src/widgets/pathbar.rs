@@ -185,24 +185,35 @@ pub fn fitting(widths: &[f32], separator: f32, more: f32, room: f32) -> Vec<Opti
             + gaps
     };
     let n = widths.len();
+    let Some(last) = n.checked_sub(1) else {
+        return Vec::new();
+    };
     let all: Vec<Option<usize>> = (0..n).map(Some).collect();
-    if n <= 2 || total(&all) <= room {
+    if total(&all) <= room {
         return all;
     }
-    for start in 2..n {
-        let kept: Vec<Option<usize>> = [Some(0), None]
+    // The drive, `…`, and as many of the last folders as fit whole.
+    let folded = (2..n).map(|start| {
+        [Some(0), None]
             .into_iter()
             .chain((start..n).map(Some))
-            .collect();
-        if total(&kept) <= room {
-            return kept;
-        }
+            .collect::<Vec<_>>()
+    });
+    if let Some(kept) = folded.into_iter().find(|kept| total(kept) <= room) {
+        return kept;
     }
-    // Narrower still: drop the drive, then the `…`; the last always stays, cut to the room.
-    [vec![Some(0), None, Some(n - 1)], vec![None, Some(n - 1)]]
-        .into_iter()
+    // Narrower still, the last is cut to the room left; anything before it goes first if it
+    // would leave the last no room at all: the drive, then the `…`.
+    let cut: Vec<Vec<Option<usize>>> = if n >= 3 {
+        vec![vec![Some(0), None, Some(last)], vec![None, Some(last)]]
+    } else if n == 2 {
+        vec![vec![Some(0), Some(last)]]
+    } else {
+        Vec::new()
+    };
+    cut.into_iter()
         .find(|kept| total(&kept[..kept.len() - 1]) + separator < room)
-        .unwrap_or_else(|| vec![Some(n - 1)])
+        .unwrap_or_else(|| vec![Some(last)])
 }
 
 #[cfg(test)]
@@ -241,7 +252,11 @@ mod tests {
             ),
             80.0
         );
-        assert_eq!(last_room(&two, &shown, 10.0, 20.0, 10.0), 0.0);
+        // Two crumbs in a bar too narrow for the drive and a separator: only the last.
+        let tight = fitting(&two, 10.0, 20.0, 25.0);
+        assert_eq!(tight, [Some(1)]);
+        assert_eq!(last_room(&two, &tight, 10.0, 20.0, 25.0), 25.0);
+        assert_eq!(fitting(&[900.0], 10.0, 20.0, 25.0), [Some(0)]);
         // A bar too narrow for the drive, `…` and the separators: only the last, in all of it.
         let narrow = fitting(&widths, 10.0, 20.0, 50.0);
         assert_eq!(narrow, [None, Some(4)], "the drive goes first");
