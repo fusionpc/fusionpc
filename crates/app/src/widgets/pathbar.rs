@@ -174,7 +174,8 @@ pub fn last_room(
 
 /// Which crumbs fit in `room`, given each one's width, the separator's and `…`'s: all of them
 /// when they fit, else the drive, `…` (`None`) and as many of the last ones as fit, the last
-/// always.
+/// always. In a bar too narrow even for that, the drive goes, then the `…`, and only the last
+/// is left, leaving it some room.
 pub fn fitting(widths: &[f32], separator: f32, more: f32, room: f32) -> Vec<Option<usize>> {
     let total = |kept: &[Option<usize>]| -> f32 {
         let gaps = kept.len().saturating_sub(1) as f32 * separator;
@@ -197,7 +198,11 @@ pub fn fitting(widths: &[f32], separator: f32, more: f32, room: f32) -> Vec<Opti
             return kept;
         }
     }
-    vec![Some(0), None, Some(n - 1)]
+    // Narrower still: drop the drive, then the `…`; the last always stays, cut to the room.
+    [vec![Some(0), None, Some(n - 1)], vec![None, Some(n - 1)]]
+        .into_iter()
+        .find(|kept| total(&kept[..kept.len() - 1]) + separator < room)
+        .unwrap_or_else(|| vec![Some(n - 1)])
 }
 
 #[cfg(test)]
@@ -214,9 +219,9 @@ mod tests {
             [Some(0), None, Some(3), Some(4)]
         );
         assert_eq!(
-            fitting(&widths, 10.0, 20.0, 50.0),
+            fitting(&widths, 10.0, 20.0, 100.0),
             [Some(0), None, Some(4)],
-            "the drive and the last, whatever the room"
+            "the drive and the last while they fit"
         );
         let two = [30.0, 900.0];
         let shown = fitting(&two, 10.0, 20.0, 600.0);
@@ -237,6 +242,13 @@ mod tests {
             80.0
         );
         assert_eq!(last_room(&two, &shown, 10.0, 20.0, 10.0), 0.0);
+        // A bar too narrow for the drive, `…` and the separators: only the last, in all of it.
+        let narrow = fitting(&widths, 10.0, 20.0, 50.0);
+        assert_eq!(narrow, [None, Some(4)], "the drive goes first");
+        assert_eq!(last_room(&widths, &narrow, 10.0, 20.0, 50.0), 20.0);
+        let narrower = fitting(&widths, 10.0, 20.0, 25.0);
+        assert_eq!(narrower, [Some(4)]);
+        assert_eq!(last_room(&widths, &narrower, 10.0, 20.0, 25.0), 25.0);
         assert!(fitting(&[], 10.0, 20.0, 100.0).is_empty());
     }
 }
