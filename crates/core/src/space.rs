@@ -4,9 +4,13 @@
 //! under it) and lists the largest files found anywhere below. Links are not followed, and
 //! cloud-only placeholders count as zero, so looking never downloads anything or loops. Sizes are
 //! logical (what Explorer shows as "Size"), not clusters on disk.
+//!
+//! The same walk keeps a [`Tree`] of the folders below, so the page can show any folder's map
+//! without measuring again.
 
 use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, VecDeque};
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -19,6 +23,12 @@ use crate::paths::{is_cloud_placeholder, is_link};
 
 /// How many of the largest files are kept.
 pub const LARGEST_FILES: usize = 100;
+
+/// How many of its biggest files each folder in the [`Tree`] keeps.
+pub const FOLDER_FILES: usize = 16;
+
+/// A folder below one part in this many of the whole keeps no list of what is in it.
+pub const KEEP_SHARE: u64 = 5000;
 
 /// Files not changed for this long count as old in the report.
 pub const STALE_AFTER: Duration = Duration::from_secs(365 * 86_400);
@@ -127,6 +137,173 @@ impl BigFile {
     }
 }
 
+/// One folder of a [`Tree`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Folder {
+    /// The folder it is in; `None` for the folder measured.
+    pub parent: Option<usize>,
+    /// Its name as Windows has it, so the path built from it opens the same folder.
+    pub name: OsString,
+    /// Bytes and files, including everything below.
+    pub size: u64,
+    pub files: u64,
+    /// Whether `folders` and `biggest_files` say what is in it. A folder too small to keep them
+    /// has to be measured again to look inside.
+    pub listed: bool,
+    /// Its subfolders, as places in [`Tree::folders`].
+    pub folders: Vec<usize>,
+    /// Its own biggest files (up to [`FOLDER_FILES`]): name and bytes.
+    pub biggest_files: Vec<(OsString, u64)>,
+}
+
+/// Every folder below the one measured, by size, so its map can be shown without measuring again.
+/// The first is the folder measured, and a folder always comes after the one it is in.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Tree {
+    pub folders: Vec<Folder>,
+}
+
+impl Tree {
+    /// Where folder `at` is, below `root` (where the tree was measured).
+    pub fn path(&self, root: &Path, at: usize) -> PathBuf {
+        let mut names = Vec::new();
+        let mut here = Some(at);
+        while let Some(i) = here {
+            let Some(folder) = self.folders.get(i) else {
+                break;
+            };
+            if folder.parent.is_some() {
+                names.push(folder.name.as_os_str());
+            }
+            here = folder.parent;
+        }
+        let mut path = root.to_path_buf();
+        path.extend(names.iter().rev());
+        path
+    }
+
+    /// The listed folder at `path`, below `root`, if the tree holds what is in it. A name that
+    /// matches exactly wins over one that differs only in case.
+    pub fn find(&self, root: &Path, path: &Path) -> Option<usize> {
+        let below = path.strip_prefix(root).ok()?;
+        let mut at = 0;
+        for name in below.components() {
+            at = self.child(at, name.as_os_str())?;
+        }
+        self.folders.get(at).filter(|f| f.listed).map(|_| at)
+    }
+
+    /// Folder `at`'s subfolder called `name`: the exact name, else one differing only in case.
+    fn child(&self, at: usize, name: &OsStr) -> Option<usize> {
+        let children = &self.folders.get(at)?.folders;
+        let named = |same: &dyn Fn(&OsStr) -> bool| {
+            children
+                .iter()
+                .copied()
+                .find(|i| self.folders.get(*i).is_some_and(|f| same(&f.name)))
+        };
+        named(&|n| n == name).or_else(|| {
+            let wanted = name.to_string_lossy();
+            named(&|n| n.to_string_lossy().eq_ignore_ascii_case(&wanted))
+        })
+    }
+
+    /// What folder `at` holds, biggest first: its subfolders and its biggest files.
+    pub fn entries(&self, root: &Path, at: usize) -> Vec<Entry> {
+        let Some(folder) = self.folders.get(at) else {
+            return Vec::new();
+        };
+        let here = self.path(root, at);
+        let mut entries: Vec<Entry> = folder
+            .folders
+            .iter()
+            .filter_map(|i| self.folders.get(*i))
+            .map(|f| Entry {
+                name: f.name.to_string_lossy().into_owned(),
+                path: here.join(&f.name),
+                size: f.size,
+                files: f.files,
+                is_dir: true,
+            })
+            .chain(folder.biggest_files.iter().map(|(name, size)| Entry {
+                name: name.to_string_lossy().into_owned(),
+                path: here.join(name),
+                size: *size,
+                files: 1,
+                is_dir: false,
+            }))
+            .collect();
+        entries.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name)));
+        entries
+    }
+
+    /// Adds `below`, the folders of a subfolder (its own first), under folder 0.
+    fn graft(&mut self, below: Vec<Folder>) {
+        let offset = self.folders.len();
+        for mut folder in below {
+            folder.parent = Some(folder.parent.map_or(0, |p| p + offset));
+            for child in &mut folder.folders {
+                *child += offset;
+            }
+            self.folders.push(folder);
+        }
+        if let Some(root) = self.folders.first_mut() {
+            root.folders.push(offset);
+        }
+    }
+
+    /// Keeps what is in each folder of at least `threshold` bytes (and the first), and lets the
+    /// rest go, so a whole drive's tree stays small.
+    fn prune(self, threshold: u64) -> Tree {
+        let mut old: Vec<Option<Folder>> = self.folders.into_iter().map(Some).collect();
+        let mut kept: Vec<Folder> = Vec::new();
+        let mut queue = VecDeque::from([(0usize, None::<usize>)]);
+        while let Some((was, parent)) = queue.pop_front() {
+            let Some(mut folder) = old.get_mut(was).and_then(Option::take) else {
+                continue;
+            };
+            let at = kept.len();
+            folder.parent = parent;
+            folder.listed = parent.is_none() || folder.size >= threshold;
+            let children = std::mem::take(&mut folder.folders);
+            if folder.listed {
+                queue.extend(children.into_iter().map(|c| (c, Some(at))));
+            } else {
+                folder.biggest_files = Vec::new();
+            }
+            if let Some(up) = parent.and_then(|p| kept.get_mut(p)) {
+                up.folders.push(at);
+            }
+            kept.push(folder);
+        }
+        Tree { folders: kept }
+    }
+}
+
+/// Keeps `name` among a folder's biggest files if it is one of them.
+fn keep_biggest(files: &mut Vec<(OsString, u64)>, name: OsString, size: u64) {
+    if files.len() < FOLDER_FILES {
+        files.push((name, size));
+    } else if let Some(smallest) = files
+        .iter_mut()
+        .min_by_key(|(_, s)| *s)
+        .filter(|(_, s)| size > *s)
+    {
+        *smallest = (name, size);
+    }
+}
+
+/// The last part of `path` as Windows has it (the whole of it for a drive).
+fn native_name(path: &Path) -> OsString {
+    path.file_name().unwrap_or(path.as_os_str()).to_os_string()
+}
+
+fn name_of(path: &Path) -> String {
+    path.file_name()
+        .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy())
+        .into_owned()
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct SpaceReport {
     pub root: PathBuf,
@@ -144,6 +321,9 @@ pub struct SpaceReport {
     /// Files not changed for over a year: how many and how big.
     pub stale_files: u64,
     pub stale_bytes: u64,
+    /// The folders below, for showing any of them without measuring again.
+    #[serde(skip)]
+    pub tree: std::sync::Arc<Tree>,
 }
 
 /// What one subtree held.
@@ -208,11 +388,22 @@ impl Tally {
     }
 }
 
-/// Walks `start` with an explicit stack (no recursion, so depth is not a limit).
-fn walk(start: &Path, cancel: &AtomicBool, bytes_seen: &AtomicU64) -> Tally {
+/// The smallest folder, in bytes, that keeps what is in it: 1/[`KEEP_SHARE`] of `total`,
+/// rounded up so a folder below that share never keeps it.
+fn keep_from(total: u64) -> u64 {
+    total.div_ceil(KEEP_SHARE)
+}
+
+/// Walks `start` with an explicit stack (no recursion, so depth is not a limit), and returns
+/// its folders too, `start` first, each with its size including everything below.
+fn walk(start: &Path, cancel: &AtomicBool, bytes_seen: &AtomicU64) -> (Tally, Vec<Folder>) {
     let mut tally = Tally::default();
-    let mut stack = vec![start.to_path_buf()];
-    while let Some(dir) = stack.pop() {
+    let mut folders = vec![Folder {
+        name: native_name(start),
+        ..Folder::default()
+    }];
+    let mut stack = vec![(start.to_path_buf(), 0usize)];
+    while let Some((dir, at)) = stack.pop() {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
@@ -230,14 +421,40 @@ fn walk(start: &Path, cancel: &AtomicBool, bytes_seen: &AtomicU64) -> Tally {
                 continue;
             }
             if meta.is_dir() {
-                stack.push(item.path());
+                let child = folders.len();
+                folders.push(Folder {
+                    parent: Some(at),
+                    name: item.file_name(),
+                    ..Folder::default()
+                });
+                if let Some(folder) = folders.get_mut(at) {
+                    folder.folders.push(child);
+                }
+                stack.push((item.path(), child));
             } else if meta.is_file() && !is_cloud_placeholder(&meta) {
                 bytes_seen.fetch_add(meta.len(), Ordering::Relaxed);
+                if let Some(folder) = folders.get_mut(at) {
+                    folder.size = folder.size.saturating_add(meta.len());
+                    folder.files += 1;
+                    keep_biggest(&mut folder.biggest_files, item.file_name(), meta.len());
+                }
                 tally.add_file(item.path(), meta.len(), meta.modified().ok());
             }
         }
     }
-    tally
+    // A folder comes after the one it is in, so going backwards adds each into its parent once
+    // its own total is complete.
+    for i in (1..folders.len()).rev() {
+        let Some((size, files, parent)) = folders.get(i).map(|f| (f.size, f.files, f.parent))
+        else {
+            continue;
+        };
+        if let Some(up) = parent.and_then(|p| folders.get_mut(p)) {
+            up.size = up.size.saturating_add(size);
+            up.files += files;
+        }
+    }
+    (tally, folders)
 }
 
 /// One rectangle of a tree map: where item `index` of the sizes goes.
@@ -423,22 +640,20 @@ pub fn analyze(
         })
         .collect();
 
-    let measured: Vec<(Entry, Tally)> = children
+    let measured: Vec<(Entry, Tally, Option<Vec<Folder>>)> = children
         .par_iter()
         .map(|(path, meta)| {
-            let name = path
-                .file_name()
-                .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy())
-                .into_owned();
-            let tally = if meta.is_dir() {
-                walk(path, cancel, &bytes_seen)
+            let name = name_of(path);
+            let (tally, below) = if meta.is_dir() {
+                let (tally, below) = walk(path, cancel, &bytes_seen);
+                (tally, Some(below))
             } else {
                 let mut tally = Tally::default();
                 if !is_cloud_placeholder(meta) {
                     bytes_seen.fetch_add(meta.len(), Ordering::Relaxed);
                     tally.add_file(path.clone(), meta.len(), meta.modified().ok());
                 }
-                tally
+                (tally, None)
             };
             if let Some(progress) = progress {
                 progress(bytes_seen.load(Ordering::Relaxed));
@@ -450,15 +665,34 @@ pub fn analyze(
                 files: tally.files,
                 is_dir: meta.is_dir(),
             };
-            (entry, tally)
+            (entry, tally, below)
         })
         .collect();
 
     let mut all = Tally::default();
-    for (entry, tally) in measured {
+    let mut tree = Tree {
+        folders: vec![Folder {
+            name: native_name(root),
+            ..Folder::default()
+        }],
+    };
+    for (entry, tally, below) in measured {
+        match below {
+            Some(below) => tree.graft(below),
+            None => {
+                if let Some(top) = tree.folders.first_mut() {
+                    keep_biggest(&mut top.biggest_files, native_name(&entry.path), entry.size);
+                }
+            }
+        }
         report.entries.push(entry);
         all.merge(tally);
     }
+    if let Some(top) = tree.folders.first_mut() {
+        top.size = all.size;
+        top.files = all.files;
+    }
+    report.tree = std::sync::Arc::new(tree.prune(keep_from(all.size)));
     report.entries.sort_by_key(|e| Reverse(e.size));
     report.total = all.size;
     report.files = all.files;
@@ -719,5 +953,149 @@ mod tests {
             modified: 0,
         };
         assert!(!unknown.is_stale(SystemTime::now() + Duration::from_secs(4000 * 86_400)));
+    }
+
+    #[test]
+    fn the_tree_holds_each_folder_with_what_is_in_it() {
+        let dir = TempDir::new();
+        dir.write("small/a.bin", 10);
+        dir.write("big/x.bin", 500);
+        dir.write("big/deep/er/y.bin", 300);
+        dir.write("top.bin", 100);
+        let report = run(&dir);
+        let root = dir.path();
+        let tree = &report.tree;
+        assert_eq!(tree.folders[0].size, 910);
+        let big = tree.find(root, &root.join("big")).expect("big");
+        assert_eq!(tree.path(root, big), root.join("big"));
+        let held: Vec<(String, u64, bool)> = tree
+            .entries(root, big)
+            .into_iter()
+            .map(|e| (e.name, e.size, e.is_dir))
+            .collect();
+        assert_eq!(
+            held,
+            [("x.bin".into(), 500, false), ("deep".into(), 300, true)]
+        );
+        let er_path = root.join("big").join("deep").join("er");
+        let er = tree.find(root, &er_path).expect("er");
+        assert_eq!(tree.folders[er].files, 1);
+        assert_eq!(tree.entries(root, er)[0].path, er_path.join("y.bin"));
+        assert_eq!(tree.find(root, &root.join("nowhere")), None);
+        assert_eq!(tree.find(root, root), Some(0));
+        // A folder always comes after the one it is in.
+        assert!(
+            tree.folders
+                .iter()
+                .enumerate()
+                .all(|(i, f)| f.parent.is_none_or(|p| p < i))
+        );
+    }
+
+    #[test]
+    fn a_folder_too_small_to_matter_keeps_no_list_but_still_has_its_box() {
+        let dir = TempDir::new();
+        dir.write("big/x.bin", 50_000);
+        dir.write("tiny/inner/a.bin", 1);
+        let report = run(&dir);
+        let root = dir.path();
+        assert_eq!(report.tree.find(root, &root.join("tiny")), None);
+        let top: Vec<String> = report
+            .tree
+            .entries(root, 0)
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(top, ["big", "tiny"]);
+        assert!(
+            report.tree.folders.iter().all(|f| f.name != "inner"),
+            "what is below it is let go"
+        );
+    }
+
+    #[test]
+    fn a_folder_below_its_share_keeps_no_list_however_the_share_rounds() {
+        assert_eq!(keep_from(9_999), 2, "1 byte is below 1/5000 of 9,999");
+        assert_eq!(keep_from(5_000), 1, "1 byte is 1/5000 of 5,000");
+        assert_eq!(keep_from(0), 0);
+        let folder = |parent, name: &str, size| Folder {
+            parent,
+            name: name.into(),
+            size,
+            ..Folder::default()
+        };
+        let mut tree = Tree {
+            folders: vec![folder(None, "root", 9_999), folder(Some(0), "one", 1)],
+        };
+        tree.folders[0].folders.push(1);
+        let pruned = tree.clone().prune(keep_from(9_999));
+        assert!(!pruned.folders[1].listed);
+        tree.folders[0].size = 5_000;
+        let pruned = tree.prune(keep_from(5_000));
+        assert!(pruned.folders[1].listed);
+    }
+
+    #[test]
+    fn a_name_that_matches_exactly_wins_over_one_in_another_case() {
+        let named = |parent, name: &str| Folder {
+            parent,
+            name: name.into(),
+            listed: true,
+            ..Folder::default()
+        };
+        let mut tree = Tree {
+            folders: vec![
+                named(None, "root"),
+                named(Some(0), "Build"),
+                named(Some(0), "build"),
+            ],
+        };
+        tree.folders[0].folders = vec![1, 2];
+        let root = Path::new(r"C:\root");
+        assert_eq!(tree.find(root, &root.join("build")), Some(2));
+        assert_eq!(tree.find(root, &root.join("Build")), Some(1));
+        assert_eq!(
+            tree.find(root, &root.join("BUILD")),
+            Some(1),
+            "else any case"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_name_with_no_unicode_spelling_still_leads_to_its_folder() {
+        use std::os::windows::ffi::OsStringExt;
+        // An unpaired surrogate: allowed in a Windows name, lost by a lossy conversion.
+        let odd = OsString::from_wide(&[0x61, 0xD800, 0x62]);
+        let dir = TempDir::new();
+        let inside = dir.path().join(&odd);
+        fs::create_dir_all(&inside).expect("folder");
+        fs::write(inside.join("x.bin"), [0u8; 10]).expect("file");
+        let report = run(&dir);
+        let at = report.tree.find(dir.path(), &inside).expect("found");
+        assert_eq!(report.tree.path(dir.path(), at), inside);
+        let entry = &report.tree.entries(dir.path(), 0)[0];
+        assert_eq!(entry.path, inside);
+    }
+
+    #[test]
+    fn each_folder_keeps_only_its_biggest_files() {
+        let dir = TempDir::new();
+        for size in 1..=20 {
+            dir.write(&format!("many/{size}.bin"), size);
+        }
+        let report = run(&dir);
+        let many = report
+            .tree
+            .find(dir.path(), &dir.path().join("many"))
+            .expect("many");
+        let mut sizes: Vec<u64> = report.tree.folders[many]
+            .biggest_files
+            .iter()
+            .map(|(_, s)| *s)
+            .collect();
+        sizes.sort_unstable();
+        assert_eq!(sizes, (5..=20).collect::<Vec<u64>>());
+        assert_eq!(report.tree.folders[many].files, 20);
     }
 }

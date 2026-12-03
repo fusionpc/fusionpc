@@ -1218,6 +1218,22 @@ impl Shell {
         self.self_update.poll();
         // Keys and the mouse's back button go back too, but never from an open question.
         let asked = self.question.is_none() && crate::back::Back::asked(ui.ctx());
+        // On Space the keys and the mouse go back a folder first, as in File Explorer.
+        let asked = asked
+            && !(self.page == "space"
+                && self
+                    .space
+                    .as_mut()
+                    .is_some_and(|page| page.step_folder(ui.ctx(), false)));
+        if self.page == "space" && self.question.is_none() {
+            let forward = ui.input_mut(|i| {
+                i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowRight)
+                    || i.pointer.button_pressed(egui::PointerButton::Extra2)
+            });
+            if forward && let Some(page) = self.space.as_mut() {
+                page.step_folder(ui.ctx(), true);
+            }
+        }
         if (go_back || asked)
             && let Some(page) = self.back.take()
         {

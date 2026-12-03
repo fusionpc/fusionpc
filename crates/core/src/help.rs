@@ -61,7 +61,7 @@ pub const TOPICS: &[Topic] = &[
     Topic {
         id: "space",
         title: "Space",
-        what: "Shows which folders and files use the most space, folder by folder, how the space divides by kind of file (pictures, video, documents and so on), and how much has not been changed for over a year. A tree map draws the same folder as boxes sized by space, each drive has a button, the last folder is remembered, and the largest files can be filtered by size and by not having changed for a year. A large file can be shown in Explorer or sent to the Recycle Bin from the list.",
+        what: "Shows which folders and files use the most space, folder by folder, how the space divides by kind of file (pictures, video, documents and so on), and how much has not been changed for over a year. A tree map draws the same folder as boxes sized by space; clicking a folder's box, Up, or a folder in the path above the map opens it at once when it was measured already (a very small folder, or one above the folder measured, is measured again), and Back and Forward (also Alt+Left and Alt+Right and the mouse's side buttons) go through the folders looked at. Each drive has a button, the last folder is remembered, and the largest files can be filtered by size and by not having changed for a year. A large file can be shown in Explorer or sent to the Recycle Bin from the list.",
         never: "Delete anything for good, follow links, or download cloud-only files. A file only moves to the Recycle Bin when you click Recycle and confirm.",
         undo: "Restore a recycled file from the Recycle Bin.",
         command: "fusionpc-cli space [PATH] [--top N] [--min-file-kb KB] [--not-changed-for-a-year] [--json]",
