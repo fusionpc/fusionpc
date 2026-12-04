@@ -174,7 +174,8 @@ jobs:
             pre=""
             case "$VERSION" in *-*) pre="--prerelease" ;; esac
             gh release create "$tag" --draft $pre --target "$GITHUB_SHA" \
-              --title "FusionPC $tag" --generate-notes
+              --title "FusionPC $tag" --generate-notes \
+              --notes-file .github/release-notes-header.md
           fi
           gh release upload "$tag" out/* --clobber
           echo "Draft: $tag (publish it after the checks in docs/release.md)" >> "$GITHUB_STEP_SUMMARY"
