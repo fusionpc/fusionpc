@@ -1482,6 +1482,9 @@ pub fn ignite(yes: bool) -> Result<(), String> {
         slow: slow.unwrap_or_default(),
         plans,
         battery,
+        // The hibernation step needs administrator rights and the system drive.
+        elevated,
+        drive: ignite::read_system_drive(),
         ..Ground::default()
     };
     let steps = ignite::steps(&ground);

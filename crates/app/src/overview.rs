@@ -48,6 +48,8 @@ pub enum Action {
 enum Arrived {
     Reading(Reading),
     Power(Vec<fusionpc_core::power::Plan>, Option<bool>),
+    /// The system drive, for the hibernation step.
+    Drive(Option<ignite::SystemDrive>),
     /// The reviewed Windows services, read when FusionPC runs as administrator.
     Services(Vec<fusionpc_core::tuning::Status>),
     /// One Ignite step's outcome and, when it went well, what it did; then the end of the run.
@@ -352,6 +354,7 @@ impl Overview {
         std::thread::spawn(move || {
             let (plans, battery) = ignite::read_power();
             let _ = send.send(Arrived::Power(plans, battery));
+            let _ = send.send(Arrived::Drive(ignite::read_system_drive()));
             ctx.request_repaint();
             // The reviewed Windows services, which Ignite offers only to an administrator.
             if fusionpc_win::is_elevated() == Some(true) {
@@ -379,6 +382,10 @@ impl Overview {
                 Arrived::Power(plans, battery) => {
                     self.ground.plans = plans;
                     self.ground.battery = battery;
+                    continue;
+                }
+                Arrived::Drive(drive) => {
+                    self.ground.drive = drive;
                     continue;
                 }
                 Arrived::Services(suggested) => {

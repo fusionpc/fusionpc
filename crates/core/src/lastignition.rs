@@ -7,8 +7,8 @@
 //! one noted before, so it appears after the next restart.
 //!
 //! Putting it back goes through the same core actions as the pages (undo and audit included):
-//! each startup app is switched on again, the power plan it switched from is used again, and each
-//! service starts as it did before. Removed junk and program updates cannot be put back, and the
+//! each startup app is switched on again, the power plan it switched from is used again, each
+//! service starts as it did before, and the hibernation file is switched on again. Removed junk and program updates cannot be put back, and the
 //! question says so.
 
 use std::io;
@@ -62,6 +62,10 @@ pub enum Done {
     Updated {
         names: Vec<String>,
     },
+    /// The hibernation file switched off, freeing this much.
+    Hibernation {
+        bytes: u64,
+    },
 }
 
 impl Done {
@@ -69,7 +73,10 @@ impl Done {
     pub fn can_put_back(&self) -> bool {
         matches!(
             self,
-            Done::Startup { .. } | Done::Power { .. } | Done::Services { .. }
+            Done::Startup { .. }
+                | Done::Power { .. }
+                | Done::Services { .. }
+                | Done::Hibernation { .. }
         )
     }
 }
@@ -143,6 +150,7 @@ pub fn done_of(fix: &Fix, ground: &Ground, outcome: &Result<String, String>) -> 
         Fix::Services(list) => Done::Services {
             names: list.iter().map(|(name, _)| (*name).to_string()).collect(),
         },
+        Fix::Hibernation { bytes, .. } => Done::Hibernation { bytes: *bytes },
         Fix::Updates(_) => return None,
     })
 }
@@ -232,6 +240,10 @@ pub fn summary(record: &Record) -> String {
                 "updated {}",
                 plural(names.len(), "program", "programs")
             )),
+            Done::Hibernation { bytes } => parts.push(format!(
+                "freed {} by switching off the hibernation file",
+                human(*bytes)
+            )),
             Done::Startup { .. } => {}
         }
     }
@@ -287,6 +299,7 @@ pub fn put_back_lines(record: &Record) -> Vec<String> {
                     .collect::<Vec<_>>()
                     .join(", ")
             )),
+            Done::Hibernation { .. } => Some("Switch the hibernation file back on".to_string()),
             Done::Cleaned { .. } | Done::Updated { .. } => None,
         })
         .collect()
@@ -317,6 +330,7 @@ pub trait PutBack {
     fn startup_on(&self, entry: &StartupEntry) -> Result<(), String>;
     fn power_plan(&self, guid: &str) -> Result<(), String>;
     fn service(&self, name: &str) -> Result<(), String>;
+    fn hibernation_on(&self) -> Result<(), String>;
 }
 
 /// Puts back what can be, step by step, and says how each went. The record is marked put back
@@ -355,6 +369,12 @@ pub fn put_back(
                     );
                 }
             }
+            Done::Hibernation { .. } => said.push(
+                windows
+                    .hibernation_on()
+                    .map(|()| "The hibernation file is on again.".to_string())
+                    .map_err(|why| format!("The hibernation file could not be switched on: {why}")),
+            ),
             Done::Cleaned { .. } | Done::Updated { .. } => {}
         }
     }
@@ -392,6 +412,10 @@ impl PutBack for SystemPutBack {
             .ok_or("that service is not on the reviewed list")?
             .name;
         crate::bgpage::apply(&crate::bgpage::Change::Suggested(name, false)).map(|_| ())
+    }
+
+    fn hibernation_on(&self) -> Result<(), String> {
+        crate::spacepage::switch_reserve(crate::spacepage::Reserve::Hibernation, true).map(|_| ())
     }
 }
 
@@ -481,6 +505,7 @@ mod tests {
             index: 1,
             from: "Balanced".into(),
             to: "High performance".into(),
+            why: "",
         };
         assert_eq!(
             done_of(&power, &ground, &Ok(String::new())),
@@ -622,6 +647,47 @@ mod tests {
             self.calls.borrow_mut().push(format!("service {name}"));
             Ok(())
         }
+        fn hibernation_on(&self) -> Result<(), String> {
+            self.calls.borrow_mut().push("hibernation on".into());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_hibernation_file_is_noted_said_and_switched_on_again() {
+        let fix = Fix::Hibernation {
+            bytes: 6 << 30,
+            drive: "C:".into(),
+        };
+        let ground = Ground::default();
+        assert_eq!(done_of(&fix, &ground, &Err("no".into())), None);
+        let done = done_of(&fix, &ground, &Ok(String::new())).expect("noted");
+        assert_eq!(done, Done::Hibernation { bytes: 6 << 30 });
+        let mut kept = Record {
+            done: vec![done],
+            ..record()
+        };
+        assert_eq!(
+            summary(&kept),
+            "Freed 6.0 GB by switching off the hibernation file."
+        );
+        assert!(can_put_back(&kept));
+        assert_eq!(
+            put_back_lines(&kept),
+            ["Switch the hibernation file back on"]
+        );
+        let fake = Fake {
+            calls: RefCell::new(Vec::new()),
+            fail_power: false,
+        };
+        let said = put_back(&mut kept, 2_000, &fake);
+        assert_eq!(fake.calls.into_inner(), ["hibernation on"]);
+        assert_eq!(said, [Ok("The hibernation file is on again.".to_string())]);
+        // The record keeps it across a restart of FusionPC.
+        let dir = crate::testutil::TempDir::new();
+        let path = dir.path().join("last-ignition.json");
+        save(&path, &kept).unwrap();
+        assert_eq!(load(&path), Some(kept));
     }
 
     #[test]

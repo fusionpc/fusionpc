@@ -1,11 +1,17 @@
 //! The Overview's Ignite: the safe changes gathered into one list. Only things that are
 //! easy to see are offered, and all but program updates can be put back: removing the junk
 //! selected on the Junk files page, switching off the startup apps Windows says slow the start,
-//! a faster power plan, a few reviewed Windows services left to start when needed, and program
-//! updates. Nothing is changed until the person has seen the list, with a check box for each step,
-//! and pressed Ignite.
+//! a faster power plan, a few reviewed Windows services left to start when needed, the hibernation
+//! file on a desktop short of space, and program updates. Nothing is changed until the person has
+//! seen the list, with a check box for each step, and pressed Ignite.
+//!
+//! Steps that depend on the PC are offered only where they fit, and say why: the power plan by
+//! whether there is a battery, the hibernation file by the battery, the system drive's kind of
+//! disk and its free space.
 
 use crate::describe::human;
+use crate::disk::DiskUsage;
+use crate::hardware::Media;
 use crate::junk::Found;
 use crate::power::Plan;
 use crate::readings::SlowApp;
@@ -28,7 +34,11 @@ pub enum Fix {
         index: usize,
         from: String,
         to: String,
+        /// Why it fits this PC.
+        why: &'static str,
     },
+    /// Switch off the hibernation file, freeing `bytes` on `drive` (like `C:`).
+    Hibernation { bytes: u64, drive: String },
     /// Let reviewed Windows services start only when something needs them: (name, display name).
     Services(Vec<(&'static str, &'static str)>),
     /// Update programs through winget.
@@ -50,6 +60,42 @@ pub struct Ground {
     pub battery: Option<bool>,
     pub suggested: Vec<Status>,
     pub elevated: bool,
+    /// The system drive, once read.
+    pub drive: Option<SystemDrive>,
+}
+
+/// The system drive, for [`hibernation_step`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SystemDrive {
+    /// Like `C:`.
+    pub letter: String,
+    /// The kind of disk it is on, when the disk says.
+    pub media: Option<Media>,
+    pub usage: DiskUsage,
+    /// The hibernation file's size when it is on; `None` when it is off or cannot be read.
+    pub hiberfil: Option<u64>,
+}
+
+/// The system drive: its kind of disk, free space and hibernation file. Milliseconds; `None`
+/// when its space cannot be read.
+pub fn read_system_drive() -> Option<SystemDrive> {
+    let root = crate::disk::system_drive_root();
+    let usage = crate::disk::usage_of(&root).ok()?;
+    let root = root.to_string_lossy().into_owned();
+    let media = crate::hardware::media_of(
+        &crate::hardware::disks_of(std::slice::from_ref(&root)),
+        &root,
+    );
+    let hiberfil = crate::reserves::hibernation(&crate::scan::system_env)
+        .ok()
+        .filter(|h| h.on)
+        .and_then(|h| h.size);
+    Some(SystemDrive {
+        letter: root.trim_end_matches('\\').to_string(),
+        media,
+        usage,
+        hiberfil,
+    })
 }
 
 /// The power plans and whether there is a battery, for [`power_step`]. A second or so.
@@ -89,6 +135,11 @@ pub fn steps(ground: &Ground) -> Vec<Fix> {
     let mut list = plan(Some((crate::junk::selected_size(&junk), names)), slow);
     list.extend(power_step(&ground.plans, ground.battery));
     list.extend(services_step(&ground.suggested, ground.elevated));
+    list.extend(hibernation_step(
+        ground.drive.as_ref(),
+        ground.battery,
+        ground.elevated,
+    ));
     list
 }
 
@@ -127,6 +178,16 @@ pub fn run(fix: &Fix, ground: &Ground) -> Result<String, String> {
             crate::power::set_active(&runner, &crate::scan::system_env, &plan.guid, &dir)
                 .map(|()| format!("Now using {to}."))
                 .map_err(|e| format!("The power plan could not be changed: {e}"))
+        }
+        Fix::Hibernation { bytes, drive } => {
+            crate::spacepage::switch_reserve(crate::spacepage::Reserve::Hibernation, false).map(
+                |_| {
+                    format!(
+                        "The hibernation file is off: {} more free on {drive}.",
+                        human(*bytes)
+                    )
+                },
+            )
         }
         Fix::Updates(list) => update_programs(list, &|id| {
             crate::updater::upgrade(id).map_err(|e| e.to_string())
@@ -220,9 +281,15 @@ fn update_programs(
 /// High performance only on a PC without a battery (on a laptop it costs battery and heat).
 pub fn power_step(plans: &[Plan], battery: Option<bool>) -> Option<Fix> {
     let active = plans.iter().find(|plan| plan.active)?;
-    let target = match active.guid.as_str() {
-        POWER_SAVER => BALANCED,
-        BALANCED if battery == Some(false) => HIGH_PERFORMANCE,
+    let (target, why) = match active.guid.as_str() {
+        POWER_SAVER => (
+            BALANCED,
+            "Power saver holds the processor back all the time; Balanced still saves power when the PC is idle",
+        ),
+        BALANCED if battery == Some(false) => (
+            HIGH_PERFORMANCE,
+            "this PC has no battery, so a faster plan costs only a little electricity",
+        ),
         _ => return None,
     };
     let index = plans.iter().position(|plan| plan.guid == target)?;
@@ -230,6 +297,29 @@ pub fn power_step(plans: &[Plan], battery: Option<bool>) -> Option<Fix> {
         index,
         from: active.name.clone(),
         to: plans[index].name.clone(),
+        why,
+    })
+}
+
+/// A system drive with less than this share free is short of space.
+const SHORT_OF_SPACE: f64 = 0.15;
+
+/// The hibernation file off, only where it fits: a desktop (no battery, so Hibernate is not
+/// needed to save it), an SSD (which starts quickly without Fast startup, the other thing the file
+/// is for), a system drive short of space, and administrator rights, which the switch needs.
+pub fn hibernation_step(
+    drive: Option<&SystemDrive>,
+    battery: Option<bool>,
+    elevated: bool,
+) -> Option<Fix> {
+    let drive = drive?;
+    let bytes = drive.hiberfil.filter(|&b| b > 0)?;
+    let short = (drive.usage.free as f64) < (drive.usage.total as f64) * SHORT_OF_SPACE;
+    (elevated && battery == Some(false) && drive.media == Some(Media::Ssd) && short).then(|| {
+        Fix::Hibernation {
+            bytes,
+            drive: drive.letter.clone(),
+        }
     })
 }
 
@@ -260,6 +350,7 @@ pub fn key(fix: &Fix) -> String {
         Fix::Clean { .. } => "clean".into(),
         Fix::Startup { name, .. } => format!("startup:{name}"),
         Fix::Power { .. } => "power".into(),
+        Fix::Hibernation { .. } => "hibernation".into(),
         Fix::Services(_) => "services".into(),
         Fix::Updates(_) => "updates".into(),
     }
@@ -320,6 +411,10 @@ pub fn summary(list: &[Fix]) -> Option<String> {
     for fix in list {
         match fix {
             Fix::Power { to, .. } => parts.push(format!("switch to {to}")),
+            Fix::Hibernation { bytes, .. } => parts.push(format!(
+                "free {} by switching off the hibernation file",
+                human(*bytes)
+            )),
             Fix::Services(list) if list.len() == 1 => {
                 parts.push("let 1 Windows service wait until needed".to_string());
             }
@@ -359,7 +454,15 @@ pub fn line(fix: &Fix) -> String {
         Fix::Startup { name, seconds, .. } => {
             format!("Stop {name} starting with Windows (it adds about {seconds} s)")
         }
-        Fix::Power { from, to, .. } => format!("Switch the power plan from {from} to {to}"),
+        Fix::Power { from, to, why, .. } => {
+            format!("Switch the power plan from {from} to {to}: {why}")
+        }
+        Fix::Hibernation { bytes, drive } => format!(
+            "Switch off the hibernation file to free {} on {drive} (this PC has no battery, so it \
+             does not need Hibernate; its SSD starts quickly without Fast startup; and {drive} is \
+             short of space)",
+            human(*bytes)
+        ),
         Fix::Services(list) => format!(
             "Let {} start only when something needs it, from the next restart",
             names(list.iter().map(|(_, display)| *display))
@@ -389,6 +492,9 @@ pub fn how_to_undo(list: &[Fix]) -> Vec<&'static str> {
     }
     if has(|fix| matches!(fix, Fix::Power { .. })) {
         lines.push("The Power plan page puts the plan you had back.");
+    }
+    if has(|fix| matches!(fix, Fix::Hibernation { .. })) {
+        lines.push("The Space page switches the hibernation file back on.");
     }
     if has(|fix| matches!(fix, Fix::Services(_))) {
         lines.push("Each service can be put back from the Startup apps page.");
@@ -594,6 +700,144 @@ mod tests {
         assert_eq!(to(power_step(&plans(BALANCED), Some(true))), None);
         assert_eq!(to(power_step(&plans(BALANCED), None)), None);
         assert_eq!(to(power_step(&plans(HIGH_PERFORMANCE), Some(false))), None);
+        // Each says why it fits this PC.
+        let up = power_step(&plans(BALANCED), Some(false)).expect("a step");
+        assert!(
+            line(&up).ends_with(
+                "this PC has no battery, so a faster plan costs only a little electricity"
+            ),
+            "{}",
+            line(&up)
+        );
+        let saver = power_step(&plans(POWER_SAVER), Some(true)).expect("a step");
+        assert!(
+            line(&saver).contains(": Power saver holds the processor back"),
+            "{}",
+            line(&saver)
+        );
+    }
+
+    const GB: u64 = 1024 * 1024 * 1024;
+
+    /// A desktop's SSD system drive with 10 GB free of 256 GB and a 6 GB hibernation file.
+    fn short_ssd() -> SystemDrive {
+        SystemDrive {
+            letter: "C:".into(),
+            media: Some(Media::Ssd),
+            usage: DiskUsage::new(256 * GB, 10 * GB),
+            hiberfil: Some(6 * GB),
+        }
+    }
+
+    #[test]
+    fn the_hibernation_file_goes_only_on_a_desktop_ssd_short_of_space_as_administrator() {
+        let drive = short_ssd();
+        let fix = hibernation_step(Some(&drive), Some(false), true).expect("fits");
+        assert_eq!(
+            fix,
+            Fix::Hibernation {
+                bytes: 6 * GB,
+                drive: "C:".into()
+            }
+        );
+        // Each condition alone keeps it out.
+        assert_eq!(
+            hibernation_step(Some(&drive), Some(true), true),
+            None,
+            "a laptop"
+        );
+        assert_eq!(
+            hibernation_step(Some(&drive), None, true),
+            None,
+            "battery unknown"
+        );
+        assert_eq!(
+            hibernation_step(Some(&drive), Some(false), false),
+            None,
+            "not administrator"
+        );
+        assert_eq!(
+            hibernation_step(None, Some(false), true),
+            None,
+            "drive not read"
+        );
+        for media in [Some(Media::Hdd), Some(Media::Unknown), None] {
+            let other = SystemDrive {
+                media,
+                ..short_ssd()
+            };
+            assert_eq!(
+                hibernation_step(Some(&other), Some(false), true),
+                None,
+                "{media:?}"
+            );
+        }
+        let roomy = SystemDrive {
+            usage: DiskUsage::new(256 * GB, 100 * GB),
+            ..short_ssd()
+        };
+        assert_eq!(
+            hibernation_step(Some(&roomy), Some(false), true),
+            None,
+            "room to spare"
+        );
+        let off = SystemDrive {
+            hiberfil: None,
+            ..short_ssd()
+        };
+        assert_eq!(
+            hibernation_step(Some(&off), Some(false), true),
+            None,
+            "already off"
+        );
+        let empty = SystemDrive {
+            hiberfil: Some(0),
+            ..short_ssd()
+        };
+        assert_eq!(
+            hibernation_step(Some(&empty), Some(false), true),
+            None,
+            "nothing to free"
+        );
+        // It says why, starts selected, and says how to put it back.
+        assert_eq!(key(&fix), "hibernation");
+        assert!(on_by_default(&fix));
+        assert!(
+            line(&fix).starts_with(
+                "Switch off the hibernation file to free 6.0 GB on C: (this PC has no battery"
+            ),
+            "{}",
+            line(&fix)
+        );
+        assert_eq!(
+            how_to_undo(std::slice::from_ref(&fix)),
+            ["The Space page switches the hibernation file back on."]
+        );
+        assert_eq!(
+            summary(&[fix]).as_deref(),
+            Some("Ignite will free 6.0 GB by switching off the hibernation file.")
+        );
+    }
+
+    #[test]
+    fn steps_offer_the_hibernation_file_from_what_was_read() {
+        let mut ground = Ground {
+            battery: Some(false),
+            elevated: true,
+            drive: Some(short_ssd()),
+            ..Ground::default()
+        };
+        assert!(
+            steps(&ground)
+                .iter()
+                .any(|f| matches!(f, Fix::Hibernation { .. }))
+        );
+        ground.battery = Some(true);
+        assert!(
+            !steps(&ground)
+                .iter()
+                .any(|f| matches!(f, Fix::Hibernation { .. }))
+        );
     }
 
     fn status(name: &'static str, manual: bool) -> Status {
@@ -649,6 +893,7 @@ mod tests {
                 index: 1,
                 from: "Balanced".into(),
                 to: "High performance".into(),
+                why: "",
             },
             fix,
         ];
