@@ -228,7 +228,8 @@ pub fn still_as_reviewed(reviewed: &Update, now: &[Update]) -> Result<(), String
     if now.from_store() {
         return Err("The Microsoft Store updates this app itself; nothing was changed.".into());
     }
-    if now.source.is_empty() || !now.source.eq_ignore_ascii_case(&reviewed.source) {
+    // Both unnamed is allowed: such a program is updated only one by one, never by Update all.
+    if !now.source.eq_ignore_ascii_case(&reviewed.source) {
         return Err(format!(
             "The newer version now comes from {}, not {} as reviewed; nothing was changed.",
             catalog_name(&now.source),
@@ -315,7 +316,7 @@ pub fn done_lines(
     };
     let lines = done
         .iter()
-        .filter(|(_, r)| all > 1 || r.is_err())
+        .filter(|(_, r)| all > 1 || skipped > 0 || r.is_err())
         .map(|(name, r)| match r {
             Ok(()) => (format!("{name}: updated."), false),
             Err(why) => (format!("{name}: {why}"), true),
@@ -460,6 +461,14 @@ mod tests {
             done_lines(&[], 2).0.as_deref(),
             Some("Stopped: updated 0 of 2 programs; 2 not tried.")
         );
+        // One program done before the stop still says which one.
+        assert_eq!(
+            done_lines(&[ok("Firefox")], 3),
+            (
+                Some("Stopped: updated 1 of 3 programs; 2 not tried.".into()),
+                vec![("Firefox: updated.".into(), false)]
+            )
+        );
     }
 
     #[test]
@@ -500,6 +509,14 @@ mod tests {
                 .unwrap_err()
                 .contains("did not name")
         );
+        // A program WinGet names no catalog for can still be updated on its own, as Update all's
+        // note says, while WinGet still names none.
+        let reviewed_unnamed = Update {
+            source: String::new(),
+            ..reviewed.clone()
+        };
+        assert_eq!(still_as_reviewed(&reviewed_unnamed, &unnamed), Ok(()));
+        assert!(still_as_reviewed(&reviewed_unnamed, &same).is_err());
         assert!(
             still_as_reviewed(&reviewed, &[])
                 .unwrap_err()

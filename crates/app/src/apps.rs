@@ -334,6 +334,12 @@ impl AppsPage {
         self.run = Some((receive, count));
     }
 
+    /// Whether the last run's results show: once it is over, also when it was stopped before
+    /// any program was tried.
+    fn shows_results(&self) -> bool {
+        self.run.is_none() && (!self.done.is_empty() || self.planned > 0)
+    }
+
     fn take_in_updates(&mut self, ctx: &egui::Context) {
         if let Some(asking) = &self.asking
             && let Ok(answer) = asking.try_recv()
@@ -941,7 +947,7 @@ impl AppsPage {
                 ProgressBar::new(None).show(ui, t);
             });
         }
-        if self.run.is_none() && !self.done.is_empty() {
+        if self.shows_results() {
             let (headline, lines) = updater::done_lines(&self.done, self.planned);
             if let Some(headline) = headline {
                 ui.add_space(8.0);
@@ -1014,6 +1020,7 @@ impl AppsPage {
             } else {
                 if Button::new("Check again").show(ui, text, t).clicked() {
                     self.done.clear();
+                    self.planned = 0;
                     self.ask_updates(ui.ctx());
                     self.asked_updates = true;
                 }
@@ -1322,6 +1329,17 @@ mod tests {
         page.set_own_update(Some("FusionPC 0.2.0 is available (About).".to_string()));
         let after = top(&updates_button_places(&mut page));
         assert!((before - after).abs() < 0.5, "{before} then {after}");
+    }
+
+    #[test]
+    fn a_run_stopped_before_its_first_program_still_says_so() {
+        let mut page = AppsPage {
+            planned: 3,
+            ..AppsPage::default()
+        };
+        assert!(page.shows_results(), "stopped before the first program");
+        page.planned = 0;
+        assert!(!page.shows_results(), "no run yet");
     }
 
     #[test]

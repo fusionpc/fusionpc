@@ -365,10 +365,17 @@ pub fn line(fix: &Fix) -> String {
             "Let {} start only when something needs it, from the next restart",
             names(list.iter().map(|(_, display)| *display))
         ),
-        Fix::Updates(list) => format!(
-            "Update {} with winget (a few minutes)",
-            names(list.iter().map(|update| update.name.as_str()))
-        ),
+        Fix::Updates(list) => {
+            // With versions, as the review of the Updates tab and the Overview show them.
+            let each: Vec<String> = list
+                .iter()
+                .map(|u| format!("{} {} \u{2192} {}", u.name, u.version, u.available))
+                .collect();
+            format!(
+                "Update {} with winget (a few minutes)",
+                names(each.iter().map(String::as_str))
+            )
+        }
     }
 }
 
@@ -636,7 +643,10 @@ mod tests {
             panic!("an update makes a step");
         };
         assert!(!on_by_default(&fix));
-        assert_eq!(line(&fix), "Update 7-Zip with winget (a few minutes)");
+        assert_eq!(
+            line(&fix),
+            "Update 7-Zip 23 \u{2192} 24 with winget (a few minutes)"
+        );
         assert_eq!(
             how_to_undo(std::slice::from_ref(&fix)),
             vec!["Program updates cannot be put back."]
