@@ -180,6 +180,8 @@ pub fn run(fix: &Fix, ground: &Ground) -> Result<String, String> {
                 .map_err(|e| format!("The power plan could not be changed: {e}"))
         }
         Fix::Hibernation { bytes, drive } => {
+            // The cleanup before it may have freed enough, so the drive is read again.
+            still_short_of_space(read_system_drive().as_ref())?;
             crate::spacepage::switch_reserve(crate::spacepage::Reserve::Hibernation, false).map(
                 |_| {
                     format!(
@@ -314,13 +316,41 @@ pub fn hibernation_step(
 ) -> Option<Fix> {
     let drive = drive?;
     let bytes = drive.hiberfil.filter(|&b| b > 0)?;
-    let short = (drive.usage.free as f64) < (drive.usage.total as f64) * SHORT_OF_SPACE;
+    let short = short_of_space(&drive.usage);
     (elevated && battery == Some(false) && drive.media == Some(Media::Ssd) && short).then(|| {
         Fix::Hibernation {
             bytes,
             drive: drive.letter.clone(),
         }
     })
+}
+
+/// Less than [`SHORT_OF_SPACE`] of the drive free.
+fn short_of_space(usage: &DiskUsage) -> bool {
+    (usage.free as f64) < (usage.total as f64) * SHORT_OF_SPACE
+}
+
+/// Whether the system drive is still short of space and the hibernation file still on, read just
+/// before the step acts; the reason it is left on when not.
+pub fn still_short_of_space(drive: Option<&SystemDrive>) -> Result<(), String> {
+    let Some(drive) = drive else {
+        return Err(
+            "The hibernation file was left on: the system drive's space could not be read again."
+                .into(),
+        );
+    };
+    if !drive.hiberfil.is_some_and(|b| b > 0) {
+        return Err("The hibernation file is already off.".into());
+    }
+    if short_of_space(&drive.usage) {
+        Ok(())
+    } else {
+        Err(format!(
+            "The hibernation file was left on: {} now has {} free, enough without switching it off.",
+            drive.letter,
+            human(drive.usage.free)
+        ))
+    }
 }
 
 /// The reviewed services Ignite lets wait: only those that cost a home PC nothing (not Windows
@@ -727,6 +757,25 @@ mod tests {
             usage: DiskUsage::new(256 * GB, 10 * GB),
             hiberfil: Some(6 * GB),
         }
+    }
+
+    #[test]
+    fn the_hibernation_step_checks_the_space_again_when_it_acts() {
+        let drive = short_ssd();
+        assert_eq!(still_short_of_space(Some(&drive)), Ok(()));
+        // The cleanup before it freed enough.
+        let roomy = SystemDrive {
+            usage: DiskUsage::new(drive.usage.total, drive.usage.total / 2),
+            ..drive.clone()
+        };
+        let why = still_short_of_space(Some(&roomy)).unwrap_err();
+        assert!(why.contains("left on") && why.contains("C:"), "{why}");
+        let off = SystemDrive {
+            hiberfil: None,
+            ..drive.clone()
+        };
+        assert!(still_short_of_space(Some(&off)).is_err(), "already off");
+        assert!(still_short_of_space(None).is_err(), "not read again");
     }
 
     #[test]

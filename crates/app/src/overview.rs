@@ -71,10 +71,27 @@ fn area_of(reading: &Reading) -> Category {
 /// How many readings each area waits for, in `Category::ALL`'s order.
 const WAITS: [usize; 5] = [2, 2, 1, 2, 1];
 
+/// What Ignite says when its record could not be kept: Put back cannot undo this run, and where
+/// each change can still be undone.
+fn unsaved_record(e: &std::io::Error) -> String {
+    format!(
+        "The record of this ignition could not be kept ({e}), so Put back cannot undo it. Each          change can still be undone on its own page: Startup Apps, Power, Services, and Space for          the hibernation file."
+    )
+}
+
+/// How many readings of what Ignite acts on come besides the score's: Power and Drive, and
+/// Services for an administrator.
+fn context_readings(elevated: bool) -> usize {
+    if elevated { 3 } else { 2 }
+}
+
 pub struct Overview {
     inputs: Inputs,
     /// Readings still to come, per area.
     waiting: [usize; 5],
+    /// What Ignite acts on that is still to come on the same channel: Power, Drive, and Services
+    /// for an administrator. The channel stays open until these are in too.
+    context_left: usize,
     arrived: Option<Receiver<Arrived>>,
     started: Instant,
     /// How long the whole check took, once it is done.
@@ -227,6 +244,7 @@ impl Overview {
         let mut page = Self {
             inputs: blank(),
             waiting: WAITS,
+            context_left: 0,
             arrived: None,
             started: Instant::now(),
             took: None,
@@ -357,7 +375,7 @@ impl Overview {
             let _ = send.send(Arrived::Drive(ignite::read_system_drive()));
             ctx.request_repaint();
             // The reviewed Windows services, which Ignite offers only to an administrator.
-            if fusionpc_win::is_elevated() == Some(true) {
+            if elevated {
                 let suggested = fusionpc_core::bgpage::read().2.unwrap_or_default();
                 let _ = send.send(Arrived::Services(suggested));
                 ctx.request_repaint();
@@ -366,6 +384,7 @@ impl Overview {
         self.ground = Ground::default();
         self.inputs = blank();
         self.waiting = WAITS;
+        self.context_left = context_readings(elevated);
         self.arrived = Some(receive);
         self.started = Instant::now();
         self.took = None;
@@ -376,21 +395,34 @@ impl Overview {
         let Some(arrived) = &self.arrived else {
             return;
         };
-        while let Ok(arrived) = arrived.try_recv() {
+        let mut gone = false;
+        loop {
+            let arrived = match arrived.try_recv() {
+                Ok(arrived) => arrived,
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                // Every reader is done; nothing more can come.
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    gone = true;
+                    break;
+                }
+            };
             let reading = match arrived {
                 Arrived::Reading(reading) => reading,
                 Arrived::Power(plans, battery) => {
                     self.ground.plans = plans;
                     self.ground.battery = battery;
+                    self.context_left = self.context_left.saturating_sub(1);
                     continue;
                 }
                 Arrived::Drive(drive) => {
                     self.ground.drive = drive;
+                    self.context_left = self.context_left.saturating_sub(1);
                     continue;
                 }
                 Arrived::Services(suggested) => {
                     self.ground.suggested = suggested;
                     self.ground.elevated = true;
+                    self.context_left = self.context_left.saturating_sub(1);
                     continue;
                 }
                 Arrived::Step(..) | Arrived::IgnitionDone => continue,
@@ -413,8 +445,12 @@ impl Overview {
             let took = self.started.elapsed();
             crate::applog::info(&format!("Overview read in {} ms", took.as_millis()));
             self.took = Some(took);
-            self.arrived = None;
             self.note_today();
+        }
+        // The score can be complete before what Ignite acts on is in, so the channel stays open
+        // until both are.
+        if gone || (self.took.is_some() && self.context_left == 0) {
+            self.arrived = None;
         }
     }
 
@@ -448,18 +484,27 @@ impl Overview {
             self.igniting = None;
             if let Some(record) = self.running.take() {
                 self.last = Some(record);
-                self.save_last();
+                if let Err(e) = self.try_save_last() {
+                    // Put back needs this record, so its loss is said like a failed step.
+                    self.said.push(Err(unsaved_record(&e)));
+                }
                 self.after_pending = true;
             }
         }
         done
     }
 
-    /// Keeps the last ignition; a failed save is ignored (the card is a convenience, and every
-    /// change can still be put back from its page).
+    /// Keeps the last ignition again after a later note; a failed save is ignored here, as the
+    /// run's own save already said whether the record could be kept.
     fn save_last(&self) {
-        if let (Some(record), Some(path)) = (&self.last, &self.last_path) {
-            let _ = lastignition::save(path, record);
+        let _ = self.try_save_last();
+    }
+
+    /// Keeps the last ignition in `last_path`, for Put back and the Last ignition card.
+    fn try_save_last(&self) -> std::io::Result<()> {
+        match (&self.last, &self.last_path) {
+            (Some(record), Some(path)) => lastignition::save(path, record),
+            _ => Ok(()),
         }
     }
 
@@ -509,13 +554,13 @@ impl Overview {
 
     /// Puts the last ignition back in the background; then the PC is checked again.
     pub fn put_back(&mut self, ctx: &egui::Context) {
-        let Some(mut record) = self.last.clone() else {
+        if self.putting_back.is_some() || self.igniting.is_some() {
+            return;
+        }
+        let Some(mut record) = self.current_last() else {
             return;
         };
-        if self.putting_back.is_some()
-            || self.igniting.is_some()
-            || !lastignition::can_put_back(&record)
-        {
+        if !lastignition::can_put_back(&record) {
             return;
         }
         let (send, receive) = channel();
@@ -674,6 +719,26 @@ impl Overview {
         finished
     }
 
+    /// The last ignition as it is kept now, not as this page last read it: the command line may
+    /// have put it back meanwhile. When the kept one differs, the page takes it and says so, and
+    /// nothing is put back until the person looks again.
+    fn current_last(&mut self) -> Option<Record> {
+        let cached = self.last.clone()?;
+        let Some(path) = &self.last_path else {
+            return Some(cached);
+        };
+        let kept = lastignition::load(path);
+        if kept.as_ref() == Some(&cached) {
+            return Some(cached);
+        }
+        self.last = kept;
+        self.put_back_said = vec![Err(
+            "The last ignition changed since this page read it, perhaps put back from the command              line. Nothing was changed; look at it again before putting it back."
+                .to_string(),
+        )];
+        None
+    }
+
     /// Takes in what putting the ignition back said; then checks the PC again.
     fn take_in_put_back(&mut self, ctx: &egui::Context) {
         let Some((record, said)) = self.putting_back.as_ref().and_then(|r| r.try_recv().ok())
@@ -826,6 +891,7 @@ impl Overview {
             start_after: None,
             done: Vec::new(),
             put_back: None,
+            restored: Vec::new(),
         });
         self.after_pending = false;
         self.put_back_said.clear();
@@ -863,7 +929,8 @@ impl Overview {
             .and_then(|before| changes(&note, before).health)
             .map(|(words, _)| words);
         self.history.record(note);
-        if let Some(path) = default_path() {
+        // Tests never write the person's score history.
+        if let Some(path) = default_path().filter(|_| !cfg!(test)) {
             let _ = save(&path, &self.history);
         }
     }
@@ -1850,6 +1917,120 @@ mod tests {
     }
 
     #[test]
+    fn what_ignite_acts_on_still_arrives_after_the_score_is_complete() {
+        use fusionpc_core::disk::DiskUsage;
+        use fusionpc_core::hardware::Media;
+        let mut page = quiet_page();
+        // Only Up to date is still to come; Power and Drive come later on the same channel.
+        page.waiting = [0, 0, 0, 0, 1];
+        page.context_left = context_readings(false);
+        let (send, receive) = channel();
+        page.arrived = Some(receive);
+        send.send(Arrived::Reading(Reading::UpToDate(vec![])))
+            .unwrap();
+        page.take_in();
+        assert!(page.took.is_some(), "the score is complete");
+        assert!(page.arrived.is_some(), "the drive is still to come");
+        let drive = ignite::SystemDrive {
+            letter: "C:".into(),
+            media: Some(Media::Ssd),
+            usage: DiskUsage::new(100, 10),
+            hiberfil: Some(8),
+        };
+        send.send(Arrived::Drive(Some(drive.clone()))).unwrap();
+        send.send(Arrived::Power(Vec::new(), None)).unwrap();
+        page.take_in();
+        assert_eq!(page.ground.drive, Some(drive));
+        assert!(page.arrived.is_none(), "everything is in");
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_kept_is_said_as_a_failure() {
+        let mut page = quiet_page();
+        // A folder where the file should be: the save fails.
+        let path =
+            std::env::temp_dir().join(format!("fusionpc-unsaved-record-{}", std::process::id()));
+        std::fs::create_dir_all(&path).unwrap();
+        page.last_path = Some(path.clone());
+        page.running = Some(Record {
+            at: 1,
+            before: lastignition::Measure {
+                score: None,
+                free: None,
+                startup_on: None,
+            },
+            after: None,
+            start_before: None,
+            start_after: None,
+            done: Vec::new(),
+            put_back: None,
+            restored: Vec::new(),
+        });
+        let (send, receive) = channel();
+        send.send(Arrived::Step(Ok("done".into()), None)).unwrap();
+        send.send(Arrived::IgnitionDone).unwrap();
+        page.igniting = Some(receive);
+        assert!(page.take_in_steps());
+        let failed = ignite_failures(&page.said);
+        assert_eq!(failed.len(), 1, "{:?}", page.said);
+        assert!(failed.iter().any(|f| {
+            f.as_ref()
+                .err()
+                .is_some_and(|e| e.contains("Put back cannot undo it"))
+        }));
+    }
+
+    #[test]
+    fn put_back_acts_on_the_kept_record_not_the_page_s_copy() {
+        let mut page = quiet_page();
+        let path =
+            std::env::temp_dir().join(format!("fusionpc-stale-record-{}.json", std::process::id()));
+        let record = Record {
+            at: 1,
+            before: lastignition::Measure {
+                score: None,
+                free: None,
+                startup_on: None,
+            },
+            after: None,
+            start_before: None,
+            start_after: None,
+            done: vec![lastignition::Done::Hibernation { bytes: 1 }],
+            put_back: None,
+            restored: Vec::new(),
+        };
+        page.last = Some(record.clone());
+        page.last_path = Some(path.clone());
+        // The command line put it back after the page read it.
+        let kept = Record {
+            put_back: Some(2),
+            restored: record.done.clone(),
+            ..record.clone()
+        };
+        lastignition::save(&path, &kept).unwrap();
+        assert_eq!(page.current_last(), None, "the page's copy is stale");
+        assert_eq!(page.last, Some(kept.clone()), "the page takes the kept one");
+        assert_eq!(ignite_failures(&page.put_back_said).len(), 1);
+        // Now they agree, so the kept record is the one acted on.
+        assert_eq!(page.current_last(), Some(kept));
+    }
+
+    #[test]
+    fn the_channel_closes_when_every_reader_is_gone() {
+        let mut page = quiet_page();
+        page.waiting = [0; 5];
+        page.took = Some(std::time::Duration::from_secs(1));
+        page.context_left = context_readings(true);
+        let (send, receive) = channel::<Arrived>();
+        page.arrived = Some(receive);
+        page.take_in();
+        assert!(page.arrived.is_some(), "Services may still come");
+        drop(send);
+        page.take_in();
+        assert!(page.arrived.is_none(), "no reader is left to send it");
+    }
+
+    #[test]
     fn every_reading_belongs_to_one_area_and_the_counts_match() {
         let all = [
             Reading::Memory(0.0),
@@ -1887,6 +2068,7 @@ mod tests {
         Overview {
             inputs: blank(),
             waiting: WAITS,
+            context_left: 0,
             arrived: None,
             started: Instant::now(),
             took: None,
@@ -1960,6 +2142,7 @@ mod tests {
             start_after: None,
             done: Vec::new(),
             put_back: None,
+            restored: Vec::new(),
         });
         let (send, receive) = channel();
         let did = lastignition::Done::Cleaned { bytes: 5 };
