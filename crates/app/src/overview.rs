@@ -79,6 +79,14 @@ fn unsaved_record(e: &std::io::Error) -> String {
     )
 }
 
+/// What Put back says when what it did could not be saved.
+fn unsaved_put_back(e: &std::io::Error) -> String {
+    format!(
+        "What was put back could not be saved ({e}). FusionPC keeps it while it is open and saves \
+         it again before the next Put back."
+    )
+}
+
 /// How many readings of what Ignite acts on come besides the score's: Power and Drive, and
 /// Services for an administrator.
 fn context_readings(elevated: bool) -> usize {
@@ -117,6 +125,9 @@ pub struct Overview {
     /// Putting the last ignition back, and what it said.
     putting_back: Option<Receiver<PutBackDone>>,
     put_back_said: Vec<Result<String, String>>,
+    /// What Put back did could not be saved: the page's copy is newer than the kept one, and is
+    /// saved again before the next Put back.
+    unsaved_put_back: bool,
     /// The full Health check, run with each check, and whether to bring its card into view
     /// (a recommendation that only it explains).
     health: crate::checkup::Health,
@@ -263,6 +274,7 @@ impl Overview {
             after_pending: false,
             putting_back: None,
             put_back_said: Vec::new(),
+            unsaved_put_back: false,
             health: crate::checkup::Health::default(),
             health_into_view: false,
             errands_offered: Vec::new(),
@@ -494,12 +506,6 @@ impl Overview {
         done
     }
 
-    /// Keeps the last ignition again after a later note; a failed save is ignored here, as the
-    /// run's own save already said whether the record could be kept.
-    fn save_last(&self) {
-        let _ = self.try_save_last();
-    }
-
     /// Keeps the last ignition in `last_path`, for Put back and the Last ignition card.
     fn try_save_last(&self) -> std::io::Result<()> {
         match (&self.last, &self.last_path) {
@@ -530,8 +536,12 @@ impl Overview {
                 changed = true;
             }
         }
-        if changed {
-            self.save_last();
+        if changed
+            && let (Some(record), Some(path)) = (&self.last, &self.last_path)
+            && let Ok(kept) = lastignition::save_notes(path, record)
+        {
+            // What the command line saved meanwhile stays; the page takes it.
+            self.last = Some(kept);
         }
     }
 
@@ -724,9 +734,19 @@ impl Overview {
     /// nothing is put back until the person looks again.
     fn current_last(&mut self) -> Option<Record> {
         let cached = self.last.clone()?;
-        let Some(path) = &self.last_path else {
+        let Some(path) = self.last_path.clone() else {
             return Some(cached);
         };
+        // The page's copy holds a Put back that could not be saved: save it now, or put nothing
+        // back, since the kept copy would undo steps that are already back.
+        if self.unsaved_put_back {
+            if let Err(e) = lastignition::save(&path, &cached) {
+                self.put_back_said = vec![Err(unsaved_put_back(&e))];
+                return None;
+            }
+            self.unsaved_put_back = false;
+        }
+        let path = &path;
         let kept = lastignition::load(path);
         if kept.as_ref() == Some(&cached) {
             return Some(cached);
@@ -746,10 +766,19 @@ impl Overview {
             return;
         };
         self.putting_back = None;
-        self.last = Some(record);
-        self.save_last();
-        self.put_back_said = said;
+        self.took_put_back(record, said);
         self.check(ctx);
+    }
+
+    /// Keeps what Put back did and what it said; a save that fails is said too, and the page's
+    /// copy is saved again before the next Put back.
+    fn took_put_back(&mut self, record: Record, said: Vec<Result<String, String>>) {
+        self.last = Some(record);
+        self.put_back_said = said;
+        if let Err(e) = self.try_save_last() {
+            self.unsaved_put_back = true;
+            self.put_back_said.push(Err(unsaved_put_back(&e)));
+        }
     }
 
     /// The review: a box per step, how to put each kind back.
@@ -2016,6 +2045,47 @@ mod tests {
     }
 
     #[test]
+    fn a_put_back_that_cannot_be_saved_is_said_and_saved_before_the_next() {
+        let mut page = quiet_page();
+        let base =
+            std::env::temp_dir().join(format!("fusionpc-unsaved-put-back-{}", std::process::id()));
+        // A folder where the file should be: the save fails.
+        let blocked = base.join("blocked");
+        std::fs::create_dir_all(&blocked).unwrap();
+        page.last_path = Some(blocked);
+        let done = Record {
+            at: 1,
+            before: lastignition::Measure {
+                score: None,
+                free: None,
+                startup_on: None,
+            },
+            after: None,
+            start_before: None,
+            start_after: None,
+            done: vec![lastignition::Done::Hibernation { bytes: 1 }],
+            put_back: Some(2),
+            restored: vec![lastignition::Done::Hibernation { bytes: 1 }],
+        };
+        page.took_put_back(done.clone(), vec![Ok("on again".into())]);
+        assert!(page.unsaved_put_back);
+        assert!(page.put_back_said.iter().any(|s| {
+            s.as_ref()
+                .err()
+                .is_some_and(|e| e.contains("could not be saved"))
+        }));
+        // Still blocked: nothing is put back from the older kept copy.
+        assert_eq!(page.current_last(), None);
+        assert!(page.unsaved_put_back);
+        // Once it can be saved, the page's copy goes first, and is the one acted on.
+        let path = base.join("last-ignition.json");
+        page.last_path = Some(path.clone());
+        assert_eq!(page.current_last(), Some(done.clone()));
+        assert!(!page.unsaved_put_back);
+        assert_eq!(lastignition::load(&path), Some(done));
+    }
+
+    #[test]
     fn the_channel_closes_when_every_reader_is_gone() {
         let mut page = quiet_page();
         page.waiting = [0; 5];
@@ -2085,6 +2155,7 @@ mod tests {
             after_pending: false,
             putting_back: None,
             put_back_said: Vec::new(),
+            unsaved_put_back: false,
             health: crate::checkup::Health::default(),
             health_into_view: false,
             errands_offered: Vec::new(),

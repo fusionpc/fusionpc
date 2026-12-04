@@ -129,6 +129,33 @@ pub fn save(path: &Path, record: &Record) -> io::Result<()> {
     std::fs::rename(&temp, path)
 }
 
+/// Keeps what a page noted after the ignition (the first full check after it and the first start)
+/// in the record at `path` without writing over what another program saved meanwhile, such as a
+/// Put back from the command line: the kept record is read again and only those notes go into it.
+/// Nothing is written when the kept record is another ignition. Returns the record now kept.
+pub fn save_notes(path: &Path, page: &Record) -> io::Result<Record> {
+    let Some(mut kept) = load(path) else {
+        save(path, page)?;
+        return Ok(page.clone());
+    };
+    if kept.at != page.at {
+        return Ok(kept);
+    }
+    let mut changed = false;
+    if kept.after.is_none() && page.after.is_some() {
+        kept.after = page.after.clone();
+        changed = true;
+    }
+    if kept.start_after.is_none() && page.start_after.is_some() {
+        kept.start_after = page.start_after;
+        changed = true;
+    }
+    if changed {
+        save(path, &kept)?;
+    }
+    Ok(kept)
+}
+
 /// What a step that went well did, from what Ignite acted on; `None` for a step that failed or
 /// whose ground is gone. Of the program updates, those that went through, if any.
 pub fn done_of(fix: &Fix, ground: &Ground, outcome: &Result<String, String>) -> Option<Done> {
@@ -785,6 +812,43 @@ mod tests {
         assert_eq!(said.len(), 1);
         assert_eq!(kept.put_back, Some(3_000));
         assert!(!can_put_back(&kept), "everything is back");
+    }
+
+    #[test]
+    fn a_page_s_notes_never_write_over_a_put_back_saved_meanwhile() {
+        let dir = crate::testutil::TempDir::new();
+        let path = dir.path().join("last-ignition.json");
+        let page_copy = record();
+        save(&path, &page_copy).unwrap();
+        // The command line puts it back while the app still holds its older copy.
+        let mut cli = load(&path).unwrap();
+        let fake = Fake {
+            calls: RefCell::new(Vec::new()),
+            fail_power: false,
+        };
+        put_back(&mut cli, 2_000, &fake);
+        save(&path, &cli).unwrap();
+        // The app then notes its first check after the ignition.
+        let measure = Measure {
+            score: Some(90),
+            free: Some(50),
+            startup_on: Some(3),
+        };
+        let noted = Record {
+            after: Some(measure.clone()),
+            ..page_copy
+        };
+        let kept = save_notes(&path, &noted).unwrap();
+        let on_disk = load(&path).unwrap();
+        assert_eq!(on_disk, kept);
+        assert_eq!(on_disk.put_back, Some(2_000), "the put back stays");
+        assert_eq!(on_disk.restored, cli.restored);
+        assert_eq!(on_disk.after, Some(measure), "the note went in");
+        // A different ignition on disk is left as it is.
+        let other = Record { at: 99, ..record() };
+        save(&path, &other).unwrap();
+        assert_eq!(save_notes(&path, &noted).unwrap(), other);
+        assert_eq!(load(&path), Some(other));
     }
 
     #[test]
