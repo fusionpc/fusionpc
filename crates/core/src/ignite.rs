@@ -128,8 +128,8 @@ pub fn run(fix: &Fix, ground: &Ground) -> Result<String, String> {
                 .map(|()| format!("Now using {to}."))
                 .map_err(|e| format!("The power plan could not be changed: {e}"))
         }
-        Fix::Updates(list) => update_programs(list, &|id| {
-            crate::updater::upgrade(id).map_err(|e| e.to_string())
+        Fix::Updates(list) => update_programs(list, &|update| {
+            crate::updater::upgrade_reviewed(update).map_err(|e| e.to_string())
         }),
         Fix::Services(list) => let_services_wait(list, &|name| {
             crate::bgpage::apply(&crate::bgpage::Change::Suggested(name, true)).map(|_| ())
@@ -180,15 +180,15 @@ pub(crate) fn updated_names(list: &[Update], said: &str) -> Vec<String> {
         .collect()
 }
 
-/// Updates each program in turn through `upgrade` (winget, or a fake in tests) and says how it
-/// went: an error when any could not be, each failure on a line of its own.
+/// Updates each program in turn through `upgrade` (winget, only as reviewed, or a fake in tests)
+/// and says how it went: an error when any could not be, each failure on a line of its own.
 fn update_programs(
     list: &[Update],
-    upgrade: &dyn Fn(&str) -> Result<(), String>,
+    upgrade: &dyn Fn(&Update) -> Result<(), String>,
 ) -> Result<String, String> {
     let mut failed = Vec::new();
     for update in list {
-        if let Err(why) = upgrade(&update.id) {
+        if let Err(why) = upgrade(update) {
             failed.push(format!("{}{why}", not_updated(&update.name)));
         }
     }
@@ -695,8 +695,8 @@ mod tests {
             update_programs(&list, &|_| Ok(())),
             Ok("Updated 2 programs.".to_string())
         );
-        let some = update_programs(&list, &|id| {
-            if id == "B.App" {
+        let some = update_programs(&list, &|update| {
+            if update.id == "B.App" {
                 Err("busy".into())
             } else {
                 Ok(())

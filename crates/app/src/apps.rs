@@ -165,6 +165,8 @@ pub struct AppsPage {
     stop: Arc<AtomicBool>,
     updating: Option<String>,
     done: Vec<(String, Result<(), String>)>,
+    /// How many the last run was asked to update, so a stopped run says what it never tried.
+    planned: usize,
     catalog: crate::catalog::Catalog,
     /// A dialog is open over the window: the leftover review waits for it to close.
     dialog_open: bool,
@@ -320,7 +322,7 @@ impl AppsPage {
                 }
                 let _ = send.send(Run::Started(update.name.clone()));
                 ctx.request_repaint();
-                let result = updater::upgrade(&update.id).map_err(|e| e.to_string());
+                let result = updater::upgrade_reviewed(&update).map_err(|e| e.to_string());
                 let _ = send.send(Run::Done(update.name, result));
                 ctx.request_repaint();
             }
@@ -328,6 +330,7 @@ impl AppsPage {
             ctx.request_repaint();
         });
         self.done.clear();
+        self.planned = count;
         self.run = Some((receive, count));
     }
 
@@ -939,17 +942,27 @@ impl AppsPage {
             });
         }
         if self.run.is_none() && !self.done.is_empty() {
-            let (headline, lines) = updater::done_lines(&self.done);
+            let (headline, lines) = updater::done_lines(&self.done, self.planned);
             if let Some(headline) = headline {
                 ui.add_space(8.0);
                 text.label(ui, &headline, Role::Body, ink, Some(wrap));
             }
-            for (line, failed) in lines {
-                let color = if failed { t.caution } else { t.text };
-                text.label(ui, &line, Role::Body, Ink::new(color, ground), Some(wrap));
-                if failed {
-                    copy_admin_command(ui, text, t, &line);
-                }
+            // However many programs ran, their lines scroll in a box of at most this height, so
+            // the buttons and the table under them stay where they are.
+            if !lines.is_empty() {
+                egui::ScrollArea::vertical()
+                    .id_salt("update-results")
+                    .max_height(RESULTS_HEIGHT)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        for (line, failed) in &lines {
+                            let color = if *failed { t.caution } else { t.text };
+                            text.label(ui, line, Role::Body, Ink::new(color, ground), Some(wrap));
+                            if *failed {
+                                copy_admin_command(ui, text, t, line);
+                            }
+                        }
+                    });
             }
         }
         let Some(Ok(list)) = &self.updates else {
@@ -976,7 +989,7 @@ impl AppsPage {
                     .filter(|u| self.picked.contains(&u.id))
                     .cloned()
                     .collect();
-                action = Some(Action::AskUpdate(update_question(&picked, 0)));
+                action = Some(Action::AskUpdate(update_question(&picked, &[])));
             }
             // Always there, so the buttons never move; it selects what it will update, so the
             // table shows it, then asks the same question.
@@ -985,8 +998,8 @@ impl AppsPage {
                 .enabled(!busy && !self.catalog.busy() && !every.is_empty());
             if all.show(ui, text, t).clicked() {
                 self.picked = every.iter().map(|u| u.id.clone()).collect();
-                let store = list.len() - every.len();
-                action = Some(Action::AskUpdate(update_question(&every, store)));
+                let left_out = updater::left_out_lines(&list);
+                action = Some(Action::AskUpdate(update_question(&every, &left_out)));
             }
             if busy {
                 let stopping = self.stop.load(Ordering::Relaxed);
@@ -1060,21 +1073,18 @@ impl AppsPage {
     }
 }
 
-/// The question before updating `chosen`: each program with its versions, and how many Store apps
-/// Update all left out.
-fn update_question(chosen: &[Update], store_left_out: usize) -> Question {
+/// The most the update results take before they scroll: about six lines.
+const RESULTS_HEIGHT: f32 = 150.0;
+
+/// The question before updating `chosen`: each program with its versions, and what Update all
+/// left out.
+fn update_question(chosen: &[Update], left_out: &[String]) -> Question {
     let mut lines = updater::review_lines(chosen);
     lines.push(
         "Each one is updated through WinGet, one after another; it can take a few minutes."
             .to_string(),
     );
-    if store_left_out > 0 {
-        lines.push(format!(
-            "{} from the Microsoft Store {} left out: the Store updates its apps itself.",
-            plural(store_left_out, "app", "apps"),
-            if store_left_out == 1 { "is" } else { "are" }
-        ));
-    }
+    lines.extend(left_out.iter().cloned());
     let mut question = Question::new(
         format!("Update {}?", plural(chosen.len(), "program", "programs")),
         lines,
@@ -1312,6 +1322,35 @@ mod tests {
         page.set_own_update(Some("FusionPC 0.2.0 is available (About).".to_string()));
         let after = top(&updates_button_places(&mut page));
         assert!((before - after).abs() < 0.5, "{before} then {after}");
+    }
+
+    #[test]
+    fn many_results_scroll_and_never_push_the_buttons_down() {
+        let update = Update {
+            name: "Firefox".into(),
+            id: "Mozilla.Firefox".into(),
+            version: "1".into(),
+            available: "2".into(),
+            source: "winget".into(),
+        };
+        let check_again_after = |count: usize| {
+            let mut page = AppsPage {
+                updates: Some(Ok(vec![update.clone()])),
+                done: (0..count)
+                    .map(|i| (format!("Program {i}"), Ok(())))
+                    .collect(),
+                planned: count,
+                ..AppsPage::default()
+            };
+            updates_button_places(&mut page)
+                .into_iter()
+                .find(|(l, _)| l == "Check again")
+                .map(|(_, y)| y)
+                .expect("Check again is drawn")
+        };
+        let ten = check_again_after(10);
+        let forty = check_again_after(40);
+        assert!((ten - forty).abs() < 0.5, "{ten} then {forty}");
     }
 
     #[test]
@@ -1570,7 +1609,7 @@ mod tests {
             available: "2.0".into(),
             source: source.into(),
         };
-        let one = update_question(&[update("Firefox", "winget")], 0);
+        let one = update_question(&[update("Firefox", "winget")], &[]);
         assert_eq!(one.title, "Update 1 program?");
         assert_eq!(
             one.lines.first().map(String::as_str),
@@ -1583,7 +1622,7 @@ mod tests {
             update("Zoom", "winget"),
         ];
         let every = updater::update_all(&list);
-        let three = update_question(&every, list.len() - every.len());
+        let three = update_question(&every, &updater::left_out_lines(&list));
         assert_eq!(
             three.title, "Update 2 programs?",
             "the Store's app is left out"

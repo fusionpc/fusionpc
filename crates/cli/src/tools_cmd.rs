@@ -3487,7 +3487,6 @@ fn update_all(force: bool) -> Result<(), String> {
     use fusionpc_core::updater;
     let list = updater::list().map_err(|e| e.to_string())?;
     let every = updater::update_all(&list);
-    let store = list.len() - every.len();
     if every.is_empty() {
         println!("Nothing to update.");
     } else {
@@ -3496,11 +3495,8 @@ fn update_all(force: bool) -> Result<(), String> {
             println!("  {line}");
         }
     }
-    if store > 0 {
-        println!(
-            "{} from the Microsoft Store left out: the Store updates its apps itself.",
-            plural(store, "app", "apps")
-        );
+    for line in updater::left_out_lines(&list) {
+        println!("{line}");
     }
     if every.is_empty() {
         return Ok(());
@@ -3517,10 +3513,10 @@ fn update_all(force: bool) -> Result<(), String> {
             at + 1,
             every.len()
         );
-        let result = updater::upgrade(&update.id).map_err(|e| e.to_string());
+        let result = updater::upgrade_reviewed(update).map_err(|e| e.to_string());
         done.push((update.name.clone(), result));
     }
-    let (headline, lines) = updater::done_lines(&done);
+    let (headline, lines) = updater::done_lines(&done, every.len());
     for (line, _) in &lines {
         println!("  {line}");
     }
