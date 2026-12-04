@@ -1,4 +1,4 @@
-//! The few Win32 calls FusionPC needs, each behind a safe function. This is the only crate in the
+﻿//! The few Win32 calls FusionPC needs, each behind a safe function. This is the only crate in the
 //! workspace that may contain `unsafe`; keep it small and give every block a `SAFETY` note.
 
 use std::io;
@@ -537,6 +537,34 @@ pub fn remove_restore_point(number: u32) -> io::Result<()> {
 /// purpose, because the alternative is deleting it for good without asking.
 pub fn move_to_recycle_bin(path: &Path) -> io::Result<()> {
     imp::move_to_recycle_bin(path)
+}
+
+/// The error for `SHFileOperationW`'s nonzero `code` when moving a path to the Recycle Bin;
+/// `still_there` says whether the path exists after the call. 0x2 and 0x3 (file or path not
+/// found) and the DE_* values 0x7C and 0x402 (bad path) mean there was nothing there only when
+/// nothing is: Windows gives them for paths that exist too, and a path still there was not moved.
+fn recycle_error(code: i32, still_there: bool) -> io::Error {
+    // 0x78 is access denied: something in it can only be changed as administrator.
+    if code == 0x78 {
+        return io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "needs administrator rights (run FusionPC as administrator and try again)",
+        );
+    }
+    // On a folder still there, 0x7C means files in it are in use (an uninstaller leaves its
+    // loaded DLLs as `.to_delete` for a restart).
+    if code == 0x7C && still_there {
+        return io::Error::other(FILES_IN_USE);
+    }
+    let kind = if !still_there && matches!(code, 0x2 | 0x3 | 0x7C | 0x402) {
+        io::ErrorKind::NotFound
+    } else {
+        io::ErrorKind::Other
+    };
+    io::Error::new(
+        kind,
+        format!("Windows would not move it to the Recycle Bin (code 0x{code:X})"),
+    )
 }
 
 #[cfg(windows)]
@@ -1723,29 +1751,9 @@ mod imp {
                 "the move to the Recycle Bin was cancelled",
             ))
         } else {
-            // 0x2 and 0x3 (file or path not found) and the DE_* values 0x7C and 0x402 (bad path)
-            // all mean there was nothing there.
-            // 0x78 is access denied: something in it can only be changed as administrator.
-            if code == 0x78 {
-                return Err(io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    "needs administrator rights (run FusionPC as administrator and try again)",
-                ));
-            }
-            // But a folder that is still there is not "nothing there": 0x7C then means files in it
-            // are in use (an uninstaller leaves its loaded DLLs as `.to_delete` for a restart).
-            if code == 0x7C && path.exists() {
-                return Err(io::Error::other(super::FILES_IN_USE));
-            }
-            let kind = if matches!(code, 0x2 | 0x3 | 0x7C | 0x402) {
-                io::ErrorKind::NotFound
-            } else {
-                io::ErrorKind::Other
-            };
-            Err(io::Error::new(
-                kind,
-                format!("moving to the Recycle Bin failed (code 0x{code:X})"),
-            ))
+            // Asked after the call: what is still there was not removed, whatever the code says.
+            let still_there = std::fs::symlink_metadata(path).is_ok();
+            Err(super::recycle_error(code, still_there))
         }
     }
 
@@ -2154,6 +2162,32 @@ mod tests {
         bytes[16..20].copy_from_slice(&(product_at as u32).to_le_bytes());
         bytes[28..32].copy_from_slice(&bus.to_le_bytes());
         bytes
+    }
+
+    #[test]
+    fn a_path_still_there_is_never_reported_as_already_gone() {
+        for code in [0x2, 0x3, 0x7C, 0x402] {
+            assert_eq!(
+                recycle_error(code, false).kind(),
+                io::ErrorKind::NotFound,
+                "0x{code:X}"
+            );
+        }
+        // Windows gave these for files that were still in Downloads afterwards.
+        for code in [0x2, 0x3, 0x402] {
+            let error = recycle_error(code, true);
+            assert_ne!(error.kind(), io::ErrorKind::NotFound, "0x{code:X}");
+            assert!(
+                error.to_string().contains(&format!("0x{code:X}")),
+                "{error}"
+            );
+        }
+        assert_eq!(recycle_error(0x7C, true).to_string(), FILES_IN_USE);
+        assert_eq!(
+            recycle_error(0x78, true).kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(recycle_error(0x10, false).kind(), io::ErrorKind::Other);
     }
 
     #[test]
