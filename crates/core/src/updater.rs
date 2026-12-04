@@ -3,8 +3,9 @@
 //! WinGet fetches from its own `winget` source.
 //!
 //! Listing asks WinGet which installed programs it matches to its catalog and which of those have
-//! a newer version (what `winget upgrade` shows). Updating asks WinGet to update exactly one
-//! package, by an id that looks like a package id, silently.
+//! a newer version (what `winget upgrade` shows), and from which catalog. Updating asks WinGet to
+//! update exactly one package, by an id that looks like a package id, silently. "Update all" takes
+//! every update but the Microsoft Store's, which the Store updates itself.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -19,7 +20,30 @@ pub struct Update {
     pub id: String,
     pub version: String,
     pub available: String,
+    /// The catalog the newer version comes from (`winget`, `msstore`); empty when WinGet did not say.
     pub source: String,
+}
+
+/// The Microsoft Store's catalog, as WinGet names it.
+pub const STORE: &str = "msstore";
+
+impl Update {
+    /// Whether the newer version comes from the Microsoft Store, which updates its apps itself.
+    pub fn from_store(&self) -> bool {
+        self.source.eq_ignore_ascii_case(STORE)
+    }
+}
+
+/// What "Update all" updates: every update but the Store's.
+pub fn update_all(list: &[Update]) -> Vec<Update> {
+    list.iter().filter(|u| !u.from_store()).cloned().collect()
+}
+
+/// The review before updating: a line per program, with its version now and the new one.
+pub fn review_lines(list: &[Update]) -> Vec<String> {
+    list.iter()
+        .map(|u| format!("{}: {} \u{2192} {}", u.name, u.version, u.available))
+        .collect()
 }
 
 /// Package ids start with a letter or digit and continue with letters, digits and `. + - _`, like `Mozilla.Firefox` or `7zip.7zip`.
@@ -49,7 +73,7 @@ fn updates(installed: Vec<Installed>) -> Vec<Update> {
                 name: p.name,
                 id: p.id,
                 version: p.version,
-                source: "winget".into(),
+                source: p.source.unwrap_or_default(),
             })
         })
         .collect();
@@ -177,23 +201,27 @@ pub fn status_line(list: Option<&Result<Vec<Update>, String>>) -> String {
     }
 }
 
-/// The line about the last updates: how many worked, then each that did not.
-pub fn done_lines(done: &[(String, Result<(), String>)]) -> (Option<String>, Vec<String>) {
-    let worked: Vec<&str> = done
-        .iter()
-        .filter(|(_, r)| r.is_ok())
-        .map(|(n, _)| n.as_str())
-        .collect();
-    let headline = match worked.len() {
-        0 => None,
-        1 => Some(format!("Updated {}.", worked[0])),
-        n => Some(format!("Updated {n} programs.")),
+/// The last updates: a headline with how many worked, then a line for each program with whether
+/// it failed (one program alone has only its failure, as the headline names it).
+pub fn done_lines(done: &[(String, Result<(), String>)]) -> (Option<String>, Vec<(String, bool)>) {
+    let all = done.len();
+    let worked = done.iter().filter(|(_, r)| r.is_ok()).count();
+    let headline = match (worked, all) {
+        (_, 0) | (0, 1) => None,
+        (1, 1) => done.first().map(|(name, _)| format!("Updated {name}.")),
+        (0, _) => Some("No program could be updated.".to_string()),
+        (w, a) if w == a => Some(format!("Updated all {a} programs.")),
+        (w, a) => Some(format!("Updated {w} of {a} programs.")),
     };
-    let failed = done
+    let lines = done
         .iter()
-        .filter_map(|(name, r)| r.as_ref().err().map(|why| format!("{name}: {why}")))
+        .filter(|(_, r)| all > 1 || r.is_err())
+        .map(|(name, r)| match r {
+            Ok(()) => (format!("{name}: updated."), false),
+            Err(why) => (format!("{name}: {why}"), true),
+        })
         .collect();
-    (headline, failed)
+    (headline, lines)
 }
 
 #[cfg(test)]
@@ -223,6 +251,7 @@ mod tests {
             name: name.into(),
             version: "1.0".into(),
             update: update.map(String::from),
+            source: update.map(|_| "winget".to_string()),
         }
     }
 
@@ -240,6 +269,67 @@ mod tests {
         ]);
         assert_eq!(ids.keys().collect::<Vec<_>>(), ["7zip.7zip", "brave.brave"]);
         assert_eq!(ids["7zip.7zip"], "7-Zip 26.05 (x64)");
+    }
+
+    #[test]
+    fn each_update_says_its_catalog_and_update_all_leaves_the_store_out() {
+        let mut store = program("9NBLGGH5R558", "Microsoft To Do", Some("2.1"));
+        store.source = Some("msstore".into());
+        let mut unknown = program("Zoom.Zoom", "Zoom", Some("6.0"));
+        unknown.source = None;
+        let list = updates(vec![
+            program("Mozilla.Firefox", "Mozilla Firefox", Some("132.0")),
+            store,
+            unknown,
+        ]);
+        let sources: Vec<&str> = list.iter().map(|u| u.source.as_str()).collect();
+        assert_eq!(
+            sources,
+            ["msstore", "winget", ""],
+            "by name, as WinGet said"
+        );
+        assert!(list[0].from_store() && !list[1].from_store() && !list[2].from_store());
+        let every = update_all(&list);
+        let all: Vec<&str> = every.iter().map(|u| u.id.as_str()).collect();
+        assert_eq!(all, ["Mozilla.Firefox", "Zoom.Zoom"]);
+        assert_eq!(
+            review_lines(&list[1..2]),
+            ["Mozilla Firefox: 1.0 \u{2192} 132.0"]
+        );
+    }
+
+    #[test]
+    fn each_program_has_a_result_and_the_headline_counts_them() {
+        let ok = |name: &str| (name.to_string(), Ok(()));
+        let failed = |name: &str| (name.to_string(), Err("busy".to_string()));
+        assert_eq!(done_lines(&[]), (None, vec![]));
+        assert_eq!(
+            done_lines(&[ok("Firefox")]),
+            (Some("Updated Firefox.".into()), vec![])
+        );
+        assert_eq!(
+            done_lines(&[failed("Zoom")]),
+            (None, vec![("Zoom: busy".into(), true)])
+        );
+        assert_eq!(
+            done_lines(&[ok("Firefox"), failed("Zoom"), ok("7-Zip")]),
+            (
+                Some("Updated 2 of 3 programs.".into()),
+                vec![
+                    ("Firefox: updated.".into(), false),
+                    ("Zoom: busy".into(), true),
+                    ("7-Zip: updated.".into(), false)
+                ]
+            )
+        );
+        assert_eq!(
+            done_lines(&[ok("A"), ok("B")]).0.as_deref(),
+            Some("Updated all 2 programs.")
+        );
+        assert_eq!(
+            done_lines(&[failed("A"), failed("B")]).0.as_deref(),
+            Some("No program could be updated.")
+        );
     }
 
     #[test]

@@ -249,9 +249,10 @@ pub fn services_step(suggested: &[Status], elevated: bool) -> Option<Fix> {
     (!list.is_empty()).then_some(Fix::Services(list))
 }
 
-/// The program updates winget offers.
+/// The program updates winget offers, as Update all takes them: the Store updates its own apps.
 pub fn updates_step(list: &[Update]) -> Option<Fix> {
-    (!list.is_empty()).then(|| Fix::Updates(list.to_vec()))
+    let list = crate::updater::update_all(list);
+    (!list.is_empty()).then_some(Fix::Updates(list))
 }
 
 /// What says which step a check box in the review stands for.
@@ -659,6 +660,25 @@ mod tests {
             )
         );
         assert_eq!(gains(&list), (0, 1024 * 1024 * 1024));
+    }
+
+    #[test]
+    fn the_update_step_leaves_the_stores_apps_to_the_store() {
+        let update = |id: &str, source: &str| Update {
+            name: id.into(),
+            id: id.into(),
+            version: "1".into(),
+            available: "2".into(),
+            source: source.into(),
+        };
+        assert_eq!(updates_step(&[update("9NBLGGH5R558", "msstore")]), None);
+        assert_eq!(
+            updates_step(&[
+                update("9NBLGGH5R558", "msstore"),
+                update("7zip.7zip", "winget")
+            ]),
+            Some(Fix::Updates(vec![update("7zip.7zip", "winget")]))
+        );
     }
 
     #[test]

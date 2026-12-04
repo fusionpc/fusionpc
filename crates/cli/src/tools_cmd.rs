@@ -3425,9 +3425,14 @@ pub enum UpdatesCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Update one program by its id (as shown by `list`). winget does the download.
+    /// Update one program by its id (as shown by `list`), or every one with --all (but the
+    /// Microsoft Store's apps, which the Store updates). winget does the download.
     Apply {
-        id: String,
+        #[arg(required_unless_present = "all", conflicts_with = "all")]
+        id: Option<String>,
+        /// Every program with a newer version, one after another, with a result for each.
+        #[arg(long)]
+        all: bool,
         #[arg(long)]
         force: bool,
     },
@@ -3453,7 +3458,14 @@ pub fn updates(command: &UpdatesCommand) -> Result<(), String> {
             println!("\n{}", plural(list.len(), "update", "updates"));
             Ok(())
         }
-        UpdatesCommand::Apply { id, force } => {
+        UpdatesCommand::Apply {
+            id: None, force, ..
+        } => update_all(*force),
+        UpdatesCommand::Apply {
+            id: Some(id),
+            force,
+            ..
+        } => {
             if !fusionpc_core::updater::valid_id(id) {
                 return Err(format!(
                     "{id:?} is not a package id; see `fusionpc-cli updates list`"
@@ -3467,6 +3479,62 @@ pub fn updates(command: &UpdatesCommand) -> Result<(), String> {
             println!("Updated.");
             Ok(())
         }
+    }
+}
+
+/// `updates apply --all`: the review, a question, then each program in turn with its result.
+fn update_all(force: bool) -> Result<(), String> {
+    use fusionpc_core::updater;
+    let list = updater::list().map_err(|e| e.to_string())?;
+    let every = updater::update_all(&list);
+    let store = list.len() - every.len();
+    if every.is_empty() {
+        println!("Nothing to update.");
+    } else {
+        println!("Will update, one after another:");
+        for line in updater::review_lines(&every) {
+            println!("  {line}");
+        }
+    }
+    if store > 0 {
+        println!(
+            "{} from the Microsoft Store left out: the Store updates its apps itself.",
+            plural(store, "app", "apps")
+        );
+    }
+    if every.is_empty() {
+        return Ok(());
+    }
+    ask(
+        force,
+        "\nUpdate them through WinGet? Updates cannot be put back.",
+    )?;
+    let mut done = Vec::new();
+    for (at, update) in every.iter().enumerate() {
+        println!(
+            "Updating {} ({} of {})...",
+            update.name,
+            at + 1,
+            every.len()
+        );
+        let result = updater::upgrade(&update.id).map_err(|e| e.to_string());
+        done.push((update.name.clone(), result));
+    }
+    let (headline, lines) = updater::done_lines(&done);
+    for (line, _) in &lines {
+        println!("  {line}");
+    }
+    if let Some(headline) = headline {
+        println!("{headline}");
+    }
+    let failed = lines.iter().filter(|(_, failed)| *failed).count();
+    if failed == 0 {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} could not be updated",
+            plural(failed, "program", "programs")
+        ))
     }
 }
 

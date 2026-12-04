@@ -83,6 +83,9 @@ pub struct Installed {
     pub version: String,
     /// The newest version in the catalog, when it is newer than the installed one.
     pub update: Option<String>,
+    /// The catalog that newer version comes from (`winget`, `msstore`), when WinGet says.
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 /// Whether WinGet is on this PC: App Installer, which serves its interface, is installed for this
@@ -431,17 +434,27 @@ mod imp {
                 .map(|n| n.to_string_lossy())
                 .filter(|n| !n.trim().is_empty())
                 .unwrap_or_else(|| name.to_string_lossy());
-            let update = package
+            let newer = package
                 .IsUpdateAvailable()
                 .unwrap_or(false)
-                .then(|| package.DefaultInstallVersion().and_then(|v| v.Version()))
-                .and_then(Result::ok)
+                .then(|| package.DefaultInstallVersion())
+                .and_then(Result::ok);
+            let update = newer
+                .as_ref()
+                .and_then(|v| v.Version().ok())
                 .map(|v| v.to_string_lossy());
+            let source = newer
+                .as_ref()
+                .and_then(|v| v.PackageCatalog().ok())
+                .and_then(|c| c.Info().ok())
+                .and_then(|i| i.Name().ok())
+                .map(|n| n.to_string_lossy());
             list.push(Installed {
                 id: id.to_string_lossy(),
                 name,
                 version,
                 update,
+                source,
             });
         }
         Ok(list)

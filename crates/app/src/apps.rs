@@ -10,8 +10,10 @@
 //!
 //! Updates asks WinGet which programs have a newer version, the first time the tab opens, and
 //! shows them as a table (Name, Installed, Available, Source) with a box per program and one
-//! over them that selects all; Update asks first, then they update one after another through WinGet (FusionPC
-//! never downloads an installer itself); Stop lets the one updating finish and skips the rest.
+//! over them that selects all; Update asks first, naming each program, then they update one after
+//! another through WinGet (FusionPC never downloads an installer itself), with a result for each;
+//! Stop lets the one updating finish and skips the rest. Update all selects every update but the
+//! Microsoft Store's (the Store updates its apps itself) and asks the same way.
 //!
 //! Catalog and Windows features are their own modules (`crate::catalog`, `crate::features`).
 
@@ -937,20 +939,17 @@ impl AppsPage {
             });
         }
         if self.run.is_none() && !self.done.is_empty() {
-            let (headline, failed) = updater::done_lines(&self.done);
+            let (headline, lines) = updater::done_lines(&self.done);
             if let Some(headline) = headline {
                 ui.add_space(8.0);
                 text.label(ui, &headline, Role::Body, ink, Some(wrap));
             }
-            for line in failed {
-                text.label(
-                    ui,
-                    &line,
-                    Role::Body,
-                    Ink::new(t.caution, ground),
-                    Some(wrap),
-                );
-                copy_admin_command(ui, text, t, &line);
+            for (line, failed) in lines {
+                let color = if failed { t.caution } else { t.text };
+                text.label(ui, &line, Role::Body, Ink::new(color, ground), Some(wrap));
+                if failed {
+                    copy_admin_command(ui, text, t, &line);
+                }
             }
         }
         let Some(Ok(list)) = &self.updates else {
@@ -972,7 +971,22 @@ impl AppsPage {
                 .accent()
                 .enabled(!busy && !self.catalog.busy() && chosen > 0);
             if go.show(ui, text, t).clicked() {
-                action = Some(Action::AskUpdate(update_question(chosen)));
+                let picked: Vec<Update> = list
+                    .iter()
+                    .filter(|u| self.picked.contains(&u.id))
+                    .cloned()
+                    .collect();
+                action = Some(Action::AskUpdate(update_question(&picked, 0)));
+            }
+            // Always there, so the buttons never move; it selects what it will update, so the
+            // table shows it, then asks the same question.
+            let every = updater::update_all(&list);
+            let all = Button::new("Update all")
+                .enabled(!busy && !self.catalog.busy() && !every.is_empty());
+            if all.show(ui, text, t).clicked() {
+                self.picked = every.iter().map(|u| u.id.clone()).collect();
+                let store = list.len() - every.len();
+                action = Some(Action::AskUpdate(update_question(&every, store)));
             }
             if busy {
                 let stopping = self.stop.load(Ordering::Relaxed);
@@ -1046,21 +1060,28 @@ impl AppsPage {
     }
 }
 
-fn update_question(chosen: usize) -> Question {
-    let what = if chosen == 1 {
-        "1 program".to_string()
-    } else {
-        format!("{chosen} programs")
-    };
-    Question::new(
-        format!("Update {what}?"),
-        vec![
-            "Each one is updated through WinGet, one after another; it can take a few minutes."
-                .to_string(),
-            "Updates cannot be put back.".to_string(),
-        ],
+/// The question before updating `chosen`: each program with its versions, and how many Store apps
+/// Update all left out.
+fn update_question(chosen: &[Update], store_left_out: usize) -> Question {
+    let mut lines = updater::review_lines(chosen);
+    lines.push(
+        "Each one is updated through WinGet, one after another; it can take a few minutes."
+            .to_string(),
+    );
+    if store_left_out > 0 {
+        lines.push(format!(
+            "{} from the Microsoft Store {} left out: the Store updates its apps itself.",
+            plural(store_left_out, "app", "apps"),
+            if store_left_out == 1 { "is" } else { "are" }
+        ));
+    }
+    let mut question = Question::new(
+        format!("Update {}?", plural(chosen.len(), "program", "programs")),
+        lines,
         "Update",
-    )
+    );
+    question.notes = vec!["Updates cannot be put back.".to_string()];
+    question
 }
 
 /// The lines that match every word of the search, of what `show` shows, in the chosen order.
@@ -1541,12 +1562,35 @@ mod tests {
     }
 
     #[test]
-    fn the_update_question_counts_and_warns_it_cannot_be_put_back() {
-        let one = update_question(1);
+    fn the_update_question_names_each_program_and_warns_it_cannot_be_put_back() {
+        let update = |name: &str, source: &str| Update {
+            name: name.into(),
+            id: format!("{name}.{name}"),
+            version: "1.0".into(),
+            available: "2.0".into(),
+            source: source.into(),
+        };
+        let one = update_question(&[update("Firefox", "winget")], 0);
         assert_eq!(one.title, "Update 1 program?");
-        let three = update_question(3);
-        assert_eq!(three.title, "Update 3 programs?");
-        assert!(three.lines.iter().any(|l| l.contains("cannot be put back")));
+        assert_eq!(
+            one.lines.first().map(String::as_str),
+            Some("Firefox: 1.0 \u{2192} 2.0")
+        );
+        assert!(!one.lines.iter().any(|l| l.contains("Microsoft Store")));
+        let list = [
+            update("Firefox", "winget"),
+            update("Paint", "msstore"),
+            update("Zoom", "winget"),
+        ];
+        let every = updater::update_all(&list);
+        let three = update_question(&every, list.len() - every.len());
+        assert_eq!(
+            three.title, "Update 2 programs?",
+            "the Store's app is left out"
+        );
+        assert!(three.lines.iter().any(|l| l == "1 app from the Microsoft Store is left out: the Store updates its apps itself."), "{:?}", three.lines);
+        assert!(!three.lines.iter().any(|l| l.starts_with("Paint")));
+        assert!(three.notes.iter().any(|l| l.contains("cannot be put back")));
         assert!(three.ready() && !three.final_step);
     }
 

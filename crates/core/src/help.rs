@@ -196,10 +196,10 @@ pub const TOPICS: &[Topic] = &[
     Topic {
         id: "updates",
         title: "Software updates",
-        what: "Shows programs that have a newer version, and updates them one at a time (one, or all after a single question), using Windows Package Manager (winget) when it is installed.",
-        never: "Download or run an installer itself, update anything you did not ask for, or use any source besides winget's own.",
+        what: "Shows programs that have a newer version and where it comes from, and updates them one at a time through Windows Package Manager (winget) when it is installed, with a result for each. Update all takes every one but the Microsoft Store's apps, which the Store updates itself, and names each program before it starts.",
+        never: "Download or run an installer itself, update anything you did not ask for, or use any source besides winget's own and, for a Store app you select yourself, the Microsoft Store's.",
         undo: "An update is the program's own installer; uninstall or reinstall an older version from the program's maker if needed.",
-        command: "fusionpc-cli updates list|apply <ID>",
+        command: "fusionpc-cli updates list|apply <ID>|apply --all",
         admin: "Some updates ask for it themselves.",
     },
     Topic {
