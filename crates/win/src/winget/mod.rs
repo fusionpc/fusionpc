@@ -69,8 +69,7 @@ fn needs_admin_rights(installer: u32, extended: u32) -> bool {
 fn admin_rights_required(command: &str) -> String {
     format!(
         "Windows needs administrator rights to change this program, because it is installed for \
-         everyone, and FusionPC gives WinGet normal rights even when it runs as administrator. \
-         {RUN_AS_ADMIN}{command}"
+         everyone. {RUN_AS_ADMIN}{command}"
     )
 }
 
