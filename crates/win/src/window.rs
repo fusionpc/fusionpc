@@ -44,6 +44,7 @@ mod imp {
     use windows_sys::Win32::Foundation::RECT;
     use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::HICON;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetSystemMetrics, GetWindowPlacement, ICON_BIG, ICON_SMALL, IMAGE_ICON, IsWindow,
         LR_SHARED, LoadImageW, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_SHOWMAXIMIZED,
@@ -118,10 +119,7 @@ mod imp {
         }
         // SAFETY: a null name asks for the running exe's own module, which needs no freeing.
         let exe = unsafe { GetModuleHandleW(std::ptr::null()) };
-        for (kind, width, height) in [
-            (ICON_BIG, SM_CXICON, SM_CYICON),
-            (ICON_SMALL, SM_CXSMICON, SM_CYSMICON),
-        ] {
+        let load = |width, height| {
             // SAFETY: resource 1 is named by number (MAKEINTRESOURCE); LR_SHARED makes Windows
             // own the icon, so it is never freed while the window shows it.
             let icon = unsafe {
@@ -135,13 +133,25 @@ mod imp {
                 )
             };
             if icon.is_null() {
-                return Err(io::Error::last_os_error());
+                Err(io::Error::last_os_error())
+            } else {
+                Ok(icon as HICON)
             }
-            // SAFETY: `hwnd` is a window (checked above) and `icon` a loaded icon; WM_SETICON
+        };
+        // Both are loaded before either is set, so a failure leaves the window as it was.
+        let big = load(SM_CXICON, SM_CYICON)?;
+        let small = load(SM_CXSMICON, SM_CYSMICON)?;
+        set_icons(hwnd, big, small);
+        Ok(())
+    }
+
+    /// Gives a window (checked by the caller) its large and small icons.
+    pub fn set_icons(hwnd: isize, big: HICON, small: HICON) {
+        for (kind, icon) in [(ICON_BIG, big), (ICON_SMALL, small)] {
+            // SAFETY: `hwnd` is a window and `icon` a loaded icon that outlives it; WM_SETICON
             // only stores it.
             unsafe { SendMessageW(hwnd as _, WM_SETICON, kind as usize, icon as isize) };
         }
-        Ok(())
     }
 
     pub const USE_IMMERSIVE_DARK_MODE: u32 = 20;
@@ -209,5 +219,55 @@ mod tests {
             maximized: false,
         };
         assert!(place(0x1234, &p).is_err());
+    }
+
+    #[test]
+    fn a_window_gets_its_large_and_small_icons() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, ICON_BIG, ICON_SMALL, IDI_APPLICATION, IDI_WARNING,
+            LoadIconW, SendMessageW, WM_GETICON,
+        };
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        // SAFETY: a hidden window of a built-in class, with no parent, menu or extra data; it is
+        // destroyed below.
+        let window = unsafe {
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                std::ptr::null(),
+                0,
+                0,
+                0,
+                10,
+                10,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        };
+        assert!(!window.is_null());
+        let hwnd = window as isize;
+        // SAFETY: Windows' own shared icons, which need no freeing.
+        let (big, small) = unsafe {
+            (
+                LoadIconW(std::ptr::null_mut(), IDI_APPLICATION),
+                LoadIconW(std::ptr::null_mut(), IDI_WARNING),
+            )
+        };
+        assert!(!big.is_null() && !small.is_null());
+        let shown = |kind: u32| {
+            // SAFETY: `window` is alive; WM_GETICON only reads.
+            unsafe { SendMessageW(window, WM_GETICON, kind as usize, 0) }
+        };
+        assert_eq!(shown(ICON_BIG), 0);
+        imp::set_icons(hwnd, big, small);
+        assert_eq!(shown(ICON_BIG), big as isize);
+        assert_eq!(shown(ICON_SMALL), small as isize);
+        // The test program has no icon of its own: an error, and the icons stay.
+        assert!(set_exe_icon(hwnd).is_err());
+        assert_eq!(shown(ICON_BIG), big as isize);
+        // SAFETY: the window created above, on this thread.
+        unsafe { DestroyWindow(window) };
     }
 }
