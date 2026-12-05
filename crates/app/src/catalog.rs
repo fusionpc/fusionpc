@@ -213,10 +213,15 @@ impl Catalog {
         {
             return;
         }
-        if self.recheck && self.reading.is_none() {
+        if self.recheck {
+            // A read started before the change may miss what changed: the recheck waits for it
+            // to land, then reads again.
+            if self.reading.is_some() {
+                return;
+            }
             self.read_records(ctx);
+            self.recheck = false;
         }
-        self.recheck = false;
         self.ask_winget(ctx);
     }
 
@@ -363,14 +368,20 @@ impl Catalog {
     }
 
     fn take_in(&mut self, ctx: &egui::Context) {
-        if let Some(reading) = &self.reading
-            && let Ok((records, shortcuts, apps)) = reading.try_recv()
-        {
-            self.records = records;
-            self.shortcuts = shortcuts;
-            self.apps = apps;
-            self.reading = None;
-            self.found.clear();
+        if let Some(reading) = &self.reading {
+            match reading.try_recv() {
+                Ok((records, shortcuts, apps)) => {
+                    self.records = records;
+                    self.shortcuts = shortcuts;
+                    self.apps = apps;
+                    self.reading = None;
+                    self.found.clear();
+                }
+                // The read ended without an answer: what was known stays, and a recheck waiting
+                // for it can read again.
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.reading = None,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
         }
         if let Some(loading) = &self.loading {
             while let Ok((id, image)) = loading.try_recv() {
@@ -1344,6 +1355,35 @@ mod tests {
         page.ask_if_due(&ctx);
         assert!(page.asking.is_some(), "WinGet asked again");
         assert!(page.reading.is_some(), "apps and shortcuts read again");
+
+        // A recheck while an older read is still out waits for it, then reads again.
+        let (send, older) = channel();
+        let mut page = Catalog {
+            has_winget: true,
+            on_pc: Some(Default::default()),
+            read: true,
+            reading: Some(older),
+            ..Catalog::default()
+        };
+        page.recheck();
+        page.ask_if_due(&ctx);
+        assert!(page.recheck, "kept until the older read lands");
+        assert!(page.asking.is_none());
+        send.send(Default::default()).expect("sent");
+        page.take_in(&ctx);
+        assert!(page.reading.is_none());
+        page.ask_if_due(&ctx);
+        assert!(!page.recheck && page.reading.is_some() && page.asking.is_some());
+
+        // A read that ends without an answer does not hold a recheck back for ever.
+        let (send, lost) = channel::<Starters>();
+        page.reading = Some(lost);
+        page.asking = None;
+        drop(send);
+        page.recheck();
+        page.take_in(&ctx);
+        page.ask_if_due(&ctx);
+        assert!(!page.recheck && page.reading.is_some());
     }
 
     #[test]
