@@ -174,7 +174,20 @@ jobs:
             pre=""
             case "$VERSION" in *-*) pre="--prerelease" ;; esac
             gh release create "$tag" --draft $pre --target "$GITHUB_SHA" \
-              --title "FusionPC $tag" --generate-notes
+              --title "FusionPC $tag" --generate-notes \
+              --notes-file .github/release-notes-header.md
+          else
+            # A draft made before the header existed gets it once, above its notes as edited.
+            # The header's own hidden marker says it is there: notes that only mention the
+            # policy ("Docs: Code signing policy added") still get it.
+            body="$(gh release view "$tag" --json body --jq '.body')"
+            case "$body" in
+              *"<!-- fusionpc:code-signing-policy-header -->"*) ;;
+              *)
+                { cat .github/release-notes-header.md; printf '\n%s\n' "$body"; } > "$RUNNER_TEMP/notes.md"
+                gh release edit "$tag" --notes-file "$RUNNER_TEMP/notes.md"
+                ;;
+            esac
           fi
           gh release upload "$tag" out/* --clobber
           echo "Draft: $tag (publish it after the checks in docs/release.md)" >> "$GITHUB_STEP_SUMMARY"
