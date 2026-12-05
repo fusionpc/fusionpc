@@ -178,9 +178,11 @@ jobs:
               --notes-file .github/release-notes-header.md
           else
             # A draft made before the header existed gets it once, above its notes as edited.
+            # The header's own hidden marker says it is there: notes that only mention the
+            # policy ("Docs: Code signing policy added") still get it.
             body="$(gh release view "$tag" --json body --jq '.body')"
             case "$body" in
-              *"Code signing policy"*) ;;
+              *"<!-- fusionpc:code-signing-policy-header -->"*) ;;
               *)
                 { cat .github/release-notes-header.md; printf '\n%s\n' "$body"; } > "$RUNNER_TEMP/notes.md"
                 gh release edit "$tag" --notes-file "$RUNNER_TEMP/notes.md"
