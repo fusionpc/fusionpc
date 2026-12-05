@@ -188,6 +188,9 @@ impl Shell {
             .unwrap_or_default();
         let hwnd = window_handle(cc);
         if let Some(hwnd) = hwnd {
+            // The taskbar's icon, which Windows does not take from the exe when FusionPC runs as
+            // administrator.
+            let _ = window::set_exe_icon(hwnd);
             // Open where the window was last; the first run (or a damaged file) keeps the default.
             if let Some(saved) = settings.window.filter(SavedWindow::is_usable) {
                 let _ = window::place(hwnd, &from_saved(saved));

@@ -9,6 +9,13 @@ pub fn set_dark_title_bar(hwnd: isize, dark: bool) -> io::Result<()> {
     imp::set_attribute(hwnd, imp::USE_IMMERSIVE_DARK_MODE, u32::from(dark))
 }
 
+/// Gives the window the icon inside the running exe (resource 1), large and small. The taskbar
+/// shows the large one; eframe sets only the small one, and Windows finds the exe's icon by itself
+/// only while the program runs without administrator rights.
+pub fn set_exe_icon(hwnd: isize) -> io::Result<()> {
+    imp::set_exe_icon(hwnd)
+}
+
 /// Where a window sits when not maximized, in physical pixels of the workspace (the screen
 /// less the taskbar), and whether it is maximized.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,8 +43,11 @@ mod imp {
 
     use windows_sys::Win32::Foundation::RECT;
     use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetWindowPlacement, SW_SHOWMAXIMIZED, SW_SHOWNORMAL, SetWindowPlacement, WINDOWPLACEMENT,
+        GetSystemMetrics, GetWindowPlacement, ICON_BIG, ICON_SMALL, IMAGE_ICON, IsWindow,
+        LR_SHARED, LoadImageW, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_SHOWMAXIMIZED,
+        SW_SHOWNORMAL, SendMessageW, SetWindowPlacement, WINDOWPLACEMENT, WM_SETICON,
     };
 
     use super::Placement;
@@ -101,6 +111,39 @@ mod imp {
         Ok(())
     }
 
+    pub fn set_exe_icon(hwnd: isize) -> io::Result<()> {
+        // SAFETY: IsWindow only checks the handle; any value is accepted.
+        if hwnd == 0 || unsafe { IsWindow(hwnd as _) } == 0 {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "no window"));
+        }
+        // SAFETY: a null name asks for the running exe's own module, which needs no freeing.
+        let exe = unsafe { GetModuleHandleW(std::ptr::null()) };
+        for (kind, width, height) in [
+            (ICON_BIG, SM_CXICON, SM_CYICON),
+            (ICON_SMALL, SM_CXSMICON, SM_CYSMICON),
+        ] {
+            // SAFETY: resource 1 is named by number (MAKEINTRESOURCE); LR_SHARED makes Windows
+            // own the icon, so it is never freed while the window shows it.
+            let icon = unsafe {
+                LoadImageW(
+                    exe,
+                    1 as _,
+                    IMAGE_ICON,
+                    GetSystemMetrics(width),
+                    GetSystemMetrics(height),
+                    LR_SHARED,
+                )
+            };
+            if icon.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            // SAFETY: `hwnd` is a window (checked above) and `icon` a loaded icon; WM_SETICON
+            // only stores it.
+            unsafe { SendMessageW(hwnd as _, WM_SETICON, kind as usize, icon as isize) };
+        }
+        Ok(())
+    }
+
     pub const USE_IMMERSIVE_DARK_MODE: u32 = 20;
     pub fn set_attribute(hwnd: isize, attribute: u32, value: u32) -> io::Result<()> {
         if hwnd == 0 {
@@ -132,6 +175,10 @@ mod imp {
         Err(io::Error::new(io::ErrorKind::Unsupported, "Windows only"))
     }
 
+    pub fn set_exe_icon(_: isize) -> io::Result<()> {
+        Err(io::Error::new(io::ErrorKind::Unsupported, "Windows only"))
+    }
+
     pub fn placement(_: isize) -> io::Result<super::Placement> {
         Err(io::Error::new(io::ErrorKind::Unsupported, "Windows only"))
     }
@@ -151,6 +198,8 @@ mod tests {
         // A handle that is not a window.
         assert!(set_dark_title_bar(0x1234, true).is_err());
         assert!(placement(0).is_err());
+        assert!(set_exe_icon(0).is_err());
+        assert!(set_exe_icon(0x1234).is_err());
         assert!(placement(0x1234).is_err());
         let p = Placement {
             x: 0,
