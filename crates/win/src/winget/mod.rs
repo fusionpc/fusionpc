@@ -54,6 +54,25 @@ fn installer_general_error(command: &str) -> String {
     )
 }
 
+/// Windows' "administrator privileges are required" (0x80073D28), which an MSIX package installed
+/// for everyone gives when it is changed at normal rights.
+const ADMIN_REQUIRED: u32 = 0x8007_3D28;
+
+/// Whether Windows refused the install or update for want of administrator rights, as the
+/// installer's exit code (`installer`) or WinGet's own error (`extended`).
+fn needs_admin_rights(installer: u32, extended: u32) -> bool {
+    installer == ADMIN_REQUIRED || extended == ADMIN_REQUIRED
+}
+
+/// The error when Windows refused for want of administrator rights. `command` does the same in a
+/// terminal opened as administrator.
+fn admin_rights_required(command: &str) -> String {
+    format!(
+        "Windows needs administrator rights to change this program, because it is installed for \
+         everyone. {RUN_AS_ADMIN}{command}"
+    )
+}
+
 /// An installer's or uninstaller's (`what`) exit code in plain words, where Windows gives the
 /// code a meaning a person can act on: 1602 (Windows Installer) and 1223 mean the person
 /// cancelled it, 1618 that another installation is running.
@@ -349,8 +368,12 @@ mod imp {
         let old_not_removed = result
             .ExtendedErrorCode()
             .is_ok_and(|code| code.0 as u32 == 0x8A15_0030);
+        let extended_code = result.ExtendedErrorCode().map_or(0, |code| code.0 as u32);
         Err(match status {
             _ if old_not_removed => super::old_version_not_removed(command),
+            _ if super::needs_admin_rights(installer, extended_code) => {
+                super::admin_rights_required(command)
+            }
             // The installer says Windows must restart first (a program removed earlier left files
             // in use): its own exit code means nothing to a person.
             InstallResultStatus::InstallError if result.RebootRequired().unwrap_or(false) => {
@@ -618,6 +641,24 @@ App B could not be updated: busy"
             "Uninstaller failed with exit code 3."
         );
         assert_eq!(installer_failed("", 3), " failed with exit code 3.");
+    }
+
+    #[test]
+    fn a_refusal_for_want_of_admin_rights_offers_the_admin_command() {
+        // As the Updates page showed it: the installer's exit code 2147958056.
+        assert!(needs_admin_rights(2_147_958_056, 0));
+        assert!(needs_admin_rights(0, 0x8007_3D28));
+        assert!(!needs_admin_rights(1603, 0));
+        assert!(!needs_admin_rights(0, 0));
+        // 0x80073D02, the app is open: not a matter of rights.
+        assert!(!needs_admin_rights(0x8007_3D02, 0x8007_3D02));
+        let said = admin_rights_required(&command_for("upgrade", "Microsoft.WSL", &[]));
+        assert!(said.contains("administrator rights"), "{said}");
+        assert!(!said.contains("2147958056"), "{said}");
+        assert_eq!(
+            admin_command(&said),
+            Some("winget upgrade --id Microsoft.WSL --exact")
+        );
     }
 
     #[test]
