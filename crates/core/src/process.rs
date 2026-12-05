@@ -141,7 +141,7 @@ impl CommandRunner for SystemRunner<'_> {
 /// A failed run's exit code as the audit log shows it: `exit code 1`; a Windows error code (a
 /// negative number) in hexadecimal, as Windows writes it (`exit code 0x80070005`); `no exit code`
 /// when the program was stopped before it gave one.
-fn exit_detail(code: Option<i32>) -> String {
+pub(crate) fn exit_detail(code: Option<i32>) -> String {
     match code {
         Some(code) if code < 0 => format!("exit code 0x{:08X}", code.cast_unsigned()),
         Some(code) => format!("exit code {code}"),

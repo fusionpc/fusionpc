@@ -60,9 +60,10 @@ fn checks() -> Vec<Check> {
         },
     ));
 
-    // The Windows programs FusionPC may start.
+    // The Windows programs FusionPC may start. WinGet's `winget.exe` has its own line below.
     let missing: Vec<String> = allowed_programs()
         .into_iter()
+        .filter(|name| name != "winget.exe")
         .filter(|name| resolve_system_program(name, &system_env).is_err())
         .collect();
     out.push(check(

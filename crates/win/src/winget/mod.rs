@@ -36,8 +36,7 @@ fn old_version_not_removed(command: &str) -> String {
     format!(
         "Windows could not remove the version already installed, which this package does \
          before installing the new one. That usually takes administrator rights, which Windows \
-         cannot ask for while WinGet works silently, and FusionPC gives WinGet normal rights \
-         even when it runs as administrator. {RUN_AS_ADMIN}{command}"
+         cannot ask for while WinGet works silently. {RUN_AS_ADMIN}{command}"
     )
 }
 
@@ -49,8 +48,7 @@ fn installer_general_error(command: &str) -> String {
     format!(
         "The installer stopped with Windows Installer's general error (1603). If the program is \
          open, close it and try again. Otherwise it is most likely installed for everyone, which \
-         takes administrator rights to change, and FusionPC gives WinGet normal rights even when \
-         it runs as administrator. {RUN_AS_ADMIN}{command}"
+         takes administrator rights to change. {RUN_AS_ADMIN}{command}"
     )
 }
 

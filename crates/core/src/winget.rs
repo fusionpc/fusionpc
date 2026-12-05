@@ -3,6 +3,10 @@
 //! its own command line started at normal rights (`fusionpc winget-call ...`, through
 //! [`crate::process::run_own_command_line_unelevated`]), which makes the call and writes the
 //! answer to a file this side reads back. Unelevated, the calls go straight to WinGet.
+//!
+//! An update that only an administrator can make (a program installed for everyone) fails at
+//! normal rights; an elevated FusionPC then runs it once more through `winget.exe`, the one
+//! program it starts for WinGet, with exactly [`crate::commands::winget_upgrade_args`].
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -111,14 +115,58 @@ pub fn reinstall(id: &str, store: bool) -> Result<(), String> {
     result
 }
 
+/// Updates the package `id`. As administrator, the update first runs at normal rights (WinGet's
+/// interface answers nothing else); when that fails because the program takes administrator
+/// rights to change (one installed for everyone), `winget.exe` runs it again with FusionPC's own.
 pub fn upgrade(id: &str) -> Result<(), String> {
     let result = if elevated() {
-        through_helper(&["upgrade", id]).and_then(|a| a.error.map_or(Ok(()), Err))
+        match through_helper(&["upgrade", id]).and_then(|a| a.error.map_or(Ok(()), Err)) {
+            Err(why) if fusionpc_win::winget::admin_command(&why).is_some() => {
+                let env = crate::scan::system_env;
+                let runner = crate::process::SystemRunner { env: &env };
+                upgrade_as_admin(id, &why, &runner, &env)
+            }
+            other => other,
+        }
     } else {
         fusionpc_win::winget::upgrade(id)
     };
     record("update", id, &result);
     result
+}
+
+/// Runs the update of `id` through `winget.exe` with this process's administrator rights, after
+/// the update at normal rights said only an administrator can (`earlier`). Without `winget.exe`
+/// (an administrator account other than the person's own has no alias), `earlier` stands.
+fn upgrade_as_admin(
+    id: &str,
+    earlier: &str,
+    runner: &dyn crate::process::CommandRunner,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<(), String> {
+    let Ok(program) = crate::commands::resolve_system_program("winget.exe", env) else {
+        return Err(earlier.to_string());
+    };
+    let detail = match runner.run(&program, &crate::commands::winget_upgrade_args(id), LONG) {
+        Ok(output) if output.success() => return Ok(()),
+        Ok(output) => {
+            // WinGet redraws its progress on one line with carriage returns: keep the last state.
+            let line = output.last_line();
+            let said = line.rsplit('\r').next().unwrap_or_default().trim();
+            let code = crate::process::exit_detail(output.code);
+            if said.is_empty() {
+                code
+            } else {
+                format!("{said}; {code}")
+            }
+        }
+        Err(e) => e.to_string(),
+    };
+    let command = fusionpc_win::winget::admin_command(earlier).unwrap_or_default();
+    Err(format!(
+        "WinGet could not update it even with administrator rights ({detail}). {}{command}",
+        fusionpc_win::winget::RUN_AS_ADMIN
+    ))
 }
 
 /// Removes a program WinGet installed (a portable one, whose registered uninstall command is
@@ -218,5 +266,112 @@ mod tests {
         let answer: Answer =
             serde_json::from_str(&std::fs::read_to_string(&out).expect("reads")).expect("parses");
         assert!(answer.error.is_some());
+    }
+
+    /// Records what it was asked to run and answers with `code` and `printed`.
+    struct FakeWinget {
+        code: i32,
+        printed: &'static str,
+        ran: std::cell::RefCell<Vec<(PathBuf, Vec<String>)>>,
+    }
+
+    impl crate::process::CommandRunner for FakeWinget {
+        fn run(
+            &self,
+            program: &Path,
+            args: &[String],
+            _timeout: Duration,
+        ) -> io::Result<crate::process::ProgramOutput> {
+            self.ran
+                .borrow_mut()
+                .push((program.to_path_buf(), args.to_vec()));
+            Ok(crate::process::ProgramOutput {
+                code: Some(self.code),
+                stdout: self.printed.to_string(),
+                stderr: String::new(),
+            })
+        }
+    }
+
+    fn fake(code: i32, printed: &'static str) -> FakeWinget {
+        FakeWinget {
+            code,
+            printed,
+            ran: Default::default(),
+        }
+    }
+
+    #[test]
+    fn an_update_that_needs_admin_rights_runs_again_through_winget_as_administrator() {
+        let dir = TempDir::new();
+        let alias = dir.write(r"Microsoft\WindowsApps\winget.exe", 1);
+        let root = dir.path().to_string_lossy().into_owned();
+        let env = move |name: &str| (name == "LOCALAPPDATA").then(|| root.clone());
+        let earlier = format!(
+            "Windows needs administrator rights. {}winget upgrade --id Microsoft.WSL --exact",
+            fusionpc_win::winget::RUN_AS_ADMIN
+        );
+
+        // It works: exactly the one allowed command, from the person's own alias.
+        let winget = fake(0, "Successfully installed");
+        assert_eq!(
+            upgrade_as_admin("Microsoft.WSL", &earlier, &winget, &env),
+            Ok(())
+        );
+        let ran = winget.ran.borrow();
+        assert_eq!(ran.len(), 1);
+        assert_eq!(ran[0].0, alias);
+        assert_eq!(
+            ran[0].1,
+            crate::commands::winget_upgrade_args("Microsoft.WSL")
+        );
+        assert!(crate::commands::arguments_allowed("winget.exe", &ran[0].1));
+
+        // It fails too: WinGet's last word and code, and the command to copy is still there.
+        let winget = fake(
+            -1_978_335_215,
+            "Installing\r 50%\rInstaller failed with exit code: 1603",
+        );
+        let said = upgrade_as_admin("Microsoft.WSL", &earlier, &winget, &env).expect_err("failed");
+        assert!(said.contains("even with administrator rights"), "{said}");
+        assert!(
+            said.contains("Installer failed with exit code: 1603"),
+            "{said}"
+        );
+        assert!(!said.contains("50%"), "{said}");
+        assert!(said.contains("0x8A150011"), "{said}");
+        assert_eq!(
+            fusionpc_win::winget::admin_command(&said),
+            Some("winget upgrade --id Microsoft.WSL --exact")
+        );
+
+        // No alias (another administrator account): nothing runs, the first answer stands.
+        let none = |_: &str| None;
+        let winget = fake(0, "");
+        assert_eq!(
+            upgrade_as_admin("Microsoft.WSL", &earlier, &winget, &none),
+            Err(earlier.clone())
+        );
+        assert!(winget.ran.borrow().is_empty());
+    }
+
+    #[test]
+    fn only_the_one_winget_update_command_is_allowed() {
+        let allowed = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            crate::commands::arguments_allowed("winget.exe", &args)
+        };
+        let good = crate::commands::winget_upgrade_args("Git.Git");
+        let good: Vec<&str> = good.iter().map(String::as_str).collect();
+        assert!(allowed(&good));
+        assert!(!allowed(&["list"]));
+        assert!(!allowed(&["install", "--id", "Git.Git", "--exact"]));
+        assert!(!allowed(&["upgrade", "--all"]));
+        let mut bad_id = good.clone();
+        bad_id[2] = "Git.Git & calc";
+        assert!(!allowed(&bad_id));
+        let mut extra = good.clone();
+        extra.push("--force");
+        assert!(!allowed(&extra));
     }
 }

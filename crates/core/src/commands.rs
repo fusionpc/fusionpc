@@ -34,9 +34,35 @@ const ALLOWED_PROGRAMS: &[(&str, &str)] = &[
 ];
 
 /// Programs that live in the person's own profile (App Execution Aliases), as lowercase file
-/// name, the environment variable for the folder, and the path below it. Empty: WinGet is reached
-/// through its COM interface, not its alias.
-const ALLOWED_USER_PROGRAMS: &[(&str, &str, &str)] = &[];
+/// name, the environment variable for the folder, and the path below it.
+///
+/// WinGet is reached through its COM interface, which refuses callers running as administrator,
+/// and its library cannot be loaded into another program (Windows refuses to map code from a
+/// Store package, even for an administrator). So an update that needs administrator rights,
+/// asked for by an elevated FusionPC, has no API: `winget.exe` runs it, with exactly
+/// [`winget_upgrade_args`] and nothing else.
+const ALLOWED_USER_PROGRAMS: &[(&str, &str, &str)] = &[(
+    "winget.exe",
+    "LOCALAPPDATA",
+    r"Microsoft\WindowsApps\winget.exe",
+)];
+
+/// The one `winget.exe` command FusionPC runs: update the package with exactly this `id`,
+/// silently, its agreements accepted, never stopping to ask.
+pub fn winget_upgrade_args(id: &str) -> Vec<String> {
+    [
+        "upgrade",
+        "--id",
+        id,
+        "--exact",
+        "--silent",
+        "--accept-package-agreements",
+        "--accept-source-agreements",
+        "--disable-interactivity",
+    ]
+    .map(String::from)
+    .to_vec()
+}
 
 /// Services FusionPC may stop and start (and nothing else), for rules with
 /// `requires_stopped_services`.
@@ -142,6 +168,10 @@ pub fn arguments_allowed(program: &str, args: &[String]) -> bool {
         // Checking only: an online scan on NTFS, a read-only check elsewhere. Never /F, /R, /X
         // or /spotfix, which change the drive.
         "chkdsk.exe" => matches!(args.as_slice(), [drive] | [drive, "/scan"] if is_drive(drive)),
+        "winget.exe" => match args.get(2) {
+            Some(id) => crate::updater::valid_id(id) && args == winget_upgrade_args(id),
+            None => false,
+        },
         _ => false,
     }
 }
@@ -381,7 +411,7 @@ mod tests {
             "fusionpc",
             &args(&["power", "set", "381b4222-f694-41f0-9685-ff5bb260df2e"])
         ));
-        // WinGet is used through its COM interface; winget.exe is never started.
+        // WinGet is used through its COM interface; winget.exe runs only the one update command.
         assert!(!only_reads("winget.exe", &args(&["list"])));
         assert!(!arguments_allowed("winget.exe", &args(&["list"])));
         assert!(only_reads("defrag.exe", &args(&["C:", "/A"])));
