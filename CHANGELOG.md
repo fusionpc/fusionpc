@@ -29,6 +29,10 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
   (`.dll`, `.dat`, `.pyd` and the like) whose folder, or a folder above it, cannot be read is kept.
 - **Empty folders** never lists a tool's folder (`.git`, `node_modules`, build caches), which its tool may
   expect even when empty.
+- **Turn off Click to Do** also sets Windows' policy for the whole PC, not only for you, as Microsoft
+  documents it. If you switched it on before, it shows "Partly on" until you switch it on again.
+- **Recall does not save snapshots** says that Windows deletes the snapshots already saved when it is
+  switched on, and that switching it off does not bring them back. It stays set only for you.
 - **Switching a tweak on again after an update** records what the newer version changes too, so switching
   it off puts everything back.
 

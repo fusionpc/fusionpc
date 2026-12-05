@@ -1131,6 +1131,42 @@ mod tests {
     }
 
     #[test]
+    fn click_to_do_is_off_for_the_whole_pc_and_recall_only_for_the_person() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let places = [
+            (
+                Hive::CurrentUser,
+                r"Software\Policies\Microsoft\Windows\WindowsAI",
+            ),
+            (
+                Hive::LocalMachine,
+                r"SOFTWARE\Policies\Microsoft\Windows\WindowsAI",
+            ),
+        ];
+        let click = tweak("no-click-to-do");
+        apply(&reg, click, dir.path()).expect("applied");
+        for (hive, key) in places {
+            let set = reg.get(hive, View::Native, key, "DisableClickToDo");
+            assert_eq!(set.expect("read"), Some(Value::dword(1)), "{hive:?}");
+        }
+        revert(&reg, click, dir.path()).expect("reverted");
+        for (hive, key) in places {
+            let left = reg.get(hive, View::Native, key, "DisableClickToDo");
+            assert_eq!(left.expect("read"), None, "{hive:?}");
+        }
+        // Windows deletes saved snapshots when this policy comes on, and no undo brings them
+        // back, so it never reaches other accounts on the PC (the review of PR #14).
+        let recall = tweak("no-recall-snapshots");
+        assert!(recall.changes.iter().all(|c| c.hive == Hive::CurrentUser));
+        let note = recall.note.expect("note");
+        assert!(
+            note.contains("deletes the snapshots already saved"),
+            "{note}"
+        );
+    }
+
+    #[test]
     fn applying_sets_the_values_and_reverting_puts_back_what_was_there() {
         let reg = FakeRegistry::default();
         let dir = TempDir::new();
