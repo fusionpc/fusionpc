@@ -7,8 +7,8 @@
 //! one noted before, so it appears after the next restart.
 //!
 //! Putting it back goes through the same core actions as the pages (undo and audit included):
-//! each startup app is switched on again, the power plan it switched from is used again, and each
-//! service starts as it did before. Removed junk and program updates cannot be put back, and the
+//! each startup app is switched on again, the power plan it switched from is used again, each
+//! service starts as it did before, and the hibernation file is switched on again. Removed junk and program updates cannot be put back, and the
 //! question says so.
 
 use std::io;
@@ -62,6 +62,10 @@ pub enum Done {
     Updated {
         names: Vec<String>,
     },
+    /// The hibernation file switched off, freeing this much.
+    Hibernation {
+        bytes: u64,
+    },
 }
 
 impl Done {
@@ -69,7 +73,10 @@ impl Done {
     pub fn can_put_back(&self) -> bool {
         matches!(
             self,
-            Done::Startup { .. } | Done::Power { .. } | Done::Services { .. }
+            Done::Startup { .. }
+                | Done::Power { .. }
+                | Done::Services { .. }
+                | Done::Hibernation { .. }
         )
     }
 }
@@ -90,9 +97,13 @@ pub struct Record {
     #[serde(default)]
     pub start_after: Option<u64>,
     pub done: Vec<Done>,
-    /// When it was put back, in seconds since 1970.
+    /// When it was put back, in seconds since 1970: once every step that can be is back.
     #[serde(default)]
     pub put_back: Option<u64>,
+    /// The steps already put back, so a later Put back retries only those that failed. A
+    /// services step lists only the services that are back.
+    #[serde(default)]
+    pub restored: Vec<Done>,
 }
 
 pub fn default_path() -> Option<PathBuf> {
@@ -116,6 +127,33 @@ pub fn save(path: &Path, record: &Record) -> io::Result<()> {
     let temp = path.with_extension("json.tmp");
     std::fs::write(&temp, text)?;
     std::fs::rename(&temp, path)
+}
+
+/// Keeps what a page noted after the ignition (the first full check after it and the first start)
+/// in the record at `path` without writing over what another program saved meanwhile, such as a
+/// Put back from the command line: the kept record is read again and only those notes go into it.
+/// Nothing is written when the kept record is another ignition. Returns the record now kept.
+pub fn save_notes(path: &Path, page: &Record) -> io::Result<Record> {
+    let Some(mut kept) = load(path) else {
+        save(path, page)?;
+        return Ok(page.clone());
+    };
+    if kept.at != page.at {
+        return Ok(kept);
+    }
+    let mut changed = false;
+    if kept.after.is_none() && page.after.is_some() {
+        kept.after = page.after.clone();
+        changed = true;
+    }
+    if kept.start_after.is_none() && page.start_after.is_some() {
+        kept.start_after = page.start_after;
+        changed = true;
+    }
+    if changed {
+        save(path, &kept)?;
+    }
+    Ok(kept)
 }
 
 /// What a step that went well did, from what Ignite acted on; `None` for a step that failed or
@@ -143,6 +181,7 @@ pub fn done_of(fix: &Fix, ground: &Ground, outcome: &Result<String, String>) -> 
         Fix::Services(list) => Done::Services {
             names: list.iter().map(|(name, _)| (*name).to_string()).collect(),
         },
+        Fix::Hibernation { bytes, .. } => Done::Hibernation { bytes: *bytes },
         Fix::Updates(_) => return None,
     })
 }
@@ -232,6 +271,10 @@ pub fn summary(record: &Record) -> String {
                 "updated {}",
                 plural(names.len(), "program", "programs")
             )),
+            Done::Hibernation { bytes } => parts.push(format!(
+                "freed {} by switching off the hibernation file",
+                human(*bytes)
+            )),
             Done::Startup { .. } => {}
         }
     }
@@ -268,13 +311,42 @@ pub fn when(time: u64, now: u64, offset: i64) -> String {
 
 /// Whether there is anything left to put back.
 pub fn can_put_back(record: &Record) -> bool {
-    record.put_back.is_none() && record.done.iter().any(Done::can_put_back)
+    record.put_back.is_none() && !left_to_put_back(record).is_empty()
+}
+
+/// The steps that can be put back and are not back yet; of a services step, the services not
+/// back yet.
+pub fn left_to_put_back(record: &Record) -> Vec<Done> {
+    let back_services: Vec<&String> = record
+        .restored
+        .iter()
+        .filter_map(|done| match done {
+            Done::Services { names } => Some(names),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    record
+        .done
+        .iter()
+        .filter(|done| done.can_put_back())
+        .filter_map(|done| match done {
+            Done::Services { names } => {
+                let names: Vec<String> = names
+                    .iter()
+                    .filter(|name| !back_services.contains(name))
+                    .cloned()
+                    .collect();
+                (!names.is_empty()).then_some(Done::Services { names })
+            }
+            other => (!record.restored.contains(other)).then(|| other.clone()),
+        })
+        .collect()
 }
 
 /// What putting it back will do, a line per step, for the question.
 pub fn put_back_lines(record: &Record) -> Vec<String> {
-    record
-        .done
+    left_to_put_back(record)
         .iter()
         .filter_map(|done| match done {
             Done::Startup { entry } => Some(format!("Let {} start with Windows again", entry.name)),
@@ -287,6 +359,7 @@ pub fn put_back_lines(record: &Record) -> Vec<String> {
                     .collect::<Vec<_>>()
                     .join(", ")
             )),
+            Done::Hibernation { .. } => Some("Switch the hibernation file back on".to_string()),
             Done::Cleaned { .. } | Done::Updated { .. } => None,
         })
         .collect()
@@ -317,19 +390,22 @@ pub trait PutBack {
     fn startup_on(&self, entry: &StartupEntry) -> Result<(), String>;
     fn power_plan(&self, guid: &str) -> Result<(), String>;
     fn service(&self, name: &str) -> Result<(), String>;
+    fn hibernation_on(&self) -> Result<(), String>;
 }
 
-/// Puts back what can be, step by step, and says how each went. The record is marked put back
-/// when at least one step went well (the steps that failed say why; each page still offers its
-/// own way back).
+/// Puts back what is left to put back, step by step, and says how each went. Each step that went
+/// well is noted as restored; the record is marked put back once nothing is left, so a step that
+/// failed (each says why) can be tried again later, and each page still offers its own way back.
 pub fn put_back(
     record: &mut Record,
     now: u64,
     windows: &dyn PutBack,
 ) -> Vec<Result<String, String>> {
     let mut said = Vec::new();
-    for done in &record.done {
-        match done {
+    for done in left_to_put_back(record) {
+        let before = said.len();
+        let mut back_services = Vec::new();
+        match &done {
             Done::Startup { entry } => said.push(
                 windows
                     .startup_on(entry)
@@ -347,18 +423,43 @@ pub fn put_back(
             Done::Services { names } => {
                 for name in names {
                     let display = crate::tuning::find(name).map_or(name.as_str(), |c| c.display);
+                    let outcome = windows.service(name);
+                    if outcome.is_ok() {
+                        back_services.push(name.clone());
+                    }
                     said.push(
-                        windows
-                            .service(name)
+                        outcome
                             .map(|()| format!("{display} starts as it did before."))
                             .map_err(|why| format!("{display} could not be put back: {why}")),
                     );
                 }
             }
+            Done::Hibernation { .. } => said.push(
+                windows
+                    .hibernation_on()
+                    .map(|()| "The hibernation file is on again.".to_string())
+                    .map_err(|why| format!("The hibernation file could not be switched on: {why}")),
+            ),
             Done::Cleaned { .. } | Done::Updated { .. } => {}
         }
+        match done {
+            Done::Services { .. } if !back_services.is_empty() => {
+                record.restored.push(Done::Services {
+                    names: back_services,
+                });
+            }
+            Done::Services { .. } => {}
+            other => {
+                if said
+                    .get(before..)
+                    .is_some_and(|new| new.iter().all(Result::is_ok))
+                {
+                    record.restored.push(other);
+                }
+            }
+        }
     }
-    if said.iter().any(Result::is_ok) {
+    if left_to_put_back(record).is_empty() {
         record.put_back = Some(now);
     }
     said
@@ -392,6 +493,10 @@ impl PutBack for SystemPutBack {
             .ok_or("that service is not on the reviewed list")?
             .name;
         crate::bgpage::apply(&crate::bgpage::Change::Suggested(name, false)).map(|_| ())
+    }
+
+    fn hibernation_on(&self) -> Result<(), String> {
+        crate::spacepage::switch_reserve(crate::spacepage::Reserve::Hibernation, true).map(|_| ())
     }
 }
 
@@ -438,6 +543,7 @@ mod tests {
                 },
             ],
             put_back: None,
+            restored: Vec::new(),
         }
     }
 
@@ -481,6 +587,7 @@ mod tests {
             index: 1,
             from: "Balanced".into(),
             to: "High performance".into(),
+            why: "",
         };
         assert_eq!(
             done_of(&power, &ground, &Ok(String::new())),
@@ -622,6 +729,47 @@ mod tests {
             self.calls.borrow_mut().push(format!("service {name}"));
             Ok(())
         }
+        fn hibernation_on(&self) -> Result<(), String> {
+            self.calls.borrow_mut().push("hibernation on".into());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_hibernation_file_is_noted_said_and_switched_on_again() {
+        let fix = Fix::Hibernation {
+            bytes: 6 << 30,
+            drive: "C:".into(),
+        };
+        let ground = Ground::default();
+        assert_eq!(done_of(&fix, &ground, &Err("no".into())), None);
+        let done = done_of(&fix, &ground, &Ok(String::new())).expect("noted");
+        assert_eq!(done, Done::Hibernation { bytes: 6 << 30 });
+        let mut kept = Record {
+            done: vec![done],
+            ..record()
+        };
+        assert_eq!(
+            summary(&kept),
+            "Freed 6.0 GB by switching off the hibernation file."
+        );
+        assert!(can_put_back(&kept));
+        assert_eq!(
+            put_back_lines(&kept),
+            ["Switch the hibernation file back on"]
+        );
+        let fake = Fake {
+            calls: RefCell::new(Vec::new()),
+            fail_power: false,
+        };
+        let said = put_back(&mut kept, 2_000, &fake);
+        assert_eq!(fake.calls.into_inner(), ["hibernation on"]);
+        assert_eq!(said, [Ok("The hibernation file is on again.".to_string())]);
+        // The record keeps it across a restart of FusionPC.
+        let dir = crate::testutil::TempDir::new();
+        let path = dir.path().join("last-ignition.json");
+        save(&path, &kept).unwrap();
+        assert_eq!(load(&path), Some(kept));
     }
 
     #[test]
@@ -648,8 +796,69 @@ mod tests {
             said[1],
             Err("The power plan could not be put back: no such plan".into())
         );
-        assert_eq!(kept.put_back, Some(2_000));
-        assert!(!can_put_back(&kept), "put back once");
+        // The power plan failed: only it is left, and only it is tried again.
+        assert_eq!(kept.put_back, None);
+        assert!(can_put_back(&kept), "the failed step can be tried again");
+        assert_eq!(put_back_lines(&kept), ["Use the Balanced power plan again"]);
+        let fake = Fake {
+            calls: RefCell::new(Vec::new()),
+            fail_power: false,
+        };
+        let said = put_back(&mut kept, 3_000, &fake);
+        assert_eq!(
+            fake.calls.into_inner(),
+            ["power 381b4222-f694-41f0-9685-ff5bb260df2e"]
+        );
+        assert_eq!(said.len(), 1);
+        assert_eq!(kept.put_back, Some(3_000));
+        assert!(!can_put_back(&kept), "everything is back");
+    }
+
+    #[test]
+    fn a_page_s_notes_never_write_over_a_put_back_saved_meanwhile() {
+        let dir = crate::testutil::TempDir::new();
+        let path = dir.path().join("last-ignition.json");
+        let page_copy = record();
+        save(&path, &page_copy).unwrap();
+        // The command line puts it back while the app still holds its older copy.
+        let mut cli = load(&path).unwrap();
+        let fake = Fake {
+            calls: RefCell::new(Vec::new()),
+            fail_power: false,
+        };
+        put_back(&mut cli, 2_000, &fake);
+        save(&path, &cli).unwrap();
+        // The app then notes its first check after the ignition.
+        let measure = Measure {
+            score: Some(90),
+            free: Some(50),
+            startup_on: Some(3),
+        };
+        let noted = Record {
+            after: Some(measure.clone()),
+            ..page_copy
+        };
+        let kept = save_notes(&path, &noted).unwrap();
+        let on_disk = load(&path).unwrap();
+        assert_eq!(on_disk, kept);
+        assert_eq!(on_disk.put_back, Some(2_000), "the put back stays");
+        assert_eq!(on_disk.restored, cli.restored);
+        assert_eq!(on_disk.after, Some(measure), "the note went in");
+        // A different ignition on disk is left as it is.
+        let other = Record { at: 99, ..record() };
+        save(&path, &other).unwrap();
+        assert_eq!(save_notes(&path, &noted).unwrap(), other);
+        assert_eq!(load(&path), Some(other));
+    }
+
+    #[test]
+    fn a_record_without_restored_steps_still_loads() {
+        let dir = crate::testutil::TempDir::new();
+        let path = dir.path().join("last-ignition.json");
+        let mut text = serde_json::to_value(record()).unwrap();
+        text.as_object_mut().unwrap().remove("restored");
+        std::fs::write(&path, text.to_string()).unwrap();
+        assert_eq!(load(&path), Some(record()));
     }
 
     #[test]
