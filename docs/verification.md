@@ -245,6 +245,11 @@ when one fails, write what you saw next to it and stop that group.
   (Start time says "After the next restart"). **Put back**, Yes: expect each startup app, the power plan and the
   services back, "put back" in the card's title, and `fusionpc-cli ignite --last` saying the same. After the next
   restart, the card's Start time has its After. *Undo:* Put back.
+- [ ] 3.2b **Overview, Ignite, the hibernation file** (a desktop whose system drive is an SSD with less than 15% free,
+  FusionPC as administrator, Hibernation file On on the Space page): the review offers "Switch off the hibernation
+  file to free … on C: (this PC has no battery …)", already selected. Ignite. Expect the Space page's Hibernation file
+  Off and that much more free on C:. On a laptop, a hard disk, or a drive with room, expect no such step. *Undo:*
+  Last ignition, Put back (expect the file On again), or the Space page's switch.
 - [ ] 3.3 **Automatic care**: Turn on, then Run now. Expect the task `FusionPC\Care` in Task Scheduler and a run in
   Activity. Then Turn off, Yes. Expect the task gone.
 - [ ] 3.4 **Drivers, Back up drivers** to the suggested folder. Expect "Backed up N driver packages" and `oem*.inf`
