@@ -217,8 +217,8 @@ pub fn upgrade(id: &str) -> io::Result<()> {
 /// the same version from the same catalog, and not from the Store. WinGet is asked again just
 /// before, so a version that came out since, or a catalog that changed, stops it. Minutes.
 pub fn upgrade_reviewed(update: &Update) -> io::Result<()> {
-    upgrade_reviewed_with(update, &|| list().map_err(|e| e.to_string()), &|id| {
-        upgrade(id).map_err(|e| e.to_string())
+    upgrade_reviewed_with(update, &|| list().map_err(|e| e.to_string()), &|u| {
+        crate::winget::upgrade_to(&u.id, &u.available, &u.source)
     })
     .map_err(io::Error::other)
 }
@@ -227,10 +227,18 @@ pub fn upgrade_reviewed(update: &Update) -> io::Result<()> {
 fn upgrade_reviewed_with(
     update: &Update,
     offered: &dyn Fn() -> Result<Vec<Update>, String>,
-    upgrade: &dyn Fn(&str) -> Result<(), String>,
+    upgrade: &dyn Fn(&Update) -> Result<(), String>,
 ) -> Result<(), String> {
     still_as_reviewed(update, &offered()?)?;
-    upgrade(&update.id)
+    if !valid_id(&update.id) || !crate::winget::exact_target(&update.available, &update.source) {
+        return Err(format!(
+            "{:?} is not a package FusionPC can update",
+            update.id
+        ));
+    }
+    // The reviewed version and catalog go to WinGet too, so a version that comes out between
+    // this check and WinGet's own choice is never the one installed.
+    upgrade(update)
 }
 
 /// Whether WinGet still offers what the review showed for this program; why not when it does not.
@@ -548,10 +556,13 @@ mod tests {
                 .unwrap_err()
                 .contains("any more")
         );
-        // Only when it still matches does WinGet update it.
+        // Only when it still matches does WinGet update it, and to exactly the reviewed version
+        // from the reviewed catalog (the review of PR #8).
         let called = RefCell::new(Vec::new());
-        let upgrade = |id: &str| {
-            called.borrow_mut().push(id.to_string());
+        let upgrade = |u: &Update| {
+            called
+                .borrow_mut()
+                .push(format!("{} {} {}", u.id, u.available, u.source));
             Ok(())
         };
         assert!(upgrade_reviewed_with(&reviewed, &|| Ok(newer.clone()), &upgrade).is_err());
@@ -560,7 +571,13 @@ mod tests {
             upgrade_reviewed_with(&reviewed, &|| Ok(same.clone()), &upgrade),
             Ok(())
         );
-        assert_eq!(called.into_inner(), ["Mozilla.Firefox"]);
+        assert_eq!(
+            called.into_inner(),
+            [format!(
+                "Mozilla.Firefox {} {}",
+                reviewed.available, reviewed.source
+            )]
+        );
         assert_eq!(
             upgrade_reviewed_with(&reviewed, &|| Err("offline".into()), &|_| Ok(())),
             Err("offline".into())
