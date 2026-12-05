@@ -226,10 +226,12 @@ fn row_of(
         category: rule.category,
         recommended: rule.default_selected,
         needs_admin: rule.requires_elevation,
+        // Every path the rule found: the row is what is selected. The scan marks each item as the
+        // catalog's default, so keeping only those would leave a row the person selected against
+        // its default with nothing to clean.
         paths: result
             .items
             .iter()
-            .filter(|item| item.selected)
             .map(|item| (item.path.clone(), item.size))
             .collect(),
         handler: None,
@@ -853,7 +855,7 @@ fn run_handlers(
 fn handler_said(run: crate::execute::RunOutcome) -> (String, Result<(), String>) {
     let said = match run.status {
         crate::execute::RunStatus::Succeeded => Ok(()),
-        // "fusionpc disk-cleanup … exited with 1: why" says only "why" on the page.
+        // "fusionpc disk-cleanup â€¦ exited with 1: why" says only "why" on the page.
         crate::execute::RunStatus::Failed(why) => Err(match why.split_once(" exited with ") {
             Some((_, rest)) => rest
                 .split_once(": ")
@@ -1140,6 +1142,33 @@ mod tests {
         };
         assert_eq!(selected_size(found), 0);
         set_all_selected(&mut CleanupState::Scanning, true);
+    }
+
+    #[test]
+    fn a_row_selected_against_its_default_cleans_what_it_found() {
+        let catalog = catalog();
+        let rule = catalog
+            .rules
+            .iter()
+            .find(|rule| rule.id == "old-installers")
+            .expect("old-installers is in the catalog");
+        assert!(!rule.default_selected, "the case: off unless selected");
+        // As the scan reports it: each item marked as the rule's default.
+        let mut found_by_scan = result(&rule.id, 2_000, 1);
+        found_by_scan.items[0].selected = rule.default_selected;
+        let report = ScanReport {
+            rules: vec![found_by_scan],
+            ..ScanReport::default()
+        };
+        let mut choices = BTreeMap::new();
+        choices.insert(rule.id.clone(), true);
+        let found = found_from(&catalog, &report, &choices);
+        let items = items_to_clean(&found);
+        assert_eq!(items.len(), 1);
+        assert_eq!(
+            (items[0].rule_id.as_str(), items[0].size),
+            ("old-installers", 2_000)
+        );
     }
 
     #[test]
