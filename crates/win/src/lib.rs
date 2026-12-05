@@ -1,4 +1,4 @@
-﻿//! The few Win32 calls FusionPC needs, each behind a safe function. This is the only crate in the
+//! The few Win32 calls FusionPC needs, each behind a safe function. This is the only crate in the
 //! workspace that may contain `unsafe`; keep it small and give every block a `SAFETY` note.
 
 use std::io;

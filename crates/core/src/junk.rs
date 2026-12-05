@@ -855,7 +855,7 @@ fn run_handlers(
 fn handler_said(run: crate::execute::RunOutcome) -> (String, Result<(), String>) {
     let said = match run.status {
         crate::execute::RunStatus::Succeeded => Ok(()),
-        // "fusionpc disk-cleanup â€¦ exited with 1: why" says only "why" on the page.
+        // "fusionpc disk-cleanup … exited with 1: why" says only "why" on the page.
         crate::execute::RunStatus::Failed(why) => Err(match why.split_once(" exited with ") {
             Some((_, rest)) => rest
                 .split_once(": ")
