@@ -1131,29 +1131,39 @@ mod tests {
     }
 
     #[test]
-    fn recall_and_click_to_do_are_off_for_the_person_and_for_the_whole_pc() {
+    fn click_to_do_is_off_for_the_whole_pc_and_recall_only_for_the_person() {
         let reg = FakeRegistry::default();
         let dir = TempDir::new();
-        const AI: [&str; 2] = [
-            r"Software\Policies\Microsoft\Windows\WindowsAI",
-            r"SOFTWARE\Policies\Microsoft\Windows\WindowsAI",
+        let places = [
+            (
+                Hive::CurrentUser,
+                r"Software\Policies\Microsoft\Windows\WindowsAI",
+            ),
+            (
+                Hive::LocalMachine,
+                r"SOFTWARE\Policies\Microsoft\Windows\WindowsAI",
+            ),
         ];
-        for (id, name) in [
-            ("no-recall-snapshots", "DisableAIDataAnalysis"),
-            ("no-click-to-do", "DisableClickToDo"),
-        ] {
-            let t = tweak(id);
-            apply(&reg, t, dir.path()).expect("applied");
-            for (hive, key) in [Hive::CurrentUser, Hive::LocalMachine].into_iter().zip(AI) {
-                let set = reg.get(hive, View::Native, key, name).expect("read");
-                assert_eq!(set, Some(Value::dword(1)), "{id} {hive:?}");
-            }
-            revert(&reg, t, dir.path()).expect("reverted");
-            for (hive, key) in [Hive::CurrentUser, Hive::LocalMachine].into_iter().zip(AI) {
-                let left = reg.get(hive, View::Native, key, name).expect("read");
-                assert_eq!(left, None, "{id} {hive:?}");
-            }
+        let click = tweak("no-click-to-do");
+        apply(&reg, click, dir.path()).expect("applied");
+        for (hive, key) in places {
+            let set = reg.get(hive, View::Native, key, "DisableClickToDo");
+            assert_eq!(set.expect("read"), Some(Value::dword(1)), "{hive:?}");
         }
+        revert(&reg, click, dir.path()).expect("reverted");
+        for (hive, key) in places {
+            let left = reg.get(hive, View::Native, key, "DisableClickToDo");
+            assert_eq!(left.expect("read"), None, "{hive:?}");
+        }
+        // Windows deletes saved snapshots when this policy comes on, and no undo brings them
+        // back, so it never reaches other accounts on the PC (the review of PR #14).
+        let recall = tweak("no-recall-snapshots");
+        assert!(recall.changes.iter().all(|c| c.hive == Hive::CurrentUser));
+        let note = recall.note.expect("note");
+        assert!(
+            note.contains("deletes the snapshots already saved"),
+            "{note}"
+        );
     }
 
     #[test]

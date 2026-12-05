@@ -1074,19 +1074,13 @@
       "group": "AI",
       "risk": "moderate",
       "description": "Stop Recall from taking and keeping pictures of your screen to search later.",
-      "note": "Recall is only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. Snapshots already saved stay until you delete them in Settings > Privacy & security > Recall & snapshots. It is set for you and for the whole PC, so other accounts on it get it too.",
+      "note": "Recall is only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. Windows deletes the snapshots already saved when this is switched on, and switching it off does not bring them back. It is set only for you, so other accounts' snapshots are left alone.",
       "needs_admin": true,
       "min_build": 26100,
       "changes": [
         {
           "hive": "current_user",
           "key": "Software\\Policies\\Microsoft\\Windows\\WindowsAI",
-          "name": "DisableAIDataAnalysis",
-          "dword": 1
-        },
-        {
-          "hive": "local_machine",
-          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
           "name": "DisableAIDataAnalysis",
           "dword": 1
         }

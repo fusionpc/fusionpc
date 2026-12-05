@@ -979,10 +979,9 @@ Stop Recall from taking and keeping pictures of your screen to search later.
 - **Risk:** Moderate
 - **Applies to:** Windows build 26100 and newer
 - **Needs administrator rights:** yes
-- **Good to know:** Recall is only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. Snapshots already saved stay until you delete them in Settings > Privacy & security > Recall & snapshots. It is set for you and for the whole PC, so other accounts on it get it too.
+- **Good to know:** Recall is only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. Windows deletes the snapshots already saved when this is switched on, and switching it off does not bring them back. It is set only for you, so other accounts' snapshots are left alone.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Windows\WindowsAI` → `DisableAIDataAnalysis` = 1 (number)
-  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsAI` → `DisableAIDataAnalysis` = 1 (number)
 
 ### Turn off Click to Do
 
