@@ -575,7 +575,8 @@ mod tests {
         let up = ["winget-call", "upgrade", "7zip.7zip"];
         for rest in [
             // Not a version, not a catalog, an empty catalog, or the words in another order.
-            vec!["--version", "1 --force", "--out", &out],
+            vec!["--version", "1\" --force", "--out", &out],
+            vec!["--version", "-1", "--out", &out],
             vec!["--version", "1.0", "--source", "a b", "--out", &out],
             vec!["--version", "1.0", "--source", "", "--out", &out],
             vec!["--source", "winget", "--version", "1.0", "--out", &out],

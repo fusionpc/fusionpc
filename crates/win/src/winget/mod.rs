@@ -22,6 +22,22 @@ pub fn admin_command(error: &str) -> Option<&str> {
 }
 
 /// What `winget` would be run with to do the same, for a person to run it themselves.
+/// The `winget upgrade` command to copy for an update, to exactly `to`'s version and catalog when
+/// one is given (a catalog `""` is any), so running it never installs a newer one.
+fn upgrade_command(id: &str, to: Option<(&str, &str)>) -> String {
+    match to {
+        None => command_for("upgrade", id, &[]),
+        Some((version, catalog)) => {
+            let version = format!("\"{version}\"");
+            let mut extra = vec!["--version", version.as_str()];
+            if !catalog.is_empty() {
+                extra.extend(["--source", catalog]);
+            }
+            command_for("upgrade", id, &extra)
+        }
+    }
+}
+
 fn command_for(verb: &str, id: &str, extra: &[&str]) -> String {
     let mut words = vec!["winget", verb, "--id", id, "--exact"];
     words.extend_from_slice(extra);
@@ -192,7 +208,7 @@ mod imp {
     use windows::core::{GUID, HSTRING, Interface};
 
     use super::bindings::{
-        CatalogPackage, CompositeSearchBehavior, ConnectResultStatus,
+        CatalogPackage, CompareResult, CompositeSearchBehavior, ConnectResultStatus,
         CreateCompositePackageCatalogOptions, FindPackagesOptions, FindPackagesResultStatus,
         InstallOptions, InstallResult, InstallResultStatus, PackageCatalog,
         PackageCatalogReference, PackageFieldMatchOption, PackageInstallMode, PackageManager,
@@ -546,7 +562,7 @@ mod imp {
             .UpgradePackageAsync(&package, &options)
             .and_then(|operation| operation.join())
             .map_err(fail)?;
-        outcome(&result, "update", &super::command_for("upgrade", id, &[]))?;
+        outcome(&result, "update", &super::upgrade_command(id, to))?;
         // WinGet can say Ok when Windows refused the new version: an MSIX app (Windows Terminal,
         // say) that is open stops Windows from registering it (0x80073D02), and WinGet still
         // reports success. So the update counts only once the installed version is the one asked
@@ -554,10 +570,11 @@ mod imp {
         let fresh = self::manager()?;
         let after = exactly(&installed_catalog(&fresh)?, id)?;
         let applied = match to {
+            // WinGet's own comparison: `2.0` asked for is `2.0.0` installed.
             Some((version, _)) => after
                 .InstalledVersion()
-                .and_then(|v| v.Version())
-                .is_ok_and(|v| v.to_string_lossy() == version),
+                .and_then(|v| v.CompareToVersion(&HSTRING::from(version)))
+                .is_ok_and(|c| c == CompareResult::Equal),
             None => !after.IsUpdateAvailable().map_err(fail)?,
         };
         if !applied {
@@ -620,6 +637,22 @@ mod imp {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_command_to_copy_keeps_the_reviewed_version_and_catalog() {
+        assert_eq!(
+            upgrade_command("Mozilla.Firefox", None),
+            "winget upgrade --id Mozilla.Firefox --exact"
+        );
+        assert_eq!(
+            upgrade_command("Mozilla.Firefox", Some(("133.0", "winget"))),
+            "winget upgrade --id Mozilla.Firefox --exact --version \"133.0\" --source winget"
+        );
+        assert_eq!(
+            upgrade_command("Acme.Tool", Some(("2.0 (stable)", ""))),
+            "winget upgrade --id Acme.Tool --exact --version \"2.0 (stable)\""
+        );
+    }
 
     #[test]
     #[ignore = "asks this PC's WinGet; run with --ignored"]

@@ -90,8 +90,29 @@ pub fn left_out_lines(list: &[Update]) -> Vec<String> {
 /// The review before updating: a line per program, with its version now and the new one.
 pub fn review_lines(list: &[Update]) -> Vec<String> {
     list.iter()
-        .map(|u| format!("{}: {} \u{2192} {}", u.name, u.version, u.available))
+        .map(|u| {
+            let from = if u.source.is_empty() {
+                String::new()
+            } else {
+                format!(" (from {})", u.source)
+            };
+            format!("{}: {} \u{2192} {}{from}", u.name, u.version, u.available)
+        })
         .collect()
+}
+
+/// A version as WinGet's manifests write them: it starts with a letter or digit and continues
+/// with letters, digits, spaces and `. + - _ ( )`, like `133.0.3` or `2.0 (stable)`. No quote or
+/// backslash, so it stays one argument inside quotes.
+pub fn valid_version(version: &str) -> bool {
+    version
+        .bytes()
+        .next()
+        .is_some_and(|b| b.is_ascii_alphanumeric())
+        && version.len() <= 128
+        && version.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-' | b'_' | b' ' | b'(' | b')')
+        })
 }
 
 /// Package ids start with a letter or digit and continue with letters, digits and `. + - _`, like `Mozilla.Firefox` or `7zip.7zip`.
@@ -429,7 +450,7 @@ mod tests {
         assert!(left_out_lines(&list[1..2]).is_empty());
         assert_eq!(
             review_lines(&list[1..2]),
-            ["Mozilla Firefox: 1.0 \u{2192} 132.0"]
+            ["Mozilla Firefox: 1.0 \u{2192} 132.0 (from winget)"]
         );
         // Selected by hand: the Store's is left out and said so; an unnamed catalog stays, as it
         // can be updated one by one.

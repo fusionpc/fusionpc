@@ -1634,7 +1634,7 @@ mod tests {
         assert_eq!(one.title, "Update 1 program?");
         assert_eq!(
             one.lines.first().map(String::as_str),
-            Some("Firefox: 1.0 \u{2192} 2.0")
+            Some("Firefox: 1.0 \u{2192} 2.0 (from winget)")
         );
         assert!(!one.lines.iter().any(|l| l.contains("Microsoft Store")));
         let list = [

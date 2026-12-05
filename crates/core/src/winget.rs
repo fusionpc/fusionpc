@@ -138,9 +138,10 @@ pub fn upgrade_to(id: &str, version: &str, catalog: &str) -> Result<(), String> 
 }
 
 /// Whether a version and catalog are ones FusionPC passes to the WinGet helper: a version as WinGet
-/// writes them (digits, letters, `.`, `+`, `-`, `_`) and a catalog name, or none (`""`).
+/// writes them ([`crate::updater::valid_version`]) and a catalog name, or none (`""`).
 pub fn exact_target(version: &str, catalog: &str) -> bool {
-    crate::updater::valid_id(version) && (catalog.is_empty() || crate::updater::valid_id(catalog))
+    crate::updater::valid_version(version)
+        && (catalog.is_empty() || crate::updater::valid_id(catalog))
 }
 
 /// Removes a program WinGet installed (a portable one, whose registered uninstall command is
@@ -242,7 +243,10 @@ mod tests {
     #[test]
     fn an_update_to_a_version_takes_only_a_version_and_a_catalog_name() {
         assert!(exact_target("0.23.2", "winget") && exact_target("2024.1+b7", ""));
-        assert!(!exact_target("", "winget") && !exact_target("1.0 --force", "winget"));
+        // WinGet's manifests allow spaces and brackets (the review of PR #8).
+        assert!(exact_target("2.0 (stable)", "winget"));
+        assert!(!exact_target("", "winget") && !exact_target("-1.0", "winget"));
+        assert!(!exact_target("1.0\" --force", "winget") && !exact_target("1.0\\", "winget"));
         assert!(!exact_target("1.0", "winget; calc") && !exact_target("1.0", "-s"));
         let dir = TempDir::new();
         let out = dir.path().join("a.json");
