@@ -3488,44 +3488,62 @@ pub fn updates(command: &UpdatesCommand) -> Result<(), String> {
 
 /// `updates apply --all`: the review, a question, then each program in turn with its result.
 fn update_all(force: bool) -> Result<(), String> {
+    let list = fusionpc_core::updater::list().map_err(|e| e.to_string())?;
+    update_all_with(
+        &list,
+        &mut io::stdout().lock(),
+        &|prompt| ask(force, prompt),
+        &|update| fusionpc_core::updater::upgrade_reviewed(update).map_err(|e| e.to_string()),
+    )
+}
+
+/// [`update_all`] with the listing given and the question and the updating passed in, so tests
+/// ask nothing and update nothing.
+fn update_all_with(
+    list: &[fusionpc_core::updater::Update],
+    out: &mut dyn io::Write,
+    ask: &dyn Fn(&str) -> Result<(), String>,
+    upgrade: &dyn Fn(&fusionpc_core::updater::Update) -> Result<(), String>,
+) -> Result<(), String> {
     use fusionpc_core::updater;
-    let list = updater::list().map_err(|e| e.to_string())?;
-    let every = updater::update_all(&list);
+    let every = updater::update_all(list);
+    let mut said = Vec::new();
     if every.is_empty() {
-        println!("Nothing to update.");
+        said.push("Nothing to update.".to_string());
     } else {
-        println!("Will update, one after another:");
-        for line in updater::review_lines(&every) {
-            println!("  {line}");
-        }
+        said.push("Will update, one after another:".to_string());
+        said.extend(
+            updater::review_lines(&every)
+                .iter()
+                .map(|l| format!("  {l}")),
+        );
     }
-    for line in updater::left_out_lines(&list) {
-        println!("{line}");
+    said.extend(updater::left_out_lines(list));
+    for line in said {
+        writeln!(out, "{line}").map_err(|e| e.to_string())?;
     }
     if every.is_empty() {
         return Ok(());
     }
-    ask(
-        force,
-        "\nUpdate them through WinGet? Updates cannot be put back.",
-    )?;
+    ask("\nUpdate them through WinGet? Updates cannot be put back.")?;
     let mut done = Vec::new();
     for (at, update) in every.iter().enumerate() {
-        println!(
+        writeln!(
+            out,
             "Updating {} ({} of {})...",
             update.name,
             at + 1,
             every.len()
-        );
-        let result = updater::upgrade_reviewed(update).map_err(|e| e.to_string());
-        done.push((update.name.clone(), result));
+        )
+        .map_err(|e| e.to_string())?;
+        done.push((update.name.clone(), upgrade(update)));
     }
     let (headline, lines) = updater::done_lines(&done, every.len());
     for (line, _) in &lines {
-        println!("  {line}");
+        writeln!(out, "  {line}").map_err(|e| e.to_string())?;
     }
     if let Some(headline) = headline {
-        println!("{headline}");
+        writeln!(out, "{headline}").map_err(|e| e.to_string())?;
     }
     let failed = lines.iter().filter(|(_, failed)| *failed).count();
     if failed == 0 {
@@ -3952,6 +3970,67 @@ pub(crate) fn ask(force: bool, prompt: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn update_all_reviews_asks_then_updates_each_and_says_how_each_went() {
+        use fusionpc_core::updater::Update;
+        let update = |name: &str, id: &str, source: &str| Update {
+            name: name.into(),
+            id: id.into(),
+            version: "1.0".into(),
+            available: "2.0".into(),
+            source: source.into(),
+        };
+        let list = [
+            update("Firefox", "Mozilla.Firefox", "winget"),
+            update("7-Zip", "7zip.7zip", "winget"),
+            update("Teams", "9WZDNCRFJ3QQ", "msstore"),
+        ];
+        let tried = std::cell::RefCell::new(Vec::new());
+        let upgrade = |u: &Update| {
+            tried.borrow_mut().push(u.id.clone());
+            if u.id == "7zip.7zip" {
+                Err("WinGet says no".to_string())
+            } else {
+                Ok(())
+            }
+        };
+        let mut out = Vec::new();
+        let result = update_all_with(&list, &mut out, &|_| Ok(()), &upgrade);
+        let said = String::from_utf8(out).expect("text");
+        assert_eq!(
+            result,
+            Err("1 program could not be updated".into()),
+            "{said}"
+        );
+        assert!(
+            said.contains("Firefox: 1.0 \u{2192} 2.0 (from winget)"),
+            "{said}"
+        );
+        assert!(said.contains("Microsoft Store"), "{said}");
+        assert!(said.contains("Updating 7-Zip (2 of 2)..."), "{said}");
+        // The Store's app is never tried.
+        assert_eq!(tried.into_inner(), ["Mozilla.Firefox", "7zip.7zip"]);
+
+        // A No to the question updates nothing.
+        let mut out = Vec::new();
+        let no = update_all_with(&list, &mut out, &|_| Err("cancelled".into()), &|_| {
+            panic!("nothing is updated after a No")
+        });
+        assert_eq!(no, Err("cancelled".into()));
+
+        // Nothing to update: no question at all.
+        let mut out = Vec::new();
+        let none = update_all_with(&list[2..], &mut out, &|_| panic!("no question"), &|_| {
+            panic!("nothing to update")
+        });
+        assert_eq!(none, Ok(()));
+        assert!(
+            String::from_utf8(out)
+                .expect("text")
+                .contains("Nothing to update.")
+        );
+    }
 
     #[test]
     fn a_failed_force_delete_reads_like_every_other_error_line() {
