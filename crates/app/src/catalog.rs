@@ -42,6 +42,10 @@ enum Run {
     Finished,
 }
 
+/// What Open and Details are worked out from, read in the background: FusionPC's install records,
+/// the Start menu's shortcuts and the Windows apps.
+type Starters = (Vec<Record>, Vec<PathBuf>, Vec<launch::WindowsApp>);
+
 pub struct Catalog {
     catalog: Programs,
     categories: Vec<String>,
@@ -83,7 +87,10 @@ pub struct Catalog {
     /// what Open and Details need.
     records: Vec<Record>,
     shortcuts: Vec<PathBuf>,
-    reading: Option<Receiver<(Vec<Record>, Vec<PathBuf>)>>,
+    /// The Windows apps (Slack or Teams from the Store) and how each starts: they have no
+    /// shortcut file to find.
+    apps: Vec<launch::WindowsApp>,
+    reading: Option<Receiver<Starters>>,
     read: bool,
     /// What is known about each program on this PC, by id, worked out once per change of what
     /// is installed (it looks at files).
@@ -130,6 +137,7 @@ impl Default for Catalog {
             changed: false,
             records: Vec::new(),
             shortcuts: Vec::new(),
+            apps: Vec::new(),
             reading: None,
             read: false,
             found: HashMap::new(),
@@ -213,7 +221,8 @@ impl Catalog {
                 .and_then(|p| fusionpc_core::installed::load(&p).ok())
                 .unwrap_or_default();
             let shortcuts = fusionpc_core::installed::start_menu_shortcuts(&env);
-            let _ = send.send((records, shortcuts));
+            let apps = launch::windows_apps();
+            let _ = send.send((records, shortcuts, apps));
             ctx.request_repaint();
         });
         self.reading = Some(receive);
@@ -229,7 +238,7 @@ impl Catalog {
         let program = self.catalog.find(id)?;
         let record = self.records.iter().find(|r| r.id.eq_ignore_ascii_case(id));
         let names = [program.name.as_str(), listed.as_str()];
-        let found = launch::about(programs, record, &self.shortcuts, &names);
+        let found = launch::about(programs, record, &self.shortcuts, &self.apps, &names);
         self.found.insert(id.to_string(), found.clone());
         Some(found)
     }
@@ -337,10 +346,11 @@ impl Catalog {
 
     fn take_in(&mut self, ctx: &egui::Context) {
         if let Some(reading) = &self.reading
-            && let Ok((records, shortcuts)) = reading.try_recv()
+            && let Ok((records, shortcuts, apps)) = reading.try_recv()
         {
             self.records = records;
             self.shortcuts = shortcuts;
+            self.apps = apps;
             self.reading = None;
             self.found.clear();
         }

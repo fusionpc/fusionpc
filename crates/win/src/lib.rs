@@ -425,12 +425,20 @@ pub fn shell_open(file: &str, parameters: &str) -> io::Result<()> {
     imp::shell_open(file, parameters)
 }
 
-/// Starts the program `file` (a shortcut or an `.exe`) as the person signed in, the way the Start
-/// menu does: from an elevated FusionPC it goes through Explorer, so the program does not inherit
-/// administrator rights (Slack, among others, quits at once when started elevated). Otherwise as
-/// [`shell_open`].
+/// Whether `file` starts a program: a shortcut or an `.exe` that is there, or a Windows app's
+/// `shell:AppsFolder\<family>!<app>`.
+fn starts_a_program(file: &str) -> bool {
+    file.get(..17)
+        .is_some_and(|start| start.eq_ignore_ascii_case(r"shell:AppsFolder\"))
+        || std::path::Path::new(file).is_file()
+}
+
+/// Starts the program `file` (a shortcut, an `.exe` or a Windows app's `shell:AppsFolder\…`) as
+/// the person signed in, the way the Start menu does: from an elevated FusionPC it goes through
+/// Explorer, so the program does not inherit administrator rights (Slack, among others, quits at
+/// once when started elevated). Otherwise as [`shell_open`].
 pub fn open_as_user(file: &str) -> io::Result<()> {
-    if is_elevated() == Some(true) && std::path::Path::new(file).is_file() {
+    if is_elevated() == Some(true) && starts_a_program(file) {
         imp::open_through_explorer(file)
     } else {
         shell_open(file, "")
@@ -2138,6 +2146,20 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_windows_app_counts_as_a_program_to_start_as_the_person() {
+        assert!(starts_a_program(
+            r"shell:AppsFolder\com.tinyspeck.slackdesktop_8yrtsj140pw4g!Slack"
+        ));
+        assert!(starts_a_program(
+            r"SHELL:appsfolder\MSTeams_8wekyb3d8bbwe!MSTeams"
+        ));
+        assert!(!starts_a_program("https://slack.com"));
+        assert!(!starts_a_program(r"C:\nowhere-fusionpc-test\x.lnk"));
+        assert!(!starts_a_program("shell:AppsFolde"));
+        assert!(!starts_a_program("ééééééééé"));
+    }
 
     /// A STORAGE_DEVICE_DESCRIPTOR with the vendor and product at the end and the bus type set.
     fn descriptor(vendor: &str, product: &str, bus: u32) -> Vec<u8> {

@@ -1,6 +1,6 @@
 //! How a program on this PC starts and where it lives, for the Catalog's Open and Details: the
 //! shortcut named like it (FusionPC's own install record first, then the Start menu), else the
-//! `.exe` at the top of its folder. Names are compared as letters and digits only, and short
+//! `.exe` at the top of its folder, else the Windows app (MSIX) named exactly like it. Names are compared as letters and digits only, and short
 //! names only match exactly, so "Git" never finds "GitHub Desktop" by accident.
 
 use std::path::{Path, PathBuf};
@@ -198,6 +198,39 @@ fn recorded_launcher(recorded: &[PathBuf], names: &[&str]) -> Option<PathBuf> {
     }
 }
 
+/// A Windows app (MSIX, such as Slack or Microsoft Teams from the Store) by the name it shows,
+/// and what Windows starts it by (`shell:AppsFolder\<family>!<app>`): such an app has no Start
+/// menu shortcut file and no folder of its own to look in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WindowsApp {
+    pub name: String,
+    pub start: String,
+}
+
+/// The Windows apps installed for this person that can be started, read from Windows' package
+/// manager. Empty when Windows will not say.
+pub fn windows_apps() -> Vec<WindowsApp> {
+    crate::apps::list()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|app| {
+            Some(WindowsApp {
+                name: app.title.clone().unwrap_or_else(|| app.name.clone()),
+                start: crate::apps::start(app)?,
+            })
+        })
+        .collect()
+}
+
+/// How the Windows app named exactly like a program known by any of `names` starts. Only an exact
+/// name: an app whose name merely holds the program's ("Slack Huddles") is another app.
+pub fn app_start<'a>(apps: &'a [WindowsApp], names: &[&str]) -> Option<&'a str> {
+    let wanted = plain_names(names);
+    apps.iter()
+        .find(|app| wanted.contains(&plain(&app.name)))
+        .map(|app| app.start.as_str())
+}
+
 /// What is known about a Catalog program on this PC.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Found {
@@ -211,12 +244,14 @@ pub struct Found {
     pub record: Option<String>,
 }
 
-/// What the installed list, FusionPC's install `record` and the Start menu's `shortcuts` say about
-/// a program known by `names` (the catalog's name, then the name winget lists it under).
+/// What the installed list, FusionPC's install `record`, the Start menu's `shortcuts` and the
+/// Windows `apps` say about a program known by `names` (the catalog's name, then the name winget
+/// lists it under).
 pub fn about(
     programs: &[Program],
     record: Option<&Record>,
     shortcuts: &[PathBuf],
+    apps: &[WindowsApp],
     names: &[&str],
 ) -> Found {
     let program = names
@@ -254,7 +289,8 @@ pub fn about(
     found.start = recorded_launcher(&recorded, &names)
         .or_else(|| shortcut_for(shortcuts, &names).cloned())
         .filter(|p| p.is_file())
-        .or_else(|| exe_in(found.folder.as_deref()?, &names));
+        .or_else(|| exe_in(found.folder.as_deref()?, &names))
+        .or_else(|| app_start(apps, &names).map(PathBuf::from));
     found
 }
 
@@ -398,7 +434,7 @@ mod tests {
             location: Some(PathBuf::from(r"C:\nowhere-fusionpc-test\Thing")),
             ..Program::default()
         }];
-        let found = about(&programs, None, &[], &["Thing", "Thing 2.0"]);
+        let found = about(&programs, None, &[], &[], &["Thing", "Thing 2.0"]);
         let labels: Vec<&str> = found.facts.iter().map(|(l, _)| *l).collect();
         assert_eq!(labels, ["Installed", "Version", "Publisher", "Size"]);
         assert_eq!(
@@ -409,6 +445,47 @@ mod tests {
         assert_eq!(found.start, None);
         assert_eq!(found.record, None);
         // Not on this PC: nothing known.
-        assert_eq!(about(&[], None, &[], &["Other"]), Found::default());
+        assert_eq!(about(&[], None, &[], &[], &["Other"]), Found::default());
+    }
+
+    #[test]
+    fn a_windows_app_with_no_shortcut_or_folder_starts_by_its_app_id() {
+        let app = |name: &str, start: &str| WindowsApp {
+            name: name.to_string(),
+            start: start.to_string(),
+        };
+        let apps = vec![
+            app("Slack Huddles", r"shell:AppsFolder\Other_p!App"),
+            app(
+                "Slack",
+                r"shell:AppsFolder\com.tinyspeck.slackdesktop_8yrtsj140pw4g!Slack",
+            ),
+            app(
+                "Microsoft Teams",
+                r"shell:AppsFolder\MSTeams_8wekyb3d8bbwe!MSTeams",
+            ),
+        ];
+        // Installed as a Windows app only: not in the installed list, no shortcut file.
+        let found = about(&[], None, &[], &apps, &["Slack", "Slack"]);
+        assert_eq!(
+            found.start,
+            Some(PathBuf::from(
+                r"shell:AppsFolder\com.tinyspeck.slackdesktop_8yrtsj140pw4g!Slack"
+            ))
+        );
+        assert_eq!(
+            app_start(&apps, &["Microsoft Teams"]),
+            Some(r"shell:AppsFolder\MSTeams_8wekyb3d8bbwe!MSTeams")
+        );
+        // Only an exact name: "Teams" is not "Microsoft Teams", "Slac" not "Slack".
+        assert_eq!(app_start(&apps, &["Teams"]), None);
+        assert_eq!(app_start(&apps, &["Slac"]), None);
+        assert_eq!(app_start(&[], &["Slack"]), None);
+        // A shortcut file, when there is one, still comes first.
+        let dir = crate::testutil::TempDir::new();
+        let lnk = dir.path().join("Slack.lnk");
+        std::fs::write(&lnk, b"").expect("shortcut");
+        let found = about(&[], None, std::slice::from_ref(&lnk), &apps, &["Slack"]);
+        assert_eq!(found.start, Some(lnk));
     }
 }
