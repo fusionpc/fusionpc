@@ -22,6 +22,22 @@ pub fn admin_command(error: &str) -> Option<&str> {
 }
 
 /// What `winget` would be run with to do the same, for a person to run it themselves.
+/// The `winget upgrade` command to copy for an update, to exactly `to`'s version and catalog when
+/// one is given (a catalog `""` is any), so running it never installs a newer one.
+fn upgrade_command(id: &str, to: Option<(&str, &str)>) -> String {
+    match to {
+        None => command_for("upgrade", id, &[]),
+        Some((version, catalog)) => {
+            let version = format!("\"{version}\"");
+            let mut extra = vec!["--version", version.as_str()];
+            if !catalog.is_empty() {
+                extra.extend(["--source", catalog]);
+            }
+            command_for("upgrade", id, &extra)
+        }
+    }
+}
+
 fn command_for(verb: &str, id: &str, extra: &[&str]) -> String {
     let mut words = vec!["winget", verb, "--id", id, "--exact"];
     words.extend_from_slice(extra);
@@ -102,6 +118,9 @@ pub struct Installed {
     pub version: String,
     /// The newest version in the catalog, when it is newer than the installed one.
     pub update: Option<String>,
+    /// The catalog that newer version comes from (`winget`, `msstore`), when WinGet says.
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 /// Whether WinGet is on this PC: App Installer, which serves its interface, is installed for this
@@ -145,7 +164,15 @@ pub fn reinstall(id: &str, store: bool) -> Result<(), String> {
 /// silently, with its agreements accepted (what `winget upgrade --id <id> --exact --silent ...`
 /// does). Minutes; waits until WinGet has finished.
 pub fn upgrade(id: &str) -> Result<(), String> {
-    imp::upgrade(id)
+    imp::upgrade(id, None)
+}
+
+/// [`upgrade`], to exactly this version from this catalog (`""`: whichever catalog WinGet has
+/// it from), never a newer one that came out since the person reviewed it (what `winget upgrade
+/// --id <id> --exact --version <version> --source <catalog>` does). An error, and nothing
+/// changed, when WinGet no longer offers it.
+pub fn upgrade_to(id: &str, version: &str, catalog: &str) -> Result<(), String> {
+    imp::upgrade(id, Some((version, catalog)))
 }
 
 /// Removes the installed program WinGet knows by exactly this id, silently (what `winget uninstall
@@ -181,12 +208,12 @@ mod imp {
     use windows::core::{GUID, HSTRING, Interface};
 
     use super::bindings::{
-        CatalogPackage, CompositeSearchBehavior, ConnectResultStatus,
+        CatalogPackage, CompareResult, CompositeSearchBehavior, ConnectResultStatus,
         CreateCompositePackageCatalogOptions, FindPackagesOptions, FindPackagesResultStatus,
         InstallOptions, InstallResult, InstallResultStatus, PackageCatalog,
         PackageCatalogReference, PackageFieldMatchOption, PackageInstallMode, PackageManager,
-        PackageMatchField, PackageMatchFilter, PackageUninstallMode, UninstallOptions,
-        UninstallResult, UninstallResultStatus,
+        PackageMatchField, PackageMatchFilter, PackageUninstallMode, PackageVersionId,
+        UninstallOptions, UninstallResult, UninstallResultStatus,
     };
     use super::{Installed, UPDATE_NOT_APPLIED};
 
@@ -454,17 +481,27 @@ mod imp {
                 .map(|n| n.to_string_lossy())
                 .filter(|n| !n.trim().is_empty())
                 .unwrap_or_else(|| name.to_string_lossy());
-            let update = package
+            let newer = package
                 .IsUpdateAvailable()
                 .unwrap_or(false)
-                .then(|| package.DefaultInstallVersion().and_then(|v| v.Version()))
-                .and_then(Result::ok)
+                .then(|| package.DefaultInstallVersion())
+                .and_then(Result::ok);
+            let update = newer
+                .as_ref()
+                .and_then(|v| v.Version().ok())
                 .map(|v| v.to_string_lossy());
+            let source = newer
+                .as_ref()
+                .and_then(|v| v.PackageCatalog().ok())
+                .and_then(|c| c.Info().ok())
+                .and_then(|i| i.Name().ok())
+                .map(|n| n.to_string_lossy());
             list.push(Installed {
                 id: id.to_string_lossy(),
                 name,
                 version,
                 update,
+                source,
             });
         }
         Ok(list)
@@ -509,26 +546,70 @@ mod imp {
         removed(&result)
     }
 
-    pub fn upgrade(id: &str) -> Result<(), String> {
+    pub fn upgrade(id: &str, to: Option<(&str, &str)>) -> Result<(), String> {
         let manager = manager()?;
         let package = exactly(&installed_catalog(&manager)?, id)?;
         if !package.IsUpdateAvailable().map_err(fail)? {
             return Err("No newer version is available.".into());
         }
+        let options = silent()?;
+        if let Some((version, catalog)) = to {
+            options
+                .SetPackageVersionId(&version_id(&package, version, catalog)?)
+                .map_err(fail)?;
+        }
         let result = manager
-            .UpgradePackageAsync(&package, &silent()?)
+            .UpgradePackageAsync(&package, &options)
             .and_then(|operation| operation.join())
             .map_err(fail)?;
-        outcome(&result, "update", &super::command_for("upgrade", id, &[]))?;
+        outcome(&result, "update", &super::upgrade_command(id, to))?;
         // WinGet can say Ok when Windows refused the new version: an MSIX app (Windows Terminal,
         // say) that is open stops Windows from registering it (0x80073D02), and WinGet still
-        // reports success. So the update counts only once no newer version is waiting.
+        // reports success. So the update counts only once the installed version is the one asked
+        // for, or, without one, once no newer version is waiting.
         let fresh = self::manager()?;
         let after = exactly(&installed_catalog(&fresh)?, id)?;
-        if after.IsUpdateAvailable().map_err(fail)? {
+        let applied = match to {
+            // WinGet's own comparison: `2.0` asked for is `2.0.0` installed.
+            Some((version, _)) => after
+                .InstalledVersion()
+                .and_then(|v| v.CompareToVersion(&HSTRING::from(version)))
+                .is_ok_and(|c| c == CompareResult::Equal),
+            None => !after.IsUpdateAvailable().map_err(fail)?,
+        };
+        if !applied {
             return Err(UPDATE_NOT_APPLIED.into());
         }
         Ok(())
+    }
+
+    /// WinGet's key for exactly this version of the package from this catalog (`""`: any).
+    fn version_id(
+        package: &CatalogPackage,
+        version: &str,
+        catalog: &str,
+    ) -> Result<PackageVersionId, String> {
+        let versions = package.AvailableVersions().map_err(fail)?;
+        for index in 0..versions.Size().map_err(fail)? {
+            let Ok(key) = versions.GetAt(index) else {
+                continue;
+            };
+            if !key.Version().is_ok_and(|v| v.to_string_lossy() == version) {
+                continue;
+            }
+            let from = package
+                .GetPackageVersionInfo(&key)
+                .and_then(|info| info.PackageCatalog())
+                .and_then(|c| c.Info())
+                .and_then(|info| info.Name())
+                .map(|name| name.to_string_lossy());
+            if catalog.is_empty() || from.is_ok_and(|name| name.eq_ignore_ascii_case(catalog)) {
+                return Ok(key);
+            }
+        }
+        Err(format!(
+            "WinGet no longer offers version {version}; nothing was changed."
+        ))
     }
 }
 
@@ -544,7 +625,7 @@ mod imp {
         Err("WinGet exists only on Windows".into())
     }
 
-    pub fn upgrade(_id: &str) -> Result<(), String> {
+    pub fn upgrade(_id: &str, _to: Option<(&str, &str)>) -> Result<(), String> {
         Err("WinGet exists only on Windows".into())
     }
 
@@ -556,6 +637,22 @@ mod imp {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_command_to_copy_keeps_the_reviewed_version_and_catalog() {
+        assert_eq!(
+            upgrade_command("Mozilla.Firefox", None),
+            "winget upgrade --id Mozilla.Firefox --exact"
+        );
+        assert_eq!(
+            upgrade_command("Mozilla.Firefox", Some(("133.0", "winget"))),
+            "winget upgrade --id Mozilla.Firefox --exact --version \"133.0\" --source winget"
+        );
+        assert_eq!(
+            upgrade_command("Acme.Tool", Some(("2.0 (stable)", ""))),
+            "winget upgrade --id Acme.Tool --exact --version \"2.0 (stable)\""
+        );
+    }
 
     #[test]
     #[ignore = "asks this PC's WinGet; run with --ignored"]

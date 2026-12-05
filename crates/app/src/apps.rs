@@ -10,8 +10,10 @@
 //!
 //! Updates asks WinGet which programs have a newer version, the first time the tab opens, and
 //! shows them as a table (Name, Installed, Available, Source) with a box per program and one
-//! over them that selects all; Update asks first, then they update one after another through WinGet (FusionPC
-//! never downloads an installer itself); Stop lets the one updating finish and skips the rest.
+//! over them that selects all; Update asks first, naming each program, then they update one after
+//! another through WinGet (FusionPC never downloads an installer itself), with a result for each;
+//! Stop lets the one updating finish and skips the rest. Update all selects every update but the
+//! Microsoft Store's (the Store updates its apps itself) and asks the same way.
 //!
 //! Catalog and Windows features are their own modules (`crate::catalog`, `crate::features`).
 
@@ -163,6 +165,8 @@ pub struct AppsPage {
     stop: Arc<AtomicBool>,
     updating: Option<String>,
     done: Vec<(String, Result<(), String>)>,
+    /// How many the last run was asked to update, so a stopped run says what it never tried.
+    planned: usize,
     catalog: crate::catalog::Catalog,
     /// A dialog is open over the window: the leftover review waits for it to close.
     dialog_open: bool,
@@ -318,7 +322,7 @@ impl AppsPage {
                 }
                 let _ = send.send(Run::Started(update.name.clone()));
                 ctx.request_repaint();
-                let result = updater::upgrade(&update.id).map_err(|e| e.to_string());
+                let result = updater::upgrade_reviewed(&update).map_err(|e| e.to_string());
                 let _ = send.send(Run::Done(update.name, result));
                 ctx.request_repaint();
             }
@@ -326,7 +330,14 @@ impl AppsPage {
             ctx.request_repaint();
         });
         self.done.clear();
+        self.planned = count;
         self.run = Some((receive, count));
+    }
+
+    /// Whether the last run's results show: once it is over, also when it was stopped before
+    /// any program was tried.
+    fn shows_results(&self) -> bool {
+        self.run.is_none() && (!self.done.is_empty() || self.planned > 0)
     }
 
     fn take_in_updates(&mut self, ctx: &egui::Context) {
@@ -936,21 +947,28 @@ impl AppsPage {
                 ProgressBar::new(None).show(ui, t);
             });
         }
-        if self.run.is_none() && !self.done.is_empty() {
-            let (headline, failed) = updater::done_lines(&self.done);
+        if self.shows_results() {
+            let (headline, lines) = updater::done_lines(&self.done, self.planned);
             if let Some(headline) = headline {
                 ui.add_space(8.0);
                 text.label(ui, &headline, Role::Body, ink, Some(wrap));
             }
-            for line in failed {
-                text.label(
-                    ui,
-                    &line,
-                    Role::Body,
-                    Ink::new(t.caution, ground),
-                    Some(wrap),
-                );
-                copy_admin_command(ui, text, t, &line);
+            // However many programs ran, their lines scroll in a box of at most this height, so
+            // the buttons and the table under them stay where they are.
+            if !lines.is_empty() {
+                egui::ScrollArea::vertical()
+                    .id_salt("update-results")
+                    .max_height(RESULTS_HEIGHT)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        for (line, failed) in &lines {
+                            let color = if *failed { t.caution } else { t.text };
+                            text.label(ui, line, Role::Body, Ink::new(color, ground), Some(wrap));
+                            if *failed {
+                                copy_admin_command(ui, text, t, line);
+                            }
+                        }
+                    });
             }
         }
         let Some(Ok(list)) = &self.updates else {
@@ -962,17 +980,35 @@ impl AppsPage {
         ui.add_space(16.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            let chosen = self.picked.len();
-            let label = match chosen {
+            // What is selected, less the Store's: the run would refuse those, so the button
+            // counts and the question offers only what will be updated.
+            let picked: Vec<Update> = list
+                .iter()
+                .filter(|u| self.picked.contains(&u.id))
+                .cloned()
+                .collect();
+            let (updatable, left_out) = updater::selected_updates(&picked);
+            let label = match updatable.len() {
                 0 => "Update".to_string(),
                 1 => "Update 1 program".to_string(),
                 n => format!("Update {n} programs"),
             };
             let go = Button::new(&label)
                 .accent()
-                .enabled(!busy && !self.catalog.busy() && chosen > 0);
+                .enabled(!busy && !self.catalog.busy() && !updatable.is_empty());
             if go.show(ui, text, t).clicked() {
-                action = Some(Action::AskUpdate(update_question(chosen)));
+                self.picked = updatable.iter().map(|u| u.id.clone()).collect();
+                action = Some(Action::AskUpdate(update_question(&updatable, &left_out)));
+            }
+            // Always there, so the buttons never move; it selects what it will update, so the
+            // table shows it, then asks the same question.
+            let every = updater::update_all(&list);
+            let all = Button::new("Update all")
+                .enabled(!busy && !self.catalog.busy() && !every.is_empty());
+            if all.show(ui, text, t).clicked() {
+                self.picked = every.iter().map(|u| u.id.clone()).collect();
+                let left_out = updater::left_out_lines(&list);
+                action = Some(Action::AskUpdate(update_question(&every, &left_out)));
             }
             if busy {
                 let stopping = self.stop.load(Ordering::Relaxed);
@@ -987,6 +1023,7 @@ impl AppsPage {
             } else {
                 if Button::new("Check again").show(ui, text, t).clicked() {
                     self.done.clear();
+                    self.planned = 0;
                     self.ask_updates(ui.ctx());
                     self.asked_updates = true;
                 }
@@ -1046,21 +1083,25 @@ impl AppsPage {
     }
 }
 
-fn update_question(chosen: usize) -> Question {
-    let what = if chosen == 1 {
-        "1 program".to_string()
-    } else {
-        format!("{chosen} programs")
-    };
-    Question::new(
-        format!("Update {what}?"),
-        vec![
-            "Each one is updated through WinGet, one after another; it can take a few minutes."
-                .to_string(),
-            "Updates cannot be put back.".to_string(),
-        ],
+/// The most the update results take before they scroll: about six lines.
+const RESULTS_HEIGHT: f32 = 150.0;
+
+/// The question before updating `chosen`: each program with its versions, and what Update all
+/// left out.
+fn update_question(chosen: &[Update], left_out: &[String]) -> Question {
+    let mut lines = updater::review_lines(chosen);
+    lines.push(
+        "Each one is updated through WinGet, one after another; it can take a few minutes."
+            .to_string(),
+    );
+    lines.extend(left_out.iter().cloned());
+    let mut question = Question::new(
+        format!("Update {}?", plural(chosen.len(), "program", "programs")),
+        lines,
         "Update",
-    )
+    );
+    question.notes = vec!["Updates cannot be put back.".to_string()];
+    question
 }
 
 /// The lines that match every word of the search, of what `show` shows, in the chosen order.
@@ -1291,6 +1332,46 @@ mod tests {
         page.set_own_update(Some("FusionPC 0.2.0 is available (About).".to_string()));
         let after = top(&updates_button_places(&mut page));
         assert!((before - after).abs() < 0.5, "{before} then {after}");
+    }
+
+    #[test]
+    fn a_run_stopped_before_its_first_program_still_says_so() {
+        let mut page = AppsPage {
+            planned: 3,
+            ..AppsPage::default()
+        };
+        assert!(page.shows_results(), "stopped before the first program");
+        page.planned = 0;
+        assert!(!page.shows_results(), "no run yet");
+    }
+
+    #[test]
+    fn many_results_scroll_and_never_push_the_buttons_down() {
+        let update = Update {
+            name: "Firefox".into(),
+            id: "Mozilla.Firefox".into(),
+            version: "1".into(),
+            available: "2".into(),
+            source: "winget".into(),
+        };
+        let check_again_after = |count: usize| {
+            let mut page = AppsPage {
+                updates: Some(Ok(vec![update.clone()])),
+                done: (0..count)
+                    .map(|i| (format!("Program {i}"), Ok(())))
+                    .collect(),
+                planned: count,
+                ..AppsPage::default()
+            };
+            updates_button_places(&mut page)
+                .into_iter()
+                .find(|(l, _)| l == "Check again")
+                .map(|(_, y)| y)
+                .expect("Check again is drawn")
+        };
+        let ten = check_again_after(10);
+        let forty = check_again_after(40);
+        assert!((ten - forty).abs() < 0.5, "{ten} then {forty}");
     }
 
     #[test]
@@ -1541,12 +1622,35 @@ mod tests {
     }
 
     #[test]
-    fn the_update_question_counts_and_warns_it_cannot_be_put_back() {
-        let one = update_question(1);
+    fn the_update_question_names_each_program_and_warns_it_cannot_be_put_back() {
+        let update = |name: &str, source: &str| Update {
+            name: name.into(),
+            id: format!("{name}.{name}"),
+            version: "1.0".into(),
+            available: "2.0".into(),
+            source: source.into(),
+        };
+        let one = update_question(&[update("Firefox", "winget")], &[]);
         assert_eq!(one.title, "Update 1 program?");
-        let three = update_question(3);
-        assert_eq!(three.title, "Update 3 programs?");
-        assert!(three.lines.iter().any(|l| l.contains("cannot be put back")));
+        assert_eq!(
+            one.lines.first().map(String::as_str),
+            Some("Firefox: 1.0 \u{2192} 2.0 (from winget)")
+        );
+        assert!(!one.lines.iter().any(|l| l.contains("Microsoft Store")));
+        let list = [
+            update("Firefox", "winget"),
+            update("Paint", "msstore"),
+            update("Zoom", "winget"),
+        ];
+        let every = updater::update_all(&list);
+        let three = update_question(&every, &updater::left_out_lines(&list));
+        assert_eq!(
+            three.title, "Update 2 programs?",
+            "the Store's app is left out"
+        );
+        assert!(three.lines.iter().any(|l| l == "1 app from the Microsoft Store is left out: the Store updates its apps itself."), "{:?}", three.lines);
+        assert!(!three.lines.iter().any(|l| l.starts_with("Paint")));
+        assert!(three.notes.iter().any(|l| l.contains("cannot be put back")));
         assert!(three.ready() && !three.final_step);
     }
 

@@ -38,6 +38,10 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ### New
 
+- **Update all** on the Updates tab (and `fusionpc-cli updates apply --all`): one question naming each
+  program with its versions and the catalog it comes from, then a result line for each. Microsoft Store
+  apps are left to the Store, which updates them itself. Each program gets exactly the version you
+  reviewed; if a newer one came out meanwhile, it stops and says so.
 - **Update checks only when you ask, and no dialog about them**: FusionPC checks for a newer version when
   you press Check for updates in About or open the Updates tab in Applications. About has a switch, off
   until you turn it on, for a check once a day. A newer version shows as an "Update" label on About in the

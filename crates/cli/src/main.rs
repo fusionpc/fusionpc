@@ -341,6 +341,12 @@ enum Command {
     WingetCall {
         op: String,
         id: Option<String>,
+        /// For `upgrade`: exactly this version, never a newer one.
+        #[arg(long)]
+        version: Option<String>,
+        /// With `--version`: from this catalog.
+        #[arg(long)]
+        source: Option<String>,
         #[arg(long)]
         out: PathBuf,
     },
@@ -537,9 +543,21 @@ fn main() -> ExitCode {
         Command::Reserves { words } => report(tools_cmd::reserves(&words)),
         Command::ContextMenu { words } => report(tools_cmd::context_menu(&words)),
         Command::DefenderScan { kind } => report(tools_cmd::defender_scan(&kind)),
-        Command::WingetCall { op, id, out } => report(
-            fusionpc_core::winget::answer_call(&op, id.as_deref(), &out).map_err(|e| e.to_string()),
-        ),
+        Command::WingetCall {
+            op,
+            id,
+            version,
+            source,
+            out,
+        } => {
+            let to = version
+                .as_deref()
+                .map(|version| (version, source.as_deref().unwrap_or("")));
+            report(
+                fusionpc_core::winget::answer_call(&op, id.as_deref(), to, &out)
+                    .map_err(|e| e.to_string()),
+            )
+        }
         Command::Extensions { json } => report(tools_cmd::extensions(json)),
         Command::ExtensionEntries(command) => report(tools_cmd::extension_entries(&command)),
         Command::Exclude(command) => match exclude_cmd::run(&command) {

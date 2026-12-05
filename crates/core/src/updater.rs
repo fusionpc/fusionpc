@@ -3,8 +3,9 @@
 //! WinGet fetches from its own `winget` source.
 //!
 //! Listing asks WinGet which installed programs it matches to its catalog and which of those have
-//! a newer version (what `winget upgrade` shows). Updating asks WinGet to update exactly one
-//! package, by an id that looks like a package id, silently.
+//! a newer version (what `winget upgrade` shows), and from which catalog. Updating asks WinGet to
+//! update exactly one package, by an id that looks like a package id, silently. "Update all" takes
+//! every update but the Microsoft Store's, which the Store updates itself.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -19,7 +20,99 @@ pub struct Update {
     pub id: String,
     pub version: String,
     pub available: String,
+    /// The catalog the newer version comes from (`winget`, `msstore`); empty when WinGet did not say.
     pub source: String,
+}
+
+/// The Microsoft Store's catalog, as WinGet names it.
+pub const STORE: &str = "msstore";
+
+impl Update {
+    /// Whether the newer version comes from the Microsoft Store, which updates its apps itself.
+    pub fn from_store(&self) -> bool {
+        self.source.eq_ignore_ascii_case(STORE)
+    }
+}
+
+/// What "Update all" updates: every update whose catalog WinGet named, but the Store's.
+pub fn update_all(list: &[Update]) -> Vec<Update> {
+    list.iter()
+        .filter(|u| !u.source.is_empty() && !u.from_store())
+        .cloned()
+        .collect()
+}
+
+/// What "Update all" leaves out: the Store's updates, and those whose catalog WinGet did not name
+/// (which can still be updated one by one).
+pub fn left_out(list: &[Update]) -> (usize, usize) {
+    let store = list.iter().filter(|u| u.from_store()).count();
+    let unnamed = list.iter().filter(|u| u.source.is_empty()).count();
+    (store, unnamed)
+}
+
+/// What the Update button updates of the selected updates (`chosen`): all but the Store's, which
+/// the run would refuse, and the line saying they were left out, if any were.
+pub fn selected_updates(chosen: &[Update]) -> (Vec<Update>, Vec<String>) {
+    let (store, rest): (Vec<Update>, Vec<Update>) =
+        chosen.iter().cloned().partition(Update::from_store);
+    let left_out = store_line(store.len()).into_iter().collect();
+    (rest, left_out)
+}
+
+/// The line saying `store` apps from the Microsoft Store were left out; `None` for none.
+fn store_line(store: usize) -> Option<String> {
+    (store > 0).then(|| {
+        format!(
+            "{} from the Microsoft Store {} left out: the Store updates its apps itself.",
+            crate::describe::plural(store, "app", "apps"),
+            if store == 1 { "is" } else { "are" }
+        )
+    })
+}
+
+/// The lines saying what "Update all" left out, if anything.
+pub fn left_out_lines(list: &[Update]) -> Vec<String> {
+    let (store, unnamed) = left_out(list);
+    let mut lines: Vec<String> = store_line(store).into_iter().collect();
+    if unnamed > 0 {
+        lines.push(format!(
+            "{} {} left out: WinGet did not say which catalog the newer version comes from. \
+             Select {} to update {} on its own.",
+            crate::describe::plural(unnamed, "program", "programs"),
+            if unnamed == 1 { "is" } else { "are" },
+            if unnamed == 1 { "it" } else { "each" },
+            if unnamed == 1 { "it" } else { "one" },
+        ));
+    }
+    lines
+}
+
+/// The review before updating: a line per program, with its version now and the new one.
+pub fn review_lines(list: &[Update]) -> Vec<String> {
+    list.iter()
+        .map(|u| {
+            let from = if u.source.is_empty() {
+                String::new()
+            } else {
+                format!(" (from {})", u.source)
+            };
+            format!("{}: {} \u{2192} {}{from}", u.name, u.version, u.available)
+        })
+        .collect()
+}
+
+/// A version as WinGet's manifests write them: it starts with a letter or digit and continues
+/// with letters, digits, spaces and `. + - _ ( )`, like `133.0.3` or `2.0 (stable)`. No quote or
+/// backslash, so it stays one argument inside quotes.
+pub fn valid_version(version: &str) -> bool {
+    version
+        .bytes()
+        .next()
+        .is_some_and(|b| b.is_ascii_alphanumeric())
+        && version.len() <= 128
+        && version.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-' | b'_' | b' ' | b'(' | b')')
+        })
 }
 
 /// Package ids start with a letter or digit and continue with letters, digits and `. + - _`, like `Mozilla.Firefox` or `7zip.7zip`.
@@ -49,7 +142,7 @@ fn updates(installed: Vec<Installed>) -> Vec<Update> {
                 name: p.name,
                 id: p.id,
                 version: p.version,
-                source: "winget".into(),
+                source: p.source.unwrap_or_default(),
             })
         })
         .collect();
@@ -141,6 +234,68 @@ pub fn upgrade(id: &str) -> io::Result<()> {
     upgrade_with(id, &crate::winget::upgrade)
 }
 
+/// Updates a program the person reviewed, only while WinGet still offers what the review showed:
+/// the same version from the same catalog, and not from the Store. WinGet is asked again just
+/// before, so a version that came out since, or a catalog that changed, stops it. Minutes.
+pub fn upgrade_reviewed(update: &Update) -> io::Result<()> {
+    upgrade_reviewed_with(update, &|| list().map_err(|e| e.to_string()), &|u| {
+        crate::winget::upgrade_to(&u.id, &u.available, &u.source)
+    })
+    .map_err(io::Error::other)
+}
+
+/// `upgrade_reviewed`, with the listing and the updating passed in (so tests update nothing).
+fn upgrade_reviewed_with(
+    update: &Update,
+    offered: &dyn Fn() -> Result<Vec<Update>, String>,
+    upgrade: &dyn Fn(&Update) -> Result<(), String>,
+) -> Result<(), String> {
+    still_as_reviewed(update, &offered()?)?;
+    if !valid_id(&update.id) || !crate::winget::exact_target(&update.available, &update.source) {
+        return Err(format!(
+            "{:?} is not a package FusionPC can update",
+            update.id
+        ));
+    }
+    // The reviewed version and catalog go to WinGet too, so a version that comes out between
+    // this check and WinGet's own choice is never the one installed.
+    upgrade(update)
+}
+
+/// Whether WinGet still offers what the review showed for this program; why not when it does not.
+pub fn still_as_reviewed(reviewed: &Update, now: &[Update]) -> Result<(), String> {
+    let Some(now) = now.iter().find(|u| u.id.eq_ignore_ascii_case(&reviewed.id)) else {
+        return Err("No newer version is waiting any more; nothing was changed.".into());
+    };
+    if now.from_store() {
+        return Err("The Microsoft Store updates this app itself; nothing was changed.".into());
+    }
+    // Both unnamed is allowed: such a program is updated only one by one, never by Update all.
+    if !now.source.eq_ignore_ascii_case(&reviewed.source) {
+        return Err(format!(
+            "The newer version now comes from {}, not {} as reviewed; nothing was changed.",
+            catalog_name(&now.source),
+            catalog_name(&reviewed.source)
+        ));
+    }
+    if now.available != reviewed.available {
+        return Err(format!(
+            "Version {} came out since the review showed {}; check again before updating.",
+            now.available, reviewed.available
+        ));
+    }
+    Ok(())
+}
+
+/// A catalog as the person reads it.
+fn catalog_name(source: &str) -> &str {
+    if source.is_empty() {
+        "a catalog WinGet did not name"
+    } else {
+        source
+    }
+}
+
 /// `upgrade`, with the call that does the updating passed in (so tests update nothing).
 fn upgrade_with(id: &str, updater: &dyn Fn(&str) -> Result<(), String>) -> io::Result<()> {
     if !valid_id(id) {
@@ -177,23 +332,39 @@ pub fn status_line(list: Option<&Result<Vec<Update>, String>>) -> String {
     }
 }
 
-/// The line about the last updates: how many worked, then each that did not.
-pub fn done_lines(done: &[(String, Result<(), String>)]) -> (Option<String>, Vec<String>) {
-    let worked: Vec<&str> = done
-        .iter()
-        .filter(|(_, r)| r.is_ok())
-        .map(|(n, _)| n.as_str())
-        .collect();
-    let headline = match worked.len() {
-        0 => None,
-        1 => Some(format!("Updated {}.", worked[0])),
-        n => Some(format!("Updated {n} programs.")),
+/// The last updates: a headline with how many worked, then a line for each program with whether
+/// it failed (one program alone has only its failure, as the headline names it). `planned` is how
+/// many the person chose; a run stopped before the end says how many it never reached.
+pub fn done_lines(
+    done: &[(String, Result<(), String>)],
+    planned: usize,
+) -> (Option<String>, Vec<(String, bool)>) {
+    let all = done.len();
+    let worked = done.iter().filter(|(_, r)| r.is_ok()).count();
+    let skipped = planned.saturating_sub(all);
+    let headline = if skipped > 0 {
+        Some(format!(
+            "Stopped: updated {worked} of {planned} programs; {} not tried.",
+            skipped
+        ))
+    } else {
+        match (worked, all) {
+            (_, 0) | (0, 1) => None,
+            (1, 1) => done.first().map(|(name, _)| format!("Updated {name}.")),
+            (0, _) => Some("No program could be updated.".to_string()),
+            (w, a) if w == a => Some(format!("Updated all {a} programs.")),
+            (w, a) => Some(format!("Updated {w} of {a} programs.")),
+        }
     };
-    let failed = done
+    let lines = done
         .iter()
-        .filter_map(|(name, r)| r.as_ref().err().map(|why| format!("{name}: {why}")))
+        .filter(|(_, r)| all > 1 || skipped > 0 || r.is_err())
+        .map(|(name, r)| match r {
+            Ok(()) => (format!("{name}: updated."), false),
+            Err(why) => (format!("{name}: {why}"), true),
+        })
         .collect();
-    (headline, failed)
+    (headline, lines)
 }
 
 #[cfg(test)]
@@ -223,6 +394,7 @@ mod tests {
             name: name.into(),
             version: "1.0".into(),
             update: update.map(String::from),
+            source: update.map(|_| "winget".to_string()),
         }
     }
 
@@ -240,6 +412,197 @@ mod tests {
         ]);
         assert_eq!(ids.keys().collect::<Vec<_>>(), ["7zip.7zip", "brave.brave"]);
         assert_eq!(ids["7zip.7zip"], "7-Zip 26.05 (x64)");
+    }
+
+    #[test]
+    fn each_update_says_its_catalog_and_update_all_leaves_the_store_out() {
+        let mut store = program("9NBLGGH5R558", "Microsoft To Do", Some("2.1"));
+        store.source = Some("msstore".into());
+        let mut unknown = program("Zoom.Zoom", "Zoom", Some("6.0"));
+        unknown.source = None;
+        let list = updates(vec![
+            program("Mozilla.Firefox", "Mozilla Firefox", Some("132.0")),
+            store,
+            unknown,
+        ]);
+        let sources: Vec<&str> = list.iter().map(|u| u.source.as_str()).collect();
+        assert_eq!(
+            sources,
+            ["msstore", "winget", ""],
+            "by name, as WinGet said"
+        );
+        assert!(list[0].from_store() && !list[1].from_store() && !list[2].from_store());
+        let every = update_all(&list);
+        let all: Vec<&str> = every.iter().map(|u| u.id.as_str()).collect();
+        assert_eq!(
+            all,
+            ["Mozilla.Firefox"],
+            "the Store's and an unnamed catalog are left out"
+        );
+        assert_eq!(left_out(&list), (1, 1));
+        let said = left_out_lines(&list);
+        assert_eq!(said.len(), 2);
+        assert!(
+            said[0].contains("1 app from the Microsoft Store"),
+            "{said:?}"
+        );
+        assert!(said[1].contains("1 program is left out"), "{said:?}");
+        assert!(left_out_lines(&list[1..2]).is_empty());
+        assert_eq!(
+            review_lines(&list[1..2]),
+            ["Mozilla Firefox: 1.0 \u{2192} 132.0 (from winget)"]
+        );
+        // Selected by hand: the Store's is left out and said so; an unnamed catalog stays, as it
+        // can be updated one by one.
+        let (chosen, said) = selected_updates(&list);
+        let ids: Vec<&str> = chosen.iter().map(|u| u.id.as_str()).collect();
+        assert_eq!(ids, ["Mozilla.Firefox", "Zoom.Zoom"]);
+        assert_eq!(said.len(), 1);
+        assert!(
+            said[0].contains("1 app from the Microsoft Store"),
+            "{said:?}"
+        );
+        let (chosen, said) = selected_updates(&list[1..]);
+        assert_eq!(chosen.len(), 2);
+        assert!(said.is_empty());
+    }
+
+    #[test]
+    fn each_program_has_a_result_and_the_headline_counts_them() {
+        let ok = |name: &str| (name.to_string(), Ok(()));
+        let failed = |name: &str| (name.to_string(), Err("busy".to_string()));
+        let done_lines =
+            |done: &[(String, Result<(), String>)]| super::done_lines(done, done.len());
+        assert_eq!(done_lines(&[]), (None, vec![]));
+        assert_eq!(
+            done_lines(&[ok("Firefox")]),
+            (Some("Updated Firefox.".into()), vec![])
+        );
+        assert_eq!(
+            done_lines(&[failed("Zoom")]),
+            (None, vec![("Zoom: busy".into(), true)])
+        );
+        assert_eq!(
+            done_lines(&[ok("Firefox"), failed("Zoom"), ok("7-Zip")]),
+            (
+                Some("Updated 2 of 3 programs.".into()),
+                vec![
+                    ("Firefox: updated.".into(), false),
+                    ("Zoom: busy".into(), true),
+                    ("7-Zip: updated.".into(), false)
+                ]
+            )
+        );
+        assert_eq!(
+            done_lines(&[ok("A"), ok("B")]).0.as_deref(),
+            Some("Updated all 2 programs.")
+        );
+        assert_eq!(
+            done_lines(&[failed("A"), failed("B")]).0.as_deref(),
+            Some("No program could be updated.")
+        );
+    }
+
+    #[test]
+    fn a_stopped_run_says_how_many_it_never_tried() {
+        let ok = |name: &str| (name.to_string(), Ok(()));
+        let (headline, lines) = done_lines(&[ok("A"), ok("B")], 5);
+        assert_eq!(
+            headline.as_deref(),
+            Some("Stopped: updated 2 of 5 programs; 3 not tried.")
+        );
+        assert_eq!(lines.len(), 2);
+        assert_eq!(
+            done_lines(&[], 2).0.as_deref(),
+            Some("Stopped: updated 0 of 2 programs; 2 not tried.")
+        );
+        // One program done before the stop still says which one.
+        assert_eq!(
+            done_lines(&[ok("Firefox")], 3),
+            (
+                Some("Stopped: updated 1 of 3 programs; 2 not tried.".into()),
+                vec![("Firefox: updated.".into(), false)]
+            )
+        );
+    }
+
+    #[test]
+    fn an_update_goes_ahead_only_as_it_was_reviewed() {
+        let reviewed = Update {
+            name: "Mozilla Firefox".into(),
+            id: "Mozilla.Firefox".into(),
+            version: "131.0".into(),
+            available: "132.0".into(),
+            source: "winget".into(),
+        };
+        let same = vec![reviewed.clone()];
+        assert_eq!(still_as_reviewed(&reviewed, &same), Ok(()));
+        let newer = vec![Update {
+            available: "133.0".into(),
+            ..reviewed.clone()
+        }];
+        assert!(
+            still_as_reviewed(&reviewed, &newer)
+                .unwrap_err()
+                .contains("133.0")
+        );
+        let store = vec![Update {
+            source: STORE.into(),
+            ..reviewed.clone()
+        }];
+        assert!(
+            still_as_reviewed(&reviewed, &store)
+                .unwrap_err()
+                .contains("Store")
+        );
+        let unnamed = vec![Update {
+            source: String::new(),
+            ..reviewed.clone()
+        }];
+        assert!(
+            still_as_reviewed(&reviewed, &unnamed)
+                .unwrap_err()
+                .contains("did not name")
+        );
+        // A program WinGet names no catalog for can still be updated on its own, as Update all's
+        // note says, while WinGet still names none.
+        let reviewed_unnamed = Update {
+            source: String::new(),
+            ..reviewed.clone()
+        };
+        assert_eq!(still_as_reviewed(&reviewed_unnamed, &unnamed), Ok(()));
+        assert!(still_as_reviewed(&reviewed_unnamed, &same).is_err());
+        assert!(
+            still_as_reviewed(&reviewed, &[])
+                .unwrap_err()
+                .contains("any more")
+        );
+        // Only when it still matches does WinGet update it, and to exactly the reviewed version
+        // from the reviewed catalog (the review of PR #8).
+        let called = RefCell::new(Vec::new());
+        let upgrade = |u: &Update| {
+            called
+                .borrow_mut()
+                .push(format!("{} {} {}", u.id, u.available, u.source));
+            Ok(())
+        };
+        assert!(upgrade_reviewed_with(&reviewed, &|| Ok(newer.clone()), &upgrade).is_err());
+        assert!(called.borrow().is_empty(), "nothing updated");
+        assert_eq!(
+            upgrade_reviewed_with(&reviewed, &|| Ok(same.clone()), &upgrade),
+            Ok(())
+        );
+        assert_eq!(
+            called.into_inner(),
+            [format!(
+                "Mozilla.Firefox {} {}",
+                reviewed.available, reviewed.source
+            )]
+        );
+        assert_eq!(
+            upgrade_reviewed_with(&reviewed, &|| Err("offline".into()), &|_| Ok(())),
+            Err("offline".into())
+        );
     }
 
     #[test]

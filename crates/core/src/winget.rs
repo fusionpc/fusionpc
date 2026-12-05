@@ -121,6 +121,29 @@ pub fn upgrade(id: &str) -> Result<(), String> {
     result
 }
 
+/// [`upgrade`], to exactly the version the person reviewed, from its catalog (`""`: whichever
+/// catalog WinGet has it from), never a newer one that came out since.
+pub fn upgrade_to(id: &str, version: &str, catalog: &str) -> Result<(), String> {
+    let result = if elevated() {
+        let mut args = vec!["upgrade", id, "--version", version];
+        if !catalog.is_empty() {
+            args.extend(["--source", catalog]);
+        }
+        through_helper(&args).and_then(|a| a.error.map_or(Ok(()), Err))
+    } else {
+        fusionpc_win::winget::upgrade_to(id, version, catalog)
+    };
+    record("update", id, &result);
+    result
+}
+
+/// Whether a version and catalog are ones FusionPC passes to the WinGet helper: a version as WinGet
+/// writes them ([`crate::updater::valid_version`]) and a catalog name, or none (`""`).
+pub fn exact_target(version: &str, catalog: &str) -> bool {
+    crate::updater::valid_version(version)
+        && (catalog.is_empty() || crate::updater::valid_id(catalog))
+}
+
 /// Removes a program WinGet installed (a portable one, whose registered uninstall command is
 /// `winget uninstall ...`), silently, through WinGet's own interface.
 pub fn uninstall(id: &str) -> Result<(), String> {
@@ -147,7 +170,12 @@ fn record(action: &str, id: &str, result: &Result<(), String>) {
 
 /// What `fusionpc winget-call` does: the call itself, at normal rights, its answer in `out`.
 /// Refuses to run elevated, so it can never hand the call on again.
-pub fn answer_call(op: &str, id: Option<&str>, out: &Path) -> io::Result<()> {
+pub fn answer_call(
+    op: &str,
+    id: Option<&str>,
+    to: Option<(&str, &str)>,
+    out: &Path,
+) -> io::Result<()> {
     let answer = if elevated() {
         Answer {
             error: Some("the WinGet helper must run at normal rights".into()),
@@ -182,7 +210,13 @@ pub fn answer_call(op: &str, id: Option<&str>, out: &Path) -> io::Result<()> {
                 ..Answer::default()
             },
             ("upgrade", Some(id)) if crate::updater::valid_id(id) => Answer {
-                error: fusionpc_win::winget::upgrade(id).err(),
+                error: match to {
+                    None => fusionpc_win::winget::upgrade(id).err(),
+                    Some((version, catalog)) if exact_target(version, catalog) => {
+                        fusionpc_win::winget::upgrade_to(id, version, catalog).err()
+                    }
+                    Some(_) => Some("not a version and catalog FusionPC passes".into()),
+                },
                 ..Answer::default()
             },
             ("uninstall", Some(id)) if crate::updater::valid_id(id) => Answer {
@@ -207,14 +241,30 @@ mod tests {
     use crate::testutil::TempDir;
 
     #[test]
+    fn an_update_to_a_version_takes_only_a_version_and_a_catalog_name() {
+        assert!(exact_target("0.23.2", "winget") && exact_target("2024.1+b7", ""));
+        // WinGet's manifests allow spaces and brackets (the review of PR #8).
+        assert!(exact_target("2.0 (stable)", "winget"));
+        assert!(!exact_target("", "winget") && !exact_target("-1.0", "winget"));
+        assert!(!exact_target("1.0\" --force", "winget") && !exact_target("1.0\\", "winget"));
+        assert!(!exact_target("1.0", "winget; calc") && !exact_target("1.0", "-s"));
+        let dir = TempDir::new();
+        let out = dir.path().join("a.json");
+        answer_call("upgrade", Some("7zip.7zip"), Some(("1.0", "--force")), &out).expect("writes");
+        let answer: Answer =
+            serde_json::from_str(&std::fs::read_to_string(&out).expect("read")).expect("json");
+        assert!(answer.error.is_some());
+    }
+
+    #[test]
     fn an_unknown_call_is_answered_with_an_error_not_run() {
         let dir = TempDir::new();
         let out = dir.path().join("a.json");
-        answer_call("format-disk", Some("7zip.7zip"), &out).expect("writes");
+        answer_call("format-disk", Some("7zip.7zip"), None, &out).expect("writes");
         let answer: Answer =
             serde_json::from_str(&std::fs::read_to_string(&out).expect("reads")).expect("parses");
         assert!(answer.error.is_some());
-        answer_call("install", Some("bad id; calc"), &out).expect("writes");
+        answer_call("install", Some("bad id; calc"), None, &out).expect("writes");
         let answer: Answer =
             serde_json::from_str(&std::fs::read_to_string(&out).expect("reads")).expect("parses");
         assert!(answer.error.is_some());

@@ -191,8 +191,8 @@ pub fn run(fix: &Fix, ground: &Ground) -> Result<String, String> {
                 },
             )
         }
-        Fix::Updates(list) => update_programs(list, &|id| {
-            crate::updater::upgrade(id).map_err(|e| e.to_string())
+        Fix::Updates(list) => update_programs(list, &|update| {
+            crate::updater::upgrade_reviewed(update).map_err(|e| e.to_string())
         }),
         Fix::Services(list) => let_services_wait(list, &|name| {
             crate::bgpage::apply(&crate::bgpage::Change::Suggested(name, true)).map(|_| ())
@@ -243,15 +243,15 @@ pub(crate) fn updated_names(list: &[Update], said: &str) -> Vec<String> {
         .collect()
 }
 
-/// Updates each program in turn through `upgrade` (winget, or a fake in tests) and says how it
-/// went: an error when any could not be, each failure on a line of its own.
+/// Updates each program in turn through `upgrade` (winget, only as reviewed, or a fake in tests)
+/// and says how it went: an error when any could not be, each failure on a line of its own.
 fn update_programs(
     list: &[Update],
-    upgrade: &dyn Fn(&str) -> Result<(), String>,
+    upgrade: &dyn Fn(&Update) -> Result<(), String>,
 ) -> Result<String, String> {
     let mut failed = Vec::new();
     for update in list {
-        if let Err(why) = upgrade(&update.id) {
+        if let Err(why) = upgrade(update) {
             failed.push(format!("{}{why}", not_updated(&update.name)));
         }
     }
@@ -369,9 +369,10 @@ pub fn services_step(suggested: &[Status], elevated: bool) -> Option<Fix> {
     (!list.is_empty()).then_some(Fix::Services(list))
 }
 
-/// The program updates winget offers.
+/// The program updates winget offers, as Update all takes them: the Store updates its own apps.
 pub fn updates_step(list: &[Update]) -> Option<Fix> {
-    (!list.is_empty()).then(|| Fix::Updates(list.to_vec()))
+    let list = crate::updater::update_all(list);
+    (!list.is_empty()).then_some(Fix::Updates(list))
 }
 
 /// What says which step a check box in the review stands for.
@@ -497,10 +498,17 @@ pub fn line(fix: &Fix) -> String {
             "Let {} start only when something needs it, from the next restart",
             names(list.iter().map(|(_, display)| *display))
         ),
-        Fix::Updates(list) => format!(
-            "Update {} with winget (a few minutes)",
-            names(list.iter().map(|update| update.name.as_str()))
-        ),
+        Fix::Updates(list) => {
+            // With versions, as the review of the Updates tab and the Overview show them.
+            let each: Vec<String> = list
+                .iter()
+                .map(|u| format!("{} {} \u{2192} {}", u.name, u.version, u.available))
+                .collect();
+            format!(
+                "Update {} with winget (a few minutes)",
+                names(each.iter().map(String::as_str))
+            )
+        }
     }
 }
 
@@ -928,7 +936,10 @@ mod tests {
             panic!("an update makes a step");
         };
         assert!(!on_by_default(&fix));
-        assert_eq!(line(&fix), "Update 7-Zip with winget (a few minutes)");
+        assert_eq!(
+            line(&fix),
+            "Update 7-Zip 23 \u{2192} 24 with winget (a few minutes)"
+        );
         assert_eq!(
             how_to_undo(std::slice::from_ref(&fix)),
             vec!["Program updates cannot be put back."]
@@ -956,6 +967,25 @@ mod tests {
     }
 
     #[test]
+    fn the_update_step_leaves_the_stores_apps_to_the_store() {
+        let update = |id: &str, source: &str| Update {
+            name: id.into(),
+            id: id.into(),
+            version: "1".into(),
+            available: "2".into(),
+            source: source.into(),
+        };
+        assert_eq!(updates_step(&[update("9NBLGGH5R558", "msstore")]), None);
+        assert_eq!(
+            updates_step(&[
+                update("9NBLGGH5R558", "msstore"),
+                update("7zip.7zip", "winget")
+            ]),
+            Some(Fix::Updates(vec![update("7zip.7zip", "winget")]))
+        );
+    }
+
+    #[test]
     fn program_updates_say_what_was_updated_and_what_was_not() {
         let update = |id: &str, name: &str| Update {
             id: id.into(),
@@ -969,8 +999,8 @@ mod tests {
             update_programs(&list, &|_| Ok(())),
             Ok("Updated 2 programs.".to_string())
         );
-        let some = update_programs(&list, &|id| {
-            if id == "B.App" {
+        let some = update_programs(&list, &|update| {
+            if update.id == "B.App" {
                 Err("busy".into())
             } else {
                 Ok(())

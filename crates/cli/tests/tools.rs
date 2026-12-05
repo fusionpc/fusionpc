@@ -1023,6 +1023,15 @@ fn updates_need_a_plain_package_id() {
     let out = sb.sandboxed(&["updates", "apply", "x; calc", "--force"]);
     assert_ne!(code(&out), 0);
     assert!(errors(&out).contains("package id"), "{}", errors(&out));
+    // `apply` takes one id or --all, never both and never neither. --all itself is never run
+    // here: it would update this PC's real programs.
+    for args in [
+        &["updates", "apply"][..],
+        &["updates", "apply", "7zip.7zip", "--all"],
+    ] {
+        let out = sb.sandboxed(args);
+        assert_eq!(code(&out), 2, "{args:?}: {}", errors(&out));
+    }
 }
 
 #[test]

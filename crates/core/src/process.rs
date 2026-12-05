@@ -412,6 +412,34 @@ pub fn run_own_command_line_unelevated(args: &[&str], timeout: Duration) -> io::
             "--out",
             out,
         ] => crate::updater::valid_id(id) && in_temp(out),
+        // An update to exactly the reviewed version, from its catalog or whichever has it.
+        [
+            "winget-call",
+            "upgrade",
+            id,
+            "--version",
+            version,
+            "--out",
+            out,
+        ] => {
+            crate::updater::valid_id(id) && crate::winget::exact_target(version, "") && in_temp(out)
+        }
+        [
+            "winget-call",
+            "upgrade",
+            id,
+            "--version",
+            version,
+            "--source",
+            catalog,
+            "--out",
+            out,
+        ] => {
+            crate::updater::valid_id(id)
+                && !catalog.is_empty()
+                && crate::winget::exact_target(version, catalog)
+                && in_temp(out)
+        }
         _ => false,
     };
     if !allowed {
@@ -537,6 +565,41 @@ impl ServiceControl for SystemServices<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_winget_helper_takes_only_a_version_and_catalog_shaped_as_reviewed() {
+        let out = std::env::temp_dir()
+            .join("FusionPC")
+            .join("winget-test.json");
+        let out = out.to_string_lossy();
+        let up = ["winget-call", "upgrade", "7zip.7zip"];
+        for rest in [
+            // Not a version, not a catalog, an empty catalog, or the words in another order.
+            vec!["--version", "1\" --force", "--out", &out],
+            vec!["--version", "-1", "--out", &out],
+            vec!["--version", "1.0", "--source", "a b", "--out", &out],
+            vec!["--version", "1.0", "--source", "", "--out", &out],
+            vec!["--source", "winget", "--version", "1.0", "--out", &out],
+            // An answer file outside FusionPC's temporary folder.
+            vec!["--version", "1.0", "--out", r"C:\x\winget-a.json"],
+        ] {
+            let args: Vec<&str> = up.iter().copied().chain(rest).collect();
+            let refused = run_own_command_line_unelevated(&args, Duration::from_secs(1))
+                .expect_err("refused before anything starts");
+            assert_eq!(refused.kind(), io::ErrorKind::InvalidInput, "{args:?}");
+        }
+        let install = [
+            "winget-call",
+            "install",
+            "7zip.7zip",
+            "--version",
+            "1.0",
+            "--out",
+            &out,
+        ];
+        let refused = run_own_command_line_unelevated(&install, Duration::from_secs(1));
+        assert!(refused.is_err_and(|e| e.kind() == io::ErrorKind::InvalidInput));
+    }
 
     #[test]
     fn this_test_is_among_the_running_processes() {
