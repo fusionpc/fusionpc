@@ -265,6 +265,7 @@ pub fn about(
     let recorded: Vec<PathBuf> = record
         .map(|r| r.added.shortcuts.iter().map(PathBuf::from).collect())
         .unwrap_or_default();
+    let given = names;
     let mut names = names.to_vec();
     if let Some(program) = program {
         if let Some(date) = Date::parse(&program.installed) {
@@ -290,7 +291,9 @@ pub fn about(
         .or_else(|| shortcut_for(shortcuts, &names).cloned())
         .filter(|p| p.is_file())
         .or_else(|| exe_in(found.folder.as_deref()?, &names))
-        .or_else(|| app_start(apps, &names).map(PathBuf::from));
+        // Only the names given, not the installed program found by a looser match ("Slack
+        // Huddles" for "Slack"): a Windows app is started by its exact name or not at all.
+        .or_else(|| app_start(apps, given).map(PathBuf::from));
     found
 }
 
@@ -481,6 +484,18 @@ mod tests {
         assert_eq!(app_start(&apps, &["Teams"]), None);
         assert_eq!(app_start(&apps, &["Slac"]), None);
         assert_eq!(app_start(&[], &["Slack"]), None);
+        // The installed list holds "Slack Huddles", found by a looser match for "Slack": the
+        // Windows app opened is still the one named exactly "Slack", never "Slack Huddles".
+        let huddles = vec![Program {
+            key: "k".to_string(),
+            name: "Slack Huddles".to_string(),
+            ..Program::default()
+        }];
+        let only_huddles = vec![app("Slack Huddles", r"shell:AppsFolder\Other_p!App")];
+        assert_eq!(
+            about(&huddles, None, &[], &only_huddles, &["Slack", "Slack"]).start,
+            None
+        );
         // A shortcut file, when there is one, still comes first.
         let dir = crate::testutil::TempDir::new();
         let lnk = dir.path().join("Slack.lnk");

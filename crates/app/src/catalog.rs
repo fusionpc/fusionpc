@@ -202,6 +202,24 @@ impl Catalog {
         self.recheck = true;
     }
 
+    /// Asks WinGet what is on this PC the first time and after [`Catalog::recheck`]. A recheck
+    /// also reads the records, shortcuts and Windows apps again: a program installed elsewhere
+    /// (Slack from the Store) has its Open only from them.
+    fn ask_if_due(&mut self, ctx: &egui::Context) {
+        if !self.has_winget
+            || self.asking.is_some()
+            || !(self.on_pc.is_none() || self.recheck)
+            || self.run.is_some()
+        {
+            return;
+        }
+        if self.recheck && self.reading.is_none() {
+            self.read_records(ctx);
+        }
+        self.recheck = false;
+        self.ask_winget(ctx);
+    }
+
     fn ask_winget(&mut self, ctx: &egui::Context) {
         let (send, receive) = channel();
         let ctx = ctx.clone();
@@ -421,14 +439,7 @@ impl Catalog {
             self.found.clear();
             self.found_for = programs.len();
         }
-        if self.has_winget
-            && self.asking.is_none()
-            && (self.on_pc.is_none() || self.recheck)
-            && self.run.is_none()
-        {
-            self.recheck = false;
-            self.ask_winget(ui.ctx());
-        }
+        self.ask_if_due(ui.ctx());
         self.take_in(ui.ctx());
         let ground = t.window;
         let ink = Ink::new(t.text, ground);
@@ -1315,6 +1326,25 @@ fn shrink(width: u32, height: u32, rgba: &[u8], side: usize) -> Option<ColorImag
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recheck_reads_the_windows_apps_again_so_a_new_one_gets_open() {
+        let ctx = egui::Context::default();
+        let mut page = Catalog {
+            has_winget: true,
+            on_pc: Some(Default::default()),
+            read: true,
+            ..Catalog::default()
+        };
+        // Already answered and read: nothing is asked again until something changes.
+        page.ask_if_due(&ctx);
+        assert!(page.asking.is_none() && page.reading.is_none());
+        // Slack installed elsewhere: WinGet is asked, and the apps are read again.
+        page.recheck();
+        page.ask_if_due(&ctx);
+        assert!(page.asking.is_some(), "WinGet asked again");
+        assert!(page.reading.is_some(), "apps and shortcuts read again");
+    }
 
     #[test]
     fn a_failed_open_is_told_when_it_arrives_and_a_started_one_is_not() {
