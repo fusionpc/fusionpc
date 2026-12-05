@@ -42,6 +42,10 @@ enum Run {
     Finished,
 }
 
+/// What Open and Details are worked out from, read in the background: FusionPC's install records,
+/// the Start menu's shortcuts and the Windows apps.
+type Starters = (Vec<Record>, Vec<PathBuf>, Vec<launch::WindowsApp>);
+
 pub struct Catalog {
     catalog: Programs,
     categories: Vec<String>,
@@ -83,7 +87,10 @@ pub struct Catalog {
     /// what Open and Details need.
     records: Vec<Record>,
     shortcuts: Vec<PathBuf>,
-    reading: Option<Receiver<(Vec<Record>, Vec<PathBuf>)>>,
+    /// The Windows apps (Slack or Teams from the Store) and how each starts: they have no
+    /// shortcut file to find.
+    apps: Vec<launch::WindowsApp>,
+    reading: Option<Receiver<Starters>>,
     read: bool,
     /// What is known about each program on this PC, by id, worked out once per change of what
     /// is installed (it looks at files).
@@ -130,6 +137,7 @@ impl Default for Catalog {
             changed: false,
             records: Vec::new(),
             shortcuts: Vec::new(),
+            apps: Vec::new(),
             reading: None,
             read: false,
             found: HashMap::new(),
@@ -194,6 +202,29 @@ impl Catalog {
         self.recheck = true;
     }
 
+    /// Asks WinGet what is on this PC the first time and after [`Catalog::recheck`]. A recheck
+    /// also reads the records, shortcuts and Windows apps again: a program installed elsewhere
+    /// (Slack from the Store) has its Open only from them.
+    fn ask_if_due(&mut self, ctx: &egui::Context) {
+        if !self.has_winget
+            || self.asking.is_some()
+            || !(self.on_pc.is_none() || self.recheck)
+            || self.run.is_some()
+        {
+            return;
+        }
+        if self.recheck {
+            // A read started before the change may miss what changed: the recheck waits for it
+            // to land, then reads again.
+            if self.reading.is_some() {
+                return;
+            }
+            self.read_records(ctx);
+            self.recheck = false;
+        }
+        self.ask_winget(ctx);
+    }
+
     fn ask_winget(&mut self, ctx: &egui::Context) {
         let (send, receive) = channel();
         let ctx = ctx.clone();
@@ -213,7 +244,8 @@ impl Catalog {
                 .and_then(|p| fusionpc_core::installed::load(&p).ok())
                 .unwrap_or_default();
             let shortcuts = fusionpc_core::installed::start_menu_shortcuts(&env);
-            let _ = send.send((records, shortcuts));
+            let apps = launch::windows_apps();
+            let _ = send.send((records, shortcuts, apps));
             ctx.request_repaint();
         });
         self.reading = Some(receive);
@@ -229,7 +261,7 @@ impl Catalog {
         let program = self.catalog.find(id)?;
         let record = self.records.iter().find(|r| r.id.eq_ignore_ascii_case(id));
         let names = [program.name.as_str(), listed.as_str()];
-        let found = launch::about(programs, record, &self.shortcuts, &names);
+        let found = launch::about(programs, record, &self.shortcuts, &self.apps, &names);
         self.found.insert(id.to_string(), found.clone());
         Some(found)
     }
@@ -336,13 +368,20 @@ impl Catalog {
     }
 
     fn take_in(&mut self, ctx: &egui::Context) {
-        if let Some(reading) = &self.reading
-            && let Ok((records, shortcuts)) = reading.try_recv()
-        {
-            self.records = records;
-            self.shortcuts = shortcuts;
-            self.reading = None;
-            self.found.clear();
+        if let Some(reading) = &self.reading {
+            match reading.try_recv() {
+                Ok((records, shortcuts, apps)) => {
+                    self.records = records;
+                    self.shortcuts = shortcuts;
+                    self.apps = apps;
+                    self.reading = None;
+                    self.found.clear();
+                }
+                // The read ended without an answer: what was known stays, and a recheck waiting
+                // for it can read again.
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.reading = None,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
         }
         if let Some(loading) = &self.loading {
             while let Ok((id, image)) = loading.try_recv() {
@@ -411,14 +450,7 @@ impl Catalog {
             self.found.clear();
             self.found_for = programs.len();
         }
-        if self.has_winget
-            && self.asking.is_none()
-            && (self.on_pc.is_none() || self.recheck)
-            && self.run.is_none()
-        {
-            self.recheck = false;
-            self.ask_winget(ui.ctx());
-        }
+        self.ask_if_due(ui.ctx());
         self.take_in(ui.ctx());
         let ground = t.window;
         let ink = Ink::new(t.text, ground);
@@ -1305,6 +1337,54 @@ fn shrink(width: u32, height: u32, rgba: &[u8], side: usize) -> Option<ColorImag
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recheck_reads_the_windows_apps_again_so_a_new_one_gets_open() {
+        let ctx = egui::Context::default();
+        let mut page = Catalog {
+            has_winget: true,
+            on_pc: Some(Default::default()),
+            read: true,
+            ..Catalog::default()
+        };
+        // Already answered and read: nothing is asked again until something changes.
+        page.ask_if_due(&ctx);
+        assert!(page.asking.is_none() && page.reading.is_none());
+        // Slack installed elsewhere: WinGet is asked, and the apps are read again.
+        page.recheck();
+        page.ask_if_due(&ctx);
+        assert!(page.asking.is_some(), "WinGet asked again");
+        assert!(page.reading.is_some(), "apps and shortcuts read again");
+
+        // A recheck while an older read is still out waits for it, then reads again.
+        let (send, older) = channel();
+        let mut page = Catalog {
+            has_winget: true,
+            on_pc: Some(Default::default()),
+            read: true,
+            reading: Some(older),
+            ..Catalog::default()
+        };
+        page.recheck();
+        page.ask_if_due(&ctx);
+        assert!(page.recheck, "kept until the older read lands");
+        assert!(page.asking.is_none());
+        send.send(Default::default()).expect("sent");
+        page.take_in(&ctx);
+        assert!(page.reading.is_none());
+        page.ask_if_due(&ctx);
+        assert!(!page.recheck && page.reading.is_some() && page.asking.is_some());
+
+        // A read that ends without an answer does not hold a recheck back for ever.
+        let (send, lost) = channel::<Starters>();
+        page.reading = Some(lost);
+        page.asking = None;
+        drop(send);
+        page.recheck();
+        page.take_in(&ctx);
+        page.ask_if_due(&ctx);
+        assert!(!page.recheck && page.reading.is_some());
+    }
 
     #[test]
     fn a_failed_open_is_told_when_it_arrives_and_a_started_one_is_not() {
