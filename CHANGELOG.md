@@ -7,6 +7,7 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ### Fixed
 
+- **The taskbar shows FusionPC's icon** also when it runs as administrator, instead of a blank window.
 - **Full right-click menu** works again on Windows 11 26H2, which reads a second registry key. Switching it
   off leaves alone any key another program has filled.
 - **Catalog: Open** starts a program as you, not as administrator. Some apps (Slack among them) quit at once
