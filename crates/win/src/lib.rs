@@ -539,6 +539,12 @@ pub fn move_to_recycle_bin(path: &Path) -> io::Result<()> {
     imp::move_to_recycle_bin(path)
 }
 
+/// Whether a path may still be there after looking it up: only "not found" proves it is gone. A
+/// lookup that failed otherwise (a folder above it that cannot be read) says nothing.
+fn may_be_there<T>(lookup: &io::Result<T>) -> bool {
+    !matches!(lookup, Err(e) if e.kind() == io::ErrorKind::NotFound)
+}
+
 /// The error for `SHFileOperationW`'s nonzero `code` when moving a path to the Recycle Bin;
 /// `still_there` says whether the path exists after the call. 0x2 and 0x3 (file or path not
 /// found) and the DE_* values 0x7C and 0x402 (bad path) mean there was nothing there only when
@@ -1752,7 +1758,7 @@ mod imp {
             ))
         } else {
             // Asked after the call: what is still there was not removed, whatever the code says.
-            let still_there = std::fs::symlink_metadata(path).is_ok();
+            let still_there = super::may_be_there(&std::fs::symlink_metadata(path));
             Err(super::recycle_error(code, still_there))
         }
     }
@@ -2188,6 +2194,12 @@ mod tests {
             io::ErrorKind::PermissionDenied
         );
         assert_eq!(recycle_error(0x10, false).kind(), io::ErrorKind::Other);
+        // Only a lookup that says "not found" proves the path is gone.
+        assert!(may_be_there(&Ok(())));
+        assert!(!may_be_there::<()>(&Err(io::ErrorKind::NotFound.into())));
+        assert!(may_be_there::<()>(&Err(
+            io::ErrorKind::PermissionDenied.into()
+        )));
     }
 
     #[test]
