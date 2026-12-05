@@ -50,17 +50,30 @@ pub fn left_out(list: &[Update]) -> (usize, usize) {
     (store, unnamed)
 }
 
-/// The lines saying what "Update all" left out, if anything.
-pub fn left_out_lines(list: &[Update]) -> Vec<String> {
-    let (store, unnamed) = left_out(list);
-    let mut lines = Vec::new();
-    if store > 0 {
-        lines.push(format!(
+/// What the Update button updates of the selected updates (`chosen`): all but the Store's, which
+/// the run would refuse, and the line saying they were left out, if any were.
+pub fn selected_updates(chosen: &[Update]) -> (Vec<Update>, Vec<String>) {
+    let (store, rest): (Vec<Update>, Vec<Update>) =
+        chosen.iter().cloned().partition(Update::from_store);
+    let left_out = store_line(store.len()).into_iter().collect();
+    (rest, left_out)
+}
+
+/// The line saying `store` apps from the Microsoft Store were left out; `None` for none.
+fn store_line(store: usize) -> Option<String> {
+    (store > 0).then(|| {
+        format!(
             "{} from the Microsoft Store {} left out: the Store updates its apps itself.",
             crate::describe::plural(store, "app", "apps"),
             if store == 1 { "is" } else { "are" }
-        ));
-    }
+        )
+    })
+}
+
+/// The lines saying what "Update all" left out, if anything.
+pub fn left_out_lines(list: &[Update]) -> Vec<String> {
+    let (store, unnamed) = left_out(list);
+    let mut lines: Vec<String> = store_line(store).into_iter().collect();
     if unnamed > 0 {
         lines.push(format!(
             "{} {} left out: WinGet did not say which catalog the newer version comes from. \
@@ -410,6 +423,19 @@ mod tests {
             review_lines(&list[1..2]),
             ["Mozilla Firefox: 1.0 \u{2192} 132.0"]
         );
+        // Selected by hand: the Store's is left out and said so; an unnamed catalog stays, as it
+        // can be updated one by one.
+        let (chosen, said) = selected_updates(&list);
+        let ids: Vec<&str> = chosen.iter().map(|u| u.id.as_str()).collect();
+        assert_eq!(ids, ["Mozilla.Firefox", "Zoom.Zoom"]);
+        assert_eq!(said.len(), 1);
+        assert!(
+            said[0].contains("1 app from the Microsoft Store"),
+            "{said:?}"
+        );
+        let (chosen, said) = selected_updates(&list[1..]);
+        assert_eq!(chosen.len(), 2);
+        assert!(said.is_empty());
     }
 
     #[test]

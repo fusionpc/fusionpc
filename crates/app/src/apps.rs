@@ -980,22 +980,25 @@ impl AppsPage {
         ui.add_space(16.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            let chosen = self.picked.len();
-            let label = match chosen {
+            // What is selected, less the Store's: the run would refuse those, so the button
+            // counts and the question offers only what will be updated.
+            let picked: Vec<Update> = list
+                .iter()
+                .filter(|u| self.picked.contains(&u.id))
+                .cloned()
+                .collect();
+            let (updatable, left_out) = updater::selected_updates(&picked);
+            let label = match updatable.len() {
                 0 => "Update".to_string(),
                 1 => "Update 1 program".to_string(),
                 n => format!("Update {n} programs"),
             };
             let go = Button::new(&label)
                 .accent()
-                .enabled(!busy && !self.catalog.busy() && chosen > 0);
+                .enabled(!busy && !self.catalog.busy() && !updatable.is_empty());
             if go.show(ui, text, t).clicked() {
-                let picked: Vec<Update> = list
-                    .iter()
-                    .filter(|u| self.picked.contains(&u.id))
-                    .cloned()
-                    .collect();
-                action = Some(Action::AskUpdate(update_question(&picked, &[])));
+                self.picked = updatable.iter().map(|u| u.id.clone()).collect();
+                action = Some(Action::AskUpdate(update_question(&updatable, &left_out)));
             }
             // Always there, so the buttons never move; it selects what it will update, so the
             // table shows it, then asks the same question.
