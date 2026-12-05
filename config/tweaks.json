@@ -1074,13 +1074,19 @@
       "group": "AI",
       "risk": "moderate",
       "description": "Stop Recall from taking and keeping pictures of your screen to search later.",
-      "note": "Recall is only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. Snapshots already saved stay until you delete them in Settings > Privacy & security > Recall & snapshots.",
+      "note": "Recall is only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. Snapshots already saved stay until you delete them in Settings > Privacy & security > Recall & snapshots. It is set for you and for the whole PC, so other accounts on it get it too.",
       "needs_admin": true,
       "min_build": 26100,
       "changes": [
         {
           "hive": "current_user",
           "key": "Software\\Policies\\Microsoft\\Windows\\WindowsAI",
+          "name": "DisableAIDataAnalysis",
+          "dword": 1
+        },
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
           "name": "DisableAIDataAnalysis",
           "dword": 1
         }
@@ -1092,13 +1098,19 @@
       "group": "AI",
       "risk": "moderate",
       "description": "Stop Click to Do from looking at what is on your screen to suggest actions.",
-      "note": "Only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings.",
+      "note": "Only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. It is set for you and for the whole PC, so other accounts on it get it too.",
       "needs_admin": true,
       "min_build": 26100,
       "changes": [
         {
           "hive": "current_user",
           "key": "Software\\Policies\\Microsoft\\Windows\\WindowsAI",
+          "name": "DisableClickToDo",
+          "dword": 1
+        },
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
           "name": "DisableClickToDo",
           "dword": 1
         }

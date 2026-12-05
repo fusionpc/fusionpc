@@ -979,9 +979,10 @@ Stop Recall from taking and keeping pictures of your screen to search later.
 - **Risk:** Moderate
 - **Applies to:** Windows build 26100 and newer
 - **Needs administrator rights:** yes
-- **Good to know:** Recall is only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. Snapshots already saved stay until you delete them in Settings > Privacy & security > Recall & snapshots.
+- **Good to know:** Recall is only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. Snapshots already saved stay until you delete them in Settings > Privacy & security > Recall & snapshots. It is set for you and for the whole PC, so other accounts on it get it too.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Windows\WindowsAI` → `DisableAIDataAnalysis` = 1 (number)
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsAI` → `DisableAIDataAnalysis` = 1 (number)
 
 ### Turn off Click to Do
 
@@ -991,9 +992,10 @@ Stop Click to Do from looking at what is on your screen to suggest actions.
 - **Risk:** Moderate
 - **Applies to:** Windows build 26100 and newer
 - **Needs administrator rights:** yes
-- **Good to know:** Only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings.
+- **Good to know:** Only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. It is set for you and for the whole PC, so other accounts on it get it too.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Windows\WindowsAI` → `DisableClickToDo` = 1 (number)
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsAI` → `DisableClickToDo` = 1 (number)
 
 ### Turn off Copilot in Windows
 

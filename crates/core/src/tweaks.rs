@@ -1131,6 +1131,32 @@ mod tests {
     }
 
     #[test]
+    fn recall_and_click_to_do_are_off_for_the_person_and_for_the_whole_pc() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        const AI: [&str; 2] = [
+            r"Software\Policies\Microsoft\Windows\WindowsAI",
+            r"SOFTWARE\Policies\Microsoft\Windows\WindowsAI",
+        ];
+        for (id, name) in [
+            ("no-recall-snapshots", "DisableAIDataAnalysis"),
+            ("no-click-to-do", "DisableClickToDo"),
+        ] {
+            let t = tweak(id);
+            apply(&reg, t, dir.path()).expect("applied");
+            for (hive, key) in [Hive::CurrentUser, Hive::LocalMachine].into_iter().zip(AI) {
+                let set = reg.get(hive, View::Native, key, name).expect("read");
+                assert_eq!(set, Some(Value::dword(1)), "{id} {hive:?}");
+            }
+            revert(&reg, t, dir.path()).expect("reverted");
+            for (hive, key) in [Hive::CurrentUser, Hive::LocalMachine].into_iter().zip(AI) {
+                let left = reg.get(hive, View::Native, key, name).expect("read");
+                assert_eq!(left, None, "{id} {hive:?}");
+            }
+        }
+    }
+
+    #[test]
     fn applying_sets_the_values_and_reverting_puts_back_what_was_there() {
         let reg = FakeRegistry::default();
         let dir = TempDir::new();
