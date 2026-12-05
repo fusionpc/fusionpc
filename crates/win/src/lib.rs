@@ -560,7 +560,7 @@ fn recycle_error(code: i32, still_there: bool) -> io::Error {
     // On a folder still there, 0x7C means files in it are in use (an uninstaller leaves its
     // loaded DLLs as `.to_delete` for a restart).
     if code == 0x7C && still_there {
-        return io::Error::other(FILES_IN_USE);
+        return io::Error::other(format!("{FILES_IN_USE} (code 0x{code:X})"));
     }
     let kind = if !still_there && matches!(code, 0x2 | 0x3 | 0x7C | 0x402) {
         io::ErrorKind::NotFound
@@ -2188,7 +2188,11 @@ mod tests {
                 "{error}"
             );
         }
-        assert_eq!(recycle_error(0x7C, true).to_string(), FILES_IN_USE);
+        // Still there after 0x7C: files in it are in use, and the code is said too.
+        assert_eq!(
+            recycle_error(0x7C, true).to_string(),
+            format!("{FILES_IN_USE} (code 0x7C)")
+        );
         assert_eq!(
             recycle_error(0x78, true).kind(),
             io::ErrorKind::PermissionDenied
