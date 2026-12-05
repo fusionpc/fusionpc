@@ -224,19 +224,24 @@ pub fn validate_catalog_commands(catalog: &Catalog) -> Vec<String> {
     problems
 }
 
+/// Whether a cleanup rule's command may name `program`: FusionPC's own actions or one of Windows'
+/// own programs, never a program from the person's profile such as `winget.exe`.
+fn rule_program_allowed(program: &str) -> bool {
+    let lowered = program.to_lowercase();
+    lowered == crate::builtin::PROGRAM
+        || ALLOWED_PROGRAMS
+            .iter()
+            .any(|(allowed, _)| *allowed == lowered)
+}
+
 fn argv_problem(argv: &[String]) -> Option<String> {
     let Some((program, args)) = argv.split_first() else {
         return Some("empty command".to_string());
     };
-    let lowered = program.to_lowercase();
-    if lowered != crate::builtin::PROGRAM
-        && !ALLOWED_PROGRAMS
-            .iter()
-            .any(|(allowed, _)| *allowed == lowered)
-    {
+    if !rule_program_allowed(program) {
         return Some(format!("program {program:?} is not on the allowlist"));
     }
-    if !arguments_allowed(&lowered, args) {
+    if !arguments_allowed(&program.to_lowercase(), args) {
         return Some(format!("arguments {args:?} are not allowed for {program}"));
     }
     None
@@ -370,6 +375,10 @@ fn plan_rule(rule: &Rule, opts: &CommandOptions<'_>) -> Result<CommandPlan, Comm
         let Some((program, args)) = argv.split_first() else {
             return Err(CommandRefusal::ProgramNotAllowed(String::new()));
         };
+        // Rules run Windows' own programs only, never `winget.exe` (allowed for updates alone).
+        if !rule_program_allowed(program) {
+            return Err(CommandRefusal::ProgramNotAllowed(program.clone()));
+        }
         let path = resolve_system_program(program, opts.env).map_err(|e| match e {
             ProgramError::NotAllowed(name) => CommandRefusal::ProgramNotAllowed(name),
             ProgramError::NoSystemRoot => CommandRefusal::NoSystemRoot,
@@ -663,6 +672,39 @@ mod tests {
             CommandStatus::Refused(CommandRefusal::ProgramNotAllowed(_))
         ));
         assert_eq!(validate_catalog_commands(&cat).len(), 3);
+    }
+
+    #[test]
+    fn a_rule_can_never_run_winget_even_with_the_one_allowed_update_command() {
+        let dir = fake_system_root();
+        dir.write(r"local\Microsoft\WindowsApps\winget.exe", 1);
+        let update = winget_upgrade_args("Git.Git");
+        let mut argv = vec!["winget.exe"];
+        argv.extend(update.iter().map(String::as_str));
+        let cat = catalog(dir.path(), &[], json!([cmd_rule("update", &argv)]));
+        let windows = dir.path().join("windows").to_string_lossy().into_owned();
+        let local = dir.path().join("local").to_string_lossy().into_owned();
+        let env = move |name: &str| match name {
+            "SystemRoot" => Some(windows.clone()),
+            "LOCALAPPDATA" => Some(local.clone()),
+            _ => None,
+        };
+        // The alias is there and the arguments are the allowed ones: still refused for a rule.
+        assert!(resolve_system_program("winget.exe", &env).is_ok());
+        assert!(arguments_allowed("winget.exe", &update));
+        let opts = CommandOptions {
+            env: &env,
+            running: &none_running,
+            confirm_high_risk: false,
+            elevated: Some(true),
+        };
+        assert!(matches!(
+            plan_commands(&cat, &["update".to_string()], &opts)
+                .remove(0)
+                .status,
+            CommandStatus::Refused(CommandRefusal::ProgramNotAllowed(_))
+        ));
+        assert_eq!(validate_catalog_commands(&cat).len(), 1);
     }
 
     #[test]
