@@ -96,7 +96,7 @@ fn installer_failed(what: &str, code: u32) -> String {
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Installed {
     /// The WinGet id (`7zip.7zip`) when WinGet matched the program to its catalog, else a local
-    /// id (`ARP\Machine\X64\â€¦`, `MSIX\â€¦`).
+    /// id (`ARP\Machine\X64\…`, `MSIX\…`).
     pub id: String,
     /// The name Windows lists it under (the installed copy's, else the catalog's).
     pub name: String,
