@@ -49,6 +49,10 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 - **Junk files warns about Windows Security's ransomware protection** (Controlled folder access) when it may
   stop a clean partway, and opens the setting to allow FusionPC once. With Windows.old in the list it says
   that removing it takes several minutes.
+- **Repair WinGet**: when WinGet is missing or stops answering, the Catalog and Updates tabs offer Repair
+  WinGet (and `fusionpc-cli repair winget`), which registers App Installer, the app that brings WinGet, again
+  for your account through Windows' package manager, without PowerShell or administrator rights. When App
+  Installer is not on the PC, it opens its Microsoft Store page.
 - **Catalog sets reworked, three new ones**: Fresh PC (Chrome, a password manager and Everything instead of
   Firefox, Thunderbird and Paint.NET), Work from home (ONLYOFFICE, notes, screenshots and remote help, nothing
   Fresh PC already has), Gaming (GOG Galaxy, the runtimes many games need, MSI Afterburner) and Developer

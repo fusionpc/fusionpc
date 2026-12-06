@@ -52,6 +52,7 @@ mod tiles;
 mod traces;
 mod widgets;
 mod winapps;
+mod wingetfix;
 
 /// Held for the app's lifetime: a second start finds it and brings the first window forward.
 /// Its own name while the WinUI app still exists, so both can be compared side by side.

@@ -309,6 +309,12 @@ fn upgrade_with(id: &str, updater: &dyn Fn(&str) -> Result<(), String>) -> io::R
 
 /// The line over the list: still asking, why WinGet did not answer, or how many have a newer
 /// version.
+/// Whether WinGet's answer is a failure Repair WinGet may fix: WinGet missing or not answering,
+/// but not the refusal of a FusionPC running as administrator, which a repair cannot change.
+pub fn winget_may_need_repair(list: &Result<Vec<Update>, String>) -> bool {
+    matches!(list, Err(why) if !why.contains("administrator"))
+}
+
 pub fn status_line(list: Option<&Result<Vec<Update>, String>>) -> String {
     match list {
         None => "Asking winget what has a newer version\u{2026}".into(),
@@ -372,6 +378,18 @@ mod tests {
     use super::*;
     use crate::testutil::TempDir;
     use std::cell::RefCell;
+
+    #[test]
+    fn repair_winget_is_offered_when_winget_fails_but_not_for_the_administrator_refusal() {
+        assert!(winget_may_need_repair(&Err(
+            "WinGet is not installed".into()
+        )));
+        assert!(winget_may_need_repair(&Err("Class not registered".into())));
+        assert!(!winget_may_need_repair(&Err(
+            "WinGet does not answer programs running as administrator".into()
+        )));
+        assert!(!winget_may_need_repair(&Ok(Vec::new())));
+    }
 
     #[test]
     fn the_last_answer_comes_back() {

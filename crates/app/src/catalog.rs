@@ -58,6 +58,8 @@ pub struct Catalog {
     pick: Option<usize>,
     selected: BTreeSet<String>,
     has_winget: bool,
+    /// Repair WinGet, offered while WinGet is missing.
+    winget_fix: crate::wingetfix::WingetFix,
     /// The catalog programs on this PC by lower-case id, with the name Windows lists them under;
     /// what WinGet said last time until it answers again.
     on_pc: Option<BTreeMap<String, String>>,
@@ -129,6 +131,7 @@ impl Default for Catalog {
             pick: None,
             selected: BTreeSet::new(),
             has_winget: fusionpc_win::winget::available(),
+            winget_fix: Default::default(),
             on_pc,
             asking: None,
             recorded: recorded(),
@@ -469,8 +472,11 @@ impl Catalog {
         let quiet = Ink::new(t.secondary, ground);
         let wrap = ui.available_width();
         if !self.has_winget {
-            let said = "Windows Package Manager (WinGet) is not installed. Get \u{201c}App Installer\u{201d} from the Microsoft Store to install programs here.";
+            let said = "Windows Package Manager (WinGet) is not installed or not registered for this account. Repair WinGet, or get \u{201c}App Installer\u{201d} from the Microsoft Store, to install programs here.";
             text.label(ui, said, Role::Body, ink, Some(wrap));
+            if self.winget_fix.show(ui, text, t) {
+                self.has_winget = fusionpc_win::winget::available();
+            }
             return None;
         }
         let said = format!(

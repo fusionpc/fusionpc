@@ -159,6 +159,8 @@ pub struct AppsPage {
     /// What WinGet said has a newer version; `None` while it is asked.
     updates: Option<Result<Vec<Update>, String>>,
     asking: Option<Receiver<Result<Vec<Update>, String>>>,
+    /// Repair WinGet, offered when WinGet did not answer.
+    winget_fix: crate::wingetfix::WingetFix,
     picked: BTreeSet<String>,
     /// An update run: what it says, how many it has, the one updating now, what each did.
     run: Option<(Receiver<Run>, usize)>,
@@ -917,6 +919,15 @@ impl AppsPage {
             ink,
             Some(wrap),
         );
+        if self
+            .updates
+            .as_ref()
+            .is_some_and(updater::winget_may_need_repair)
+            && self.winget_fix.show(ui, text, t)
+        {
+            // WinGet answers again: ask it what has a newer version.
+            self.updates = None;
+        }
         // A row of its own, there whether or not FusionPC has a newer version, so nothing under it
         // moves when a check finds one.
         let mut open_about = false;
