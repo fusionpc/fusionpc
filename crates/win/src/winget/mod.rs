@@ -175,6 +175,34 @@ pub fn upgrade_to(id: &str, version: &str, catalog: &str) -> Result<(), String> 
     imp::upgrade(id, Some((version, catalog)))
 }
 
+/// Downloads the Windows Installer package (`.msi`) of exactly this version of an installed
+/// program, for an install for everyone on the PC, into the folder `into`, without installing it
+/// (what `winget download --id <id> --exact --version <version> --scope machine` does). WinGet
+/// checks the file against the hash in its catalog. The path of the package; [`NOT_MSI`] when
+/// the program's installer for this version is not one.
+pub fn download_msi(
+    id: &str,
+    version: &str,
+    catalog: &str,
+    into: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
+    imp::download_msi(id, version, catalog, into)
+}
+
+/// The error when a program's installer is not a Windows Installer package.
+pub const NOT_MSI: &str = "This program's installer is not a Windows Installer package (.msi).";
+
+/// The `.msi` file among `files`, when there is exactly one.
+fn the_msi(files: &[std::path::PathBuf]) -> Result<std::path::PathBuf, String> {
+    let mut found = files
+        .iter()
+        .filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("msi")));
+    match (found.next(), found.next()) {
+        (Some(one), None) => Ok(one.clone()),
+        _ => Err(NOT_MSI.into()),
+    }
+}
+
 /// Removes the installed program WinGet knows by exactly this id, silently (what `winget uninstall
 /// --id <id> --exact --silent` does). For programs WinGet installed itself, such as portable ones,
 /// whose only registered uninstall command is `winget uninstall ...`. Waits until WinGet has
@@ -209,11 +237,12 @@ mod imp {
 
     use super::bindings::{
         CatalogPackage, CompareResult, CompositeSearchBehavior, ConnectResultStatus,
-        CreateCompositePackageCatalogOptions, FindPackagesOptions, FindPackagesResultStatus,
-        InstallOptions, InstallResult, InstallResultStatus, PackageCatalog,
-        PackageCatalogReference, PackageFieldMatchOption, PackageInstallMode, PackageManager,
-        PackageMatchField, PackageMatchFilter, PackageUninstallMode, PackageVersionId,
-        UninstallOptions, UninstallResult, UninstallResultStatus,
+        CreateCompositePackageCatalogOptions, DownloadOptions, DownloadResultStatus,
+        FindPackagesOptions, FindPackagesResultStatus, InstallOptions, InstallResult,
+        InstallResultStatus, PackageCatalog, PackageCatalogReference, PackageFieldMatchOption,
+        PackageInstallMode, PackageInstallScope, PackageManager, PackageMatchField,
+        PackageMatchFilter, PackageUninstallMode, PackageVersionId, UninstallOptions,
+        UninstallResult, UninstallResultStatus,
     };
     use super::{Installed, UPDATE_NOT_APPLIED};
 
@@ -228,6 +257,7 @@ mod imp {
     const INSTALL_OPTIONS: GUID = GUID::from_u128(0x1095F097_EB96_453B_B4E6_1613637F3B14);
     const UNINSTALL_OPTIONS: GUID = GUID::from_u128(0xE1D9A11E_9F85_4D87_9C17_2B93143ADB8D);
     const PACKAGE_MATCH_FILTER: GUID = GUID::from_u128(0xD02C9DAF_99DC_429C_B503_4E504E4AB000);
+    const DOWNLOAD_OPTIONS: GUID = GUID::from_u128(0x4CBABE76_7322_4BE4_9CEA_2589A80682DC);
     /// The access-denied error WinGet's server gives an elevated caller.
     const ACCESS_DENIED: i32 = 0x8007_0005_u32 as i32;
 
@@ -583,6 +613,50 @@ mod imp {
         Ok(())
     }
 
+    pub fn download_msi(
+        id: &str,
+        version: &str,
+        catalog: &str,
+        into: &std::path::Path,
+    ) -> Result<std::path::PathBuf, String> {
+        let manager = manager()?;
+        let package = exactly(&installed_catalog(&manager)?, id)?;
+        let options: DownloadOptions = create(&DOWNLOAD_OPTIONS)?;
+        options
+            .SetPackageVersionId(&version_id(&package, version, catalog)?)
+            .map_err(fail)?;
+        options
+            .SetScope(PackageInstallScope::SystemOrUnknown)
+            .map_err(fail)?;
+        options.SetSkipDependencies(true).map_err(fail)?;
+        options.SetAcceptPackageAgreements(true).map_err(fail)?;
+        options
+            .SetDownloadDirectory(&HSTRING::from(into.as_os_str()))
+            .map_err(fail)?;
+        let result = manager
+            .DownloadPackageAsync(&package, &options)
+            .and_then(|operation| operation.join())
+            .map_err(fail)?;
+        match result.Status().map_err(fail)? {
+            DownloadResultStatus::Ok => {}
+            DownloadResultStatus::NoApplicableInstallers => return Err(super::NOT_MSI.into()),
+            DownloadResultStatus::BlockedByPolicy => {
+                return Err("The PC's policy does not allow WinGet to download it.".into());
+            }
+            DownloadResultStatus::DownloadError => {
+                return Err("WinGet could not download the installer, or it did not match the                             catalog's hash."
+                    .into());
+            }
+            other => return Err(format!("WinGet could not download it ({})", other.0)),
+        }
+        let files: Vec<std::path::PathBuf> = std::fs::read_dir(into)
+            .map_err(|e| format!("could not read {}: {e}", into.display()))?
+            .filter_map(|entry| entry.ok().map(|e| e.path()))
+            .take(64)
+            .collect();
+        super::the_msi(&files)
+    }
+
     /// WinGet's key for exactly this version of the package from this catalog (`""`: any).
     fn version_id(
         package: &CatalogPackage,
@@ -625,6 +699,15 @@ mod imp {
         Err("WinGet exists only on Windows".into())
     }
 
+    pub fn download_msi(
+        _id: &str,
+        _version: &str,
+        _catalog: &str,
+        _into: &std::path::Path,
+    ) -> Result<std::path::PathBuf, String> {
+        Err("WinGet is only on Windows".into())
+    }
+
     pub fn upgrade(_id: &str, _to: Option<(&str, &str)>) -> Result<(), String> {
         Err("WinGet exists only on Windows".into())
     }
@@ -637,6 +720,30 @@ mod imp {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_download_of_a_program_winget_does_not_have_fetches_nothing() {
+        let dir = std::env::temp_dir().join(format!("fusionpc-dl-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        assert!(download_msi("FusionPC.No.Such.Program", "1.0", "", &dir).is_err());
+        assert_eq!(std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0), 0);
+        #[allow(clippy::disallowed_methods)] // test-only removal of its own empty scratch folder
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn only_a_single_windows_installer_package_is_taken_from_a_download() {
+        use std::path::PathBuf;
+        let msi = PathBuf::from(r"C:\d\PdfCraft 0.23.2.MSI");
+        let yaml = PathBuf::from(r"C:\d\ArtCraft.PdfCraft_0.23.2.yaml");
+        assert_eq!(the_msi(&[yaml.clone(), msi.clone()]), Ok(msi.clone()));
+        assert_eq!(the_msi(std::slice::from_ref(&yaml)), Err(NOT_MSI.into()));
+        assert_eq!(
+            the_msi(&[PathBuf::from(r"C:\d\setup.exe")]),
+            Err(NOT_MSI.into())
+        );
+        assert_eq!(the_msi(&[msi.clone(), msi]), Err(NOT_MSI.into()));
+    }
 
     #[test]
     fn the_command_to_copy_keeps_the_reviewed_version_and_catalog() {

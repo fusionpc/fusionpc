@@ -918,6 +918,17 @@ fn repairs_are_listed_a_dry_run_only_prints_and_a_real_run_never_reaches_windows
     // Windows programs, so nothing can start either way.
     let out = sb.sandboxed(&["repair", "run", "clock", "--force"]);
     assert_ne!(code(&out), 0, "{}", text(&out));
+    // Repair WinGet: the dry run says what it would do; without --force and nobody to answer,
+    // it asks and so does nothing.
+    let out = sb.sandboxed(&["repair", "winget", "--dry-run"]);
+    assert_eq!(code(&out), 0, "{}", errors(&out));
+    assert!(
+        text(&out).contains("Would register App Installer"),
+        "{}",
+        text(&out)
+    );
+    let out = sb.sandboxed(&["repair", "winget"]);
+    assert_ne!(code(&out), 0, "{}", text(&out));
 }
 
 #[test]

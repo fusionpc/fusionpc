@@ -32,6 +32,18 @@ pub fn remove(full_name: &str) -> Result<(), String> {
     imp::remove(full_name)
 }
 
+/// Registers the package family `family` (`Name_PublisherId`) again for the current person, from
+/// the copy already on this PC (what `Add-AppxPackage -RegisterByFamilyName -MainPackage <family>`
+/// does): repairs an app whose registration for this account is damaged or missing. Waits until
+/// Windows has finished; the error is Windows' own explanation. [`NOT_ON_THIS_PC`] when Windows
+/// has no copy of it to register.
+pub fn register_again(family: &str) -> Result<(), String> {
+    imp::register_again(family)
+}
+
+/// The error when the package is not on this PC at all, so there is nothing to register.
+pub const NOT_ON_THIS_PC: &str = "the app is not on this PC";
+
 #[cfg(windows)]
 mod imp {
     use windows::ApplicationModel::PackageSignatureKind;
@@ -79,6 +91,42 @@ mod imp {
         Ok(packages)
     }
 
+    pub fn register_again(family: &str) -> Result<(), String> {
+        use windows::Management::Deployment::{DeploymentOptions, PackageVolume};
+        use windows_collections::IIterable;
+        /// Windows has no copy of it: ERROR_NOT_FOUND (what Windows 11 gives for a family it does
+        /// not have) or ERROR_INSTALL_PACKAGE_NOT_FOUND.
+        const NOT_FOUND: [i32; 2] = [0x8007_0490_u32 as i32, 0x8007_3CF1_u32 as i32];
+        let manager = PackageManager::new().map_err(|e| e.message())?;
+        let result = manager
+            .RegisterPackageByFamilyNameAndOptionalPackagesAsync(
+                &HSTRING::from(family),
+                None::<&IIterable<HSTRING>>,
+                DeploymentOptions::None,
+                None::<&PackageVolume>,
+                None::<&IIterable<HSTRING>>,
+            )
+            .and_then(|operation| operation.join());
+        let result = match result {
+            Ok(result) => result,
+            Err(e) if NOT_FOUND.contains(&e.code().0) => return Err(super::NOT_ON_THIS_PC.into()),
+            Err(e) => return Err(e.message()),
+        };
+        match result.ExtendedErrorCode() {
+            Ok(code) if NOT_FOUND.contains(&code.0) => Err(super::NOT_ON_THIS_PC.into()),
+            Ok(code) if code.is_err() => {
+                let text = result
+                    .ErrorText()
+                    .map(|t| t.to_string_lossy())
+                    .ok()
+                    .filter(|t| !t.trim().is_empty())
+                    .unwrap_or_else(|| code.message());
+                Err(format!("{text} (0x{:08X})", code.0))
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub fn remove(full_name: &str) -> Result<(), String> {
         let manager = PackageManager::new().map_err(|e| e.message())?;
         let result = manager
@@ -109,6 +157,10 @@ mod imp {
     pub fn remove(_full_name: &str) -> Result<(), String> {
         Err("Store apps exist only on Windows".into())
     }
+
+    pub fn register_again(_family: &str) -> Result<(), String> {
+        Err("Store apps exist only on Windows".into())
+    }
 }
 
 #[cfg(all(test, windows))]
@@ -133,5 +185,16 @@ mod tests {
         let why = remove("FusionPC.NotInstalled_1.0.0.0_x64__0000000000000")
             .expect_err("nothing to remove");
         assert!(!why.trim().is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_app_that_is_not_on_this_pc_cannot_be_registered_and_says_so() {
+        // Windows 11 answers "not found"; Windows Server words it otherwise, with its own code.
+        let why = register_again("FusionPC.NoSuchApp_8wekyb3d8bbwe").expect_err("not there");
+        assert!(
+            why == NOT_ON_THIS_PC || why.contains("FusionPC.NoSuchApp_8wekyb3d8bbwe"),
+            "{why}"
+        );
     }
 }

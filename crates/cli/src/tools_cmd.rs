@@ -2201,11 +2201,38 @@ pub enum RepairCommand {
         #[arg(long)]
         force: bool,
     },
+    /// When WinGet stops working (Catalog and Updates cannot reach it): registers App Installer,
+    /// which brings WinGet, again for this account. No administrator rights needed.
+    Winget {
+        /// Say what it would do without doing it.
+        #[arg(long)]
+        dry_run: bool,
+        /// Do it without asking first.
+        #[arg(long)]
+        force: bool,
+    },
 }
 
 pub fn repair(command: &RepairCommand) -> Result<(), String> {
     use fusionpc_core::repair::{self, Repair};
     match command {
+        RepairCommand::Winget { dry_run, force } => {
+            use fusionpc_core::winget_repair;
+            if *dry_run {
+                println!(
+                    "Would register App Installer ({}) again for this account, then check that WinGet answers.",
+                    winget_repair::FAMILY
+                );
+                return Ok(());
+            }
+            ask(
+                *force,
+                "Register App Installer, which brings WinGet, again for this account?",
+            )?;
+            let said = winget_repair::repair()?;
+            println!("{said}");
+            Ok(())
+        }
         RepairCommand::List { json } => {
             if *json {
                 let list: Vec<serde_json::Value> = Repair::ALL

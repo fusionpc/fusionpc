@@ -54,6 +54,7 @@ pub mod junk;
 pub mod lastignition;
 pub mod launch;
 pub mod leftover;
+pub mod msi_update;
 pub mod music;
 pub mod optimizations;
 pub mod optimize;
@@ -98,6 +99,7 @@ pub mod unzip;
 pub mod updatepage;
 pub mod updater;
 pub mod winget;
+pub mod winget_repair;
 pub mod wipe;
 
 #[cfg(test)]

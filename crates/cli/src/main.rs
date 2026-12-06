@@ -252,7 +252,8 @@ enum Command {
     /// System Restore points: list, create, remove the oldest.
     #[command(subcommand)]
     RestorePoints(RestorePointCommand),
-    /// Repairs for when something is not working: Windows files, Windows Update, network, clock.
+    /// Repairs for when something is not working: Windows files, Windows Update, network, clock,
+    /// WinGet.
     #[command(subcommand)]
     Repair(RepairCommand),
     /// Windows (Store) apps that came with Windows: list them and remove the safe ones.
