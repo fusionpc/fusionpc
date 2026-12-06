@@ -1601,6 +1601,111 @@
       ]
     },
     {
+      "id": "quiet-brave",
+      "name": "Brave without Rewards, Wallet, VPN or Leo",
+      "group": "Behaviour",
+      "risk": "safe",
+      "description": "Turn off Brave's Rewards, crypto Wallet, VPN, Leo AI, News and Talk, and the usage reports it sends to Brave.",
+      "note": "Brave's private windows with Tor stay. Restart Brave to see a change. Needs administrator rights, because Windows protects policy settings.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveRewardsDisabled",
+          "dword": 1
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveWalletDisabled",
+          "dword": 1
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveVPNDisabled",
+          "dword": 1
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveAIChatEnabled",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveNewsDisabled",
+          "dword": 1
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveTalkDisabled",
+          "dword": 1
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveStatsPingEnabled",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveP3AEnabled",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\BraveSoftware\\Brave",
+          "name": "MetricsReportingEnabled",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "keep-classic-outlook",
+      "name": "Keep the classic Outlook",
+      "group": "Behaviour",
+      "risk": "safe",
+      "description": "Stop Microsoft from switching classic Outlook to the new Outlook by itself, and hide the Try the new Outlook switch.",
+      "note": "For Outlook from Microsoft 365 or Office. Restart Outlook to see a change. Needs administrator rights, because Windows protects policy settings.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\Microsoft\\Office\\16.0\\Outlook\\Options\\General",
+          "name": "DoNewOutlookAutoMigration",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Office\\16.0\\Outlook\\Options\\General",
+          "name": "HideNewOutlookToggle",
+          "dword": 1
+        }
+      ]
+    },
+    {
+      "id": "battery-percentage",
+      "name": "Battery percentage on the taskbar",
+      "group": "Taskbar",
+      "risk": "cosmetic",
+      "description": "Show how full the battery is, in percent, beside the battery icon on the taskbar.",
+      "note": "Only on a PC with a battery, and only on Windows 11 versions that have the option.",
+      "min_build": 26100,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "IsBatteryPercentageEnabled",
+          "dword": 1
+        }
+      ]
+    },
+    {
       "id": "no-consumer-features",
       "name": "No suggested apps installed by Windows",
       "group": "Privacy",
