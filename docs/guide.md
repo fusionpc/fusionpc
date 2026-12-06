@@ -182,7 +182,7 @@ Shows programs that have a newer version and where it comes from, and updates th
 - **It never:** Download or run an installer itself, update anything you did not ask for, or use any source besides winget's own and, for a Store app you select yourself, the Microsoft Store's.
 - **Undo:** An update is the program's own installer; uninstall or reinstall an older version from the program's maker if needed.
 - **Command line:** `fusionpc-cli updates list|apply <ID>|apply --all`
-- **Administrator rights:** Some updates ask for it themselves.
+- **Administrator rights:** Some updates ask for it themselves. When FusionPC runs as administrator and an update of a program installed for everyone fails, FusionPC installs that update for everyone itself, but only a Windows Installer package signed by the same maker as the version installed now; otherwise it shows the command to run as administrator.
 
 ## Game profile
 

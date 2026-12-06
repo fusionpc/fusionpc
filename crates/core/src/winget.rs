@@ -17,6 +17,9 @@ pub struct Answer {
     pub error: Option<String>,
     #[serde(default)]
     pub installed: Vec<Installed>,
+    /// For `download-msi`: where the package was downloaded.
+    #[serde(default)]
+    pub path: Option<PathBuf>,
 }
 
 /// How long one install, update or removal may take through the helper.
@@ -123,18 +126,87 @@ pub fn upgrade(id: &str) -> Result<(), String> {
 
 /// [`upgrade`], to exactly the version the person reviewed, from its catalog (`""`: whichever
 /// catalog WinGet has it from), never a newer one that came out since.
+///
+/// From an elevated FusionPC, when WinGet (at normal rights) fails in a way only an administrator
+/// can get past, a program installed for everyone through Windows Installer is updated by
+/// [`crate::msi_update`]: downloaded through WinGet, checked, and installed for everyone. When
+/// that cannot be done, WinGet's error stays, with the command to run as administrator and why.
 pub fn upgrade_to(id: &str, version: &str, catalog: &str) -> Result<(), String> {
     let result = if elevated() {
         let mut args = vec!["upgrade", id, "--version", version];
         if !catalog.is_empty() {
             args.extend(["--source", catalog]);
         }
-        through_helper(&args).and_then(|a| a.error.map_or(Ok(()), Err))
+        match through_helper(&args).and_then(|a| a.error.map_or(Ok(()), Err)) {
+            Err(e) if fusionpc_win::winget::admin_command(&e).is_some() => {
+                update_for_everyone(id, version, catalog).map_err(|why| with_reason(&e, &why))
+            }
+            other => other,
+        }
     } else {
         fusionpc_win::winget::upgrade_to(id, version, catalog)
     };
     record("update", id, &result);
     result
+}
+
+/// WinGet's error `error` with, on a line of its own, why FusionPC could not update the program
+/// for everyone itself.
+fn with_reason(error: &str, why: &str) -> String {
+    format!("{error}\nFusionPC could not install it for everyone itself: {why}.")
+}
+
+/// Downloads exactly this version's Windows Installer package through the helper and installs it
+/// for everyone ([`crate::msi_update::install_for_everyone`]). Needs an elevated FusionPC.
+fn update_for_everyone(id: &str, version: &str, catalog: &str) -> Result<(), String> {
+    let mut args = vec!["download-msi", id, "--version", version];
+    if !catalog.is_empty() {
+        args.extend(["--source", catalog]);
+    }
+    let answer = through_helper(&args)?;
+    if let Some(e) = answer.error {
+        return Err(e);
+    }
+    let package = answer
+        .path
+        .filter(|p| in_download_folder(p))
+        .ok_or("the WinGet helper did not say where it put the package")?;
+    let result = crate::msi_update::install_for_everyone(&package).map(|_| ());
+    if let Some(folder) = package.parent() {
+        remove_download(folder);
+    }
+    result
+}
+
+/// Whether `path` is a file in a download folder the helper makes ([`download_folder`]).
+fn in_download_folder(path: &Path) -> bool {
+    let base = std::env::temp_dir().join("FusionPC");
+    path.parent()
+        .filter(|folder| folder.parent() == Some(base.as_path()))
+        .and_then(|folder| folder.file_name())
+        .is_some_and(|name| name.to_string_lossy().starts_with("download-"))
+}
+
+/// A new, empty folder for one download, in this person's temporary folder.
+fn download_folder() -> io::Result<PathBuf> {
+    let base = std::env::temp_dir().join("FusionPC");
+    std::fs::create_dir_all(&base)?;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let folder = base.join(format!("download-{}-{nanos}", std::process::id()));
+    std::fs::create_dir(&folder)?;
+    Ok(folder)
+}
+
+/// Removes a download folder the helper made, with the package and WinGet's notes in it; only
+/// one [`in_download_folder`] accepts.
+#[allow(clippy::disallowed_methods)]
+fn remove_download(folder: &Path) {
+    if in_download_folder(&folder.join("x")) {
+        let _ = std::fs::remove_dir_all(folder);
+    }
 }
 
 /// Whether a version and catalog are ones FusionPC passes to the WinGet helper: a version as WinGet
@@ -185,8 +257,8 @@ pub fn answer_call(
         match (op, id) {
             ("installed", None) => match fusionpc_win::winget::installed() {
                 Ok(list) => Answer {
-                    error: None,
                     installed: list,
+                    ..Answer::default()
                 },
                 Err(e) => Answer {
                     error: Some(e),
@@ -218,6 +290,36 @@ pub fn answer_call(
                     Some(_) => Some("not a version and catalog FusionPC passes".into()),
                 },
                 ..Answer::default()
+            },
+            ("download-msi", Some(id)) if crate::updater::valid_id(id) => match to {
+                Some((version, catalog)) if exact_target(version, catalog) => {
+                    match download_folder() {
+                        Ok(folder) => {
+                            match fusionpc_win::winget::download_msi(id, version, catalog, &folder)
+                            {
+                                Ok(path) => Answer {
+                                    path: Some(path),
+                                    ..Answer::default()
+                                },
+                                Err(e) => {
+                                    remove_download(&folder);
+                                    Answer {
+                                        error: Some(e),
+                                        ..Answer::default()
+                                    }
+                                }
+                            }
+                        }
+                        Err(e) => Answer {
+                            error: Some(format!("could not make a download folder: {e}")),
+                            ..Answer::default()
+                        },
+                    }
+                }
+                _ => Answer {
+                    error: Some("not a version and catalog FusionPC passes".into()),
+                    ..Answer::default()
+                },
             },
             ("uninstall", Some(id)) if crate::updater::valid_id(id) => Answer {
                 error: fusionpc_win::winget::uninstall(id).err(),
@@ -254,6 +356,73 @@ mod tests {
         let answer: Answer =
             serde_json::from_str(&std::fs::read_to_string(&out).expect("read")).expect("json");
         assert!(answer.error.is_some());
+    }
+
+    #[test]
+    fn a_download_for_everyone_takes_only_a_reviewed_version_and_stays_in_its_own_folder() {
+        let dir = TempDir::new();
+        let out = dir.path().join("a.json");
+        let read = |out: &Path| -> Answer {
+            serde_json::from_str(&std::fs::read_to_string(out).expect("reads")).expect("parses")
+        };
+        // No version, or one shaped otherwise: refused before WinGet is asked.
+        answer_call("download-msi", Some("VideoLAN.VLC"), None, &out).expect("writes");
+        assert!(
+            read(&out)
+                .error
+                .is_some_and(|e| e.contains("not a version"))
+        );
+        answer_call(
+            "download-msi",
+            Some("VideoLAN.VLC"),
+            Some(("1\" --x", "")),
+            &out,
+        )
+        .expect("writes");
+        assert!(read(&out).error.is_some() && read(&out).path.is_none());
+        answer_call(
+            "download-msi",
+            Some("bad id; calc"),
+            Some(("1.0", "")),
+            &out,
+        )
+        .expect("writes");
+        assert!(read(&out).error.is_some());
+        // Only a file directly in a `download-` folder of FusionPC's temporary folder is taken.
+        let base = std::env::temp_dir().join("FusionPC");
+        assert!(in_download_folder(
+            &base.join("download-1-2").join("VLC.msi")
+        ));
+        assert!(!in_download_folder(&base.join("winget-1.json")));
+        assert!(!in_download_folder(&base.join("other").join("VLC.msi")));
+        assert!(!in_download_folder(
+            &base.join("download-1").join("x").join("VLC.msi")
+        ));
+        assert!(!in_download_folder(Path::new(
+            r"C:\Windows\download-1\evil.msi"
+        )));
+        // A folder the helper makes is one it accepts, and is removed with what is in it.
+        let folder = download_folder().expect("made");
+        std::fs::write(folder.join("p.msi"), b"x").expect("written");
+        assert!(in_download_folder(&folder.join("p.msi")));
+        remove_download(&folder);
+        assert!(!folder.exists());
+    }
+
+    #[test]
+    fn why_the_update_for_everyone_failed_keeps_the_command_to_copy() {
+        let winget = format!(
+            "Windows Installer failed. {}winget upgrade --id ArtCraft.PdfCraft --exact",
+            fusionpc_win::winget::RUN_AS_ADMIN
+        );
+        let both = with_reason(&winget, "the version installed now is not signed");
+        assert_eq!(
+            fusionpc_win::winget::admin_command(&both),
+            Some("winget upgrade --id ArtCraft.PdfCraft --exact")
+        );
+        assert!(both.ends_with(
+            "could not install it for everyone itself: the version installed now is not signed."
+        ));
     }
 
     #[test]

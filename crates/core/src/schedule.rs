@@ -568,7 +568,7 @@ pub fn task_program(
 
 /// Whether `path` is a link or junction (Windows follows those when setting permissions or
 /// writing, so a planted one would lead FusionPC's copy somewhere else).
-fn is_link(path: &Path) -> bool {
+pub(crate) fn is_link(path: &Path) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
