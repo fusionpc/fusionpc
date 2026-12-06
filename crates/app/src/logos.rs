@@ -23,11 +23,21 @@ pub fn of(id: &str) -> Option<&'static [u8]> {
         }
         "anydesk.anydesk" => include_bytes!("../assets/logos/AnyDesk.AnyDesk.png"),
         "anysphere.cursor" => include_bytes!("../assets/logos/Anysphere.Cursor.png"),
-        "artcraft.designcraft" => include_bytes!("../assets/logos/ArtCraft.DesignCraft.png"),
-        "artcraft.lightcraft" => include_bytes!("../assets/logos/ArtCraft.LightCraft.png"),
-        "artcraft.pdfcraft" => include_bytes!("../assets/logos/ArtCraft.PdfCraft.png"),
-        "artcraft.soundcraft" => include_bytes!("../assets/logos/ArtCraft.SoundCraft.png"),
-        "artcraft.vectorcraft" => include_bytes!("../assets/logos/ArtCraft.VectorCraft.png"),
+        "artcraft.designcraft" => {
+            include_bytes!("../assets/logos/ArtCraft.DesignCraft.png")
+        }
+        "artcraft.lightcraft" => {
+            include_bytes!("../assets/logos/ArtCraft.LightCraft.png")
+        }
+        "artcraft.pdfcraft" => {
+            include_bytes!("../assets/logos/ArtCraft.PdfCraft.png")
+        }
+        "artcraft.soundcraft" => {
+            include_bytes!("../assets/logos/ArtCraft.SoundCraft.png")
+        }
+        "artcraft.vectorcraft" => {
+            include_bytes!("../assets/logos/ArtCraft.VectorCraft.png")
+        }
         "astral-sh.uv" => include_bytes!("../assets/logos/astral-sh.uv.png"),
         "audacity.audacity" => include_bytes!("../assets/logos/Audacity.Audacity.png"),
         "autohotkey.autohotkey" => include_bytes!("../assets/logos/AutoHotkey.AutoHotkey.png"),
