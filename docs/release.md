@@ -77,6 +77,10 @@ Windows trusts a download for three separate reasons, and only the first is in F
 Releases are **not** signed yet. SmartScreen warns on the first run of an unsigned download. What stands in for
 it: published SHA-256 checksums, reproducible builds, open source, and this page telling people how to verify.
 
+The public **code signing policy** (team roles, reviews, approval, privacy) is in the README's
+"Code signing policy" section; `.github/release-notes-header.md` puts it at the top of every release's notes.
+Keep both true when the team or the signing service changes.
+
 **Where signing comes from, in this order:**
 1. **SignPath Foundation** (free signing for open-source projects that meet its conditions; FusionPC is MIT and
    open source). The key stays with them; releases are signed from CI by request.

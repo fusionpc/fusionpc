@@ -5,6 +5,11 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ## Unreleased
 
+### Documentation
+
+- **Code signing policy** in the README and at the top of every release's notes: who reviews and approves
+  releases, what gets signed, and the privacy statement, ahead of signing through SignPath Foundation.
+
 ### Fixed
 
 - **The taskbar shows FusionPC's icon** also when it runs as administrator, instead of a blank window.
