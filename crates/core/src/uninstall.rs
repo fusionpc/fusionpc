@@ -1332,10 +1332,33 @@ pub fn open_uninstaller(
     file: &str,
     arguments: &str,
 ) -> std::io::Result<Option<fusionpc_win::Launched>> {
-    if asks_for_admin(program, fusionpc_win::is_elevated()) {
-        fusionpc_win::shell_open_process_as_admin(file, arguments)
+    open_uninstaller_with(
+        program,
+        file,
+        arguments,
+        fusionpc_win::is_elevated(),
+        &fusionpc_win::shell_open_process,
+        &fusionpc_win::shell_open_process_as_admin,
+    )
+}
+
+/// The way a program is started: `(file, arguments)` to the process, when Windows says which.
+type Launch<'a> = &'a dyn Fn(&str, &str) -> std::io::Result<Option<fusionpc_win::Launched>>;
+
+/// [`open_uninstaller`], with whether FusionPC is elevated and the two ways of starting passed in
+/// (`plain`, and `as_admin` through "Run as administrator"), so tests start nothing.
+fn open_uninstaller_with(
+    program: &Program,
+    file: &str,
+    arguments: &str,
+    elevated: Option<bool>,
+    plain: Launch<'_>,
+    as_admin: Launch<'_>,
+) -> std::io::Result<Option<fusionpc_win::Launched>> {
+    if asks_for_admin(program, elevated) {
+        as_admin(file, arguments)
     } else {
-        fusionpc_win::shell_open_process(file, arguments)
+        plain(file, arguments)
     }
 }
 
@@ -1519,6 +1542,35 @@ mod tests {
             "installed just for the person"
         );
         assert!(!asks_for_admin(&just_me, None));
+        // And the launcher follows: "Run as administrator" exactly when it asks, with the
+        // uninstaller's own file and arguments.
+        let used = std::cell::RefCell::new(Vec::new());
+        let plain = |file: &str, arguments: &str| {
+            used.borrow_mut().push(format!("plain {file} {arguments}"));
+            Ok(None)
+        };
+        let as_admin = |file: &str, arguments: &str| {
+            used.borrow_mut().push(format!("admin {file} {arguments}"));
+            Ok(None)
+        };
+        for (program, elevated) in [
+            (&everyone, Some(false)),
+            (&everyone, Some(true)),
+            (&just_me, Some(false)),
+            (&everyone, None),
+        ] {
+            open_uninstaller_with(program, "helper.exe", "/x", elevated, &plain, &as_admin)
+                .expect("started");
+        }
+        assert_eq!(
+            *used.borrow(),
+            [
+                "admin helper.exe /x",
+                "plain helper.exe /x",
+                "plain helper.exe /x",
+                "admin helper.exe /x"
+            ]
+        );
         // A missing uninstaller is an error either way, and is said in plain words (on Windows).
         #[cfg(windows)]
         {
