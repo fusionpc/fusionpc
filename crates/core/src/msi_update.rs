@@ -4,36 +4,38 @@
 //!
 //! WinGet serves only normal rights, so the package is downloaded as the person, into a folder
 //! any program they run can change. Before Windows Installer installs it for everyone, it is
-//! copied into a folder only administrators can change and held open so that nothing can change
-//! or replace it, and that copy must be:
+//! copied into a new folder that only administrators can use from the moment it exists, and held
+//! open so that nothing can change or replace it. That copy must be:
 //! - a Windows Installer package for a product installed for everyone here (its `UpgradeCode`
-//!   leads to it), and
+//!   leads to it);
+//! - the version the person reviewed, and newer than the version installed now (never a
+//!   downgrade, never the same version again);
 //! - signed, validly, by the same publisher as Windows Installer's own copy of the installed
 //!   version, which Windows keeps where only administrators can change it.
 //!
-//! A swapped package cannot pass without its maker's own signature. A product whose installed
-//! version is not signed is left to the command a person runs as administrator.
+//! A swapped package cannot pass without its maker's own signature, and an older signed one does
+//! not pass the version checks. A product whose installed version is not signed is left to the
+//! command a person runs as administrator. Like every update, it cannot be undone by FusionPC;
+//! an older version comes from its maker.
 
-use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
+use fusionpc_win::msi::Outcome;
 use fusionpc_win::net::Signature;
-
-/// How an install for everyone ended.
-pub use fusionpc_win::msi::Outcome;
-
-/// The folder under ProgramData's `FusionPC` the copies are made in.
-const FOLDER: &str = "installers";
 
 /// Only Windows and administrators may do anything in the folder; nobody else may even read it.
 const FOLDER_SDDL: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+
+/// What a successful install that still needs a restart says (Windows Installer 3010).
+pub const RESTART_TO_FINISH: &str = "Installed for everyone; restart Windows to finish the update.";
 
 /// Whether a package signed as `new` may update a product whose installed versions Windows keeps
 /// copies of signed as `installed`: `new` must be valid and from the same publisher (the
 /// certificate's full subject) as one of them. The reason in plain words when not.
 pub fn same_maker(new: &Signature, installed: &[Signature]) -> Result<(), String> {
-    let subject = match new {
-        Signature::Valid { subject, .. } => subject,
+    let (new_signer, subject) = match new {
+        Signature::Valid { signer, subject } => (signer, subject),
         Signature::Unsigned => return Err("the downloaded package is not signed".into()),
         Signature::Untrusted { code } => {
             return Err(format!(
@@ -64,36 +66,102 @@ pub fn same_maker(new: &Signature, installed: &[Signature]) -> Result<(), String
                 .into(),
         );
     }
-    let new_signer = match new {
-        Signature::Valid { signer, .. } => signer.as_str(),
-        _ => "",
-    };
     Err(format!(
         "the download is signed by {new_signer}, not by {}, who signed the version installed now",
         signers.join(" or ")
     ))
 }
 
-/// Installs the package `downloaded` for everyone, after the checks above. Needs an
-/// administrator. The error says why in plain words; nothing was changed when it comes before
-/// the install itself.
-pub fn install_for_everyone(downloaded: &Path) -> Result<Outcome, String> {
+/// A version as Windows Installer compares it: its first three numbers (major, minor, build), a
+/// missing one counting as 0 and a fourth ignored. `None` for anything but numbers and dots.
+fn installer_version(text: &str) -> Option<[u32; 3]> {
+    let mut parts = [0u32; 3];
+    let mut count = 0;
+    for part in text.trim().split('.') {
+        let number: u32 = part.parse().ok()?;
+        if let Some(slot) = parts.get_mut(count) {
+            *slot = number;
+        }
+        count += 1;
+    }
+    (1..=4).contains(&count).then_some(parts)
+}
+
+/// Whether the package's `ProductVersion` `package` is the version `reviewed` the person saw
+/// (as WinGet writes it), and newer than every version in `installed`. The reason when not.
+pub fn right_version(reviewed: &str, package: &str, installed: &[String]) -> Result<(), String> {
+    let (Some(wanted), Some(got)) = (installer_version(reviewed), installer_version(package))
+    else {
+        return Err(format!(
+            "the package's version {package} cannot be matched to version {reviewed}"
+        ));
+    };
+    if wanted != got {
+        return Err(format!(
+            "the package is version {package}, not version {reviewed}, which was reviewed"
+        ));
+    }
+    for now in installed {
+        match installer_version(now) {
+            Some(now_parts) if got > now_parts => {}
+            _ => {
+                return Err(format!(
+                    "the package's version {package} is not newer than version {now}, \
+                     installed now"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Installs the package `downloaded`, version `reviewed`, for everyone, after the checks above.
+/// Needs an administrator. The error says why in plain words; nothing was changed when it comes
+/// before the install itself. A restart still needed is an error too ([`RESTART_TO_FINISH`]), so
+/// nobody takes a pending update for a finished one.
+pub fn install_for_everyone(downloaded: &Path, reviewed: &str) -> Result<(), String> {
     let program_data = fusionpc_win::system::program_data_folder()
         .map_err(|e| format!("Windows would not say where ProgramData is: {e}"))?;
-    let folder = protected_folder(&program_data)
-        .map_err(|e| format!("could not prepare a folder only administrators can change: {e}"))?;
-    let copy = folder.join(format!(
-        "update-{}-{}.msi",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    ));
-    std::fs::copy(downloaded, &copy).map_err(|e| format!("could not copy the package: {e}"))?;
-    let result = locked(&copy).and_then(|_held| check_and_install(&copy));
-    remove_own(&copy);
-    result
+    let folder = new_protected_folder(&program_data)?;
+    let copy = folder.join("package.msi");
+    let result = std::fs::copy(downloaded, &copy)
+        .map_err(|e| format!("could not copy the package: {e}"))
+        .and_then(|_| locked(&copy))
+        .and_then(|held| {
+            let outcome = check_and_install(&copy, reviewed);
+            drop(held);
+            outcome
+        });
+    let _ = crate::delete::delete_path(&folder, &AtomicBool::new(false));
+    match result? {
+        Outcome::Done => Ok(()),
+        Outcome::RestartNeeded => Err(RESTART_TO_FINISH.into()),
+    }
+}
+
+/// A new folder `ProgramData\FusionPC-update-<n>`, made with [`FOLDER_SDDL`] from the moment it
+/// exists. ProgramData itself is Windows' and cannot be swapped; a name already taken (by anyone,
+/// or a link) is never used.
+fn new_protected_folder(program_data: &Path) -> Result<PathBuf, String> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let mut last = None;
+    for attempt in 0..8u32 {
+        let folder = program_data.join(format!(
+            "FusionPC-update-{}-{stamp}-{attempt}",
+            std::process::id()
+        ));
+        match fusionpc_win::security::create_folder_with_permissions(&folder, FOLDER_SDDL) {
+            Ok(()) => return Ok(folder),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(format!(
+        "could not make a folder only administrators can use: {}",
+        last.map_or_else(String::new, |e| e.to_string())
+    ))
 }
 
 /// Opens `path` so that, while the handle lives, nothing can write, rename or remove it; others
@@ -112,11 +180,21 @@ fn locked(path: &Path) -> Result<std::fs::File, String> {
         .map_err(|e| format!("could not hold the package's copy: {e}"))
 }
 
-fn check_and_install(copy: &Path) -> Result<Outcome, String> {
+fn check_and_install(copy: &Path, reviewed: &str) -> Result<Outcome, String> {
+    let not_a_package =
+        |e: std::io::Error| format!("the download is not a Windows Installer package: {e}");
     let code = fusionpc_win::msi::upgrade_code(copy)
-        .map_err(|e| format!("the download is not a Windows Installer package: {e}"))?
+        .map_err(not_a_package)?
         .ok_or("the package does not say which product it updates")?;
+    let version = fusionpc_win::msi::product_version(copy)
+        .map_err(not_a_package)?
+        .ok_or("the package does not say its version")?;
     let installed = fusionpc_win::msi::installed_for_everyone(&code);
+    if installed.is_empty() {
+        return Err("the program is not installed for everyone on this PC".into());
+    }
+    let installed_versions: Vec<String> = installed.iter().map(|i| i.version.clone()).collect();
+    right_version(reviewed, &version, &installed_versions)?;
     let signature = fusionpc_win::net::signature(copy)
         .map_err(|e| format!("could not check its signature: {e}"))?;
     let installed_signatures: Vec<Signature> = installed
@@ -125,43 +203,6 @@ fn check_and_install(copy: &Path) -> Result<Outcome, String> {
         .collect();
     same_maker(&signature, &installed_signatures)?;
     fusionpc_win::msi::install_for_everyone(copy).map_err(|e| e.to_string())
-}
-
-/// `ProgramData\FusionPC\installers`, made if needed, with [`FOLDER_SDDL`] and emptied. Neither
-/// folder may be a link (Windows follows those when setting permissions or writing).
-// Empties only FusionPC's own protected folder, of copies it made itself.
-#[allow(clippy::disallowed_methods)]
-fn protected_folder(program_data: &Path) -> io::Result<PathBuf> {
-    let base = program_data.join("FusionPC");
-    let folder = base.join(FOLDER);
-    for path in [&base, &folder] {
-        if crate::schedule::is_link(path) {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                format!("{} is a link to another place", path.display()),
-            ));
-        }
-        if !path.is_dir() {
-            std::fs::create_dir(path)?;
-        }
-    }
-    fusionpc_win::security::set_folder_permissions(&base, crate::audit::FOLDER_SDDL)?;
-    fusionpc_win::security::set_folder_permissions(&folder, FOLDER_SDDL)?;
-    for entry in std::fs::read_dir(&folder)?.take(256) {
-        let path = entry?.path();
-        if path.is_dir() && !crate::schedule::is_link(&path) {
-            std::fs::remove_dir_all(&path)?;
-        } else {
-            std::fs::remove_file(&path)?;
-        }
-    }
-    Ok(folder)
-}
-
-/// Removes FusionPC's own copy of a package, made by [`install_for_everyone`].
-#[allow(clippy::disallowed_methods)]
-fn remove_own(copy: &Path) {
-    let _ = std::fs::remove_file(copy);
 }
 
 #[cfg(test)]
@@ -206,21 +247,46 @@ mod tests {
     }
 
     #[test]
+    fn only_the_reviewed_version_newer_than_the_installed_one_may_install() {
+        let installed = vec!["0.23.2".to_string()];
+        assert_eq!(right_version("0.24.0", "0.24.0", &installed), Ok(()));
+        // WinGet and Windows Installer write the same version differently.
+        assert_eq!(
+            right_version("26.07", "26.07.00.0", &["26.06.00.0".into()]),
+            Ok(())
+        );
+        assert_eq!(
+            right_version("3.0.25", "3.0.25.0", &["3.0.24.0".into()]),
+            Ok(())
+        );
+        // Another version than the one reviewed, even a newer one.
+        let other = right_version("0.24.0", "0.25.0", &installed).unwrap_err();
+        assert!(other.contains("not version 0.24.0"), "{other}");
+        // The same version again, or an older one: never.
+        assert!(right_version("0.23.2", "0.23.2", &installed).is_err());
+        assert!(right_version("0.22.0", "0.22.0", &installed).is_err());
+        // Windows Installer ignores a fourth number, so it cannot make a version newer.
+        assert!(right_version("0.23.2.9", "0.23.2.9", &installed).is_err());
+        // Anything but numbers cannot be matched.
+        assert!(right_version("1.0-beta", "1.0", &[]).is_err());
+        assert!(right_version("1.0", "", &[]).is_err());
+        assert!(right_version("1.0", "1.0", &["unknown".into()]).is_err());
+    }
+
+    #[test]
     fn a_package_that_is_not_one_installs_nothing() {
-        let dir = std::env::temp_dir().join(format!("fusionpc-msi-update-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("scratch folder");
-        let fake = dir.join("fake.msi");
+        let dir = crate::testutil::TempDir::new();
+        let fake = dir.path().join("fake.msi");
         std::fs::write(&fake, b"not a package").expect("written");
         let held = locked(&fake).expect("held");
         // Held: nothing may write or remove it meanwhile.
+        #[cfg(windows)]
         assert!(std::fs::OpenOptions::new().write(true).open(&fake).is_err());
-        let refused = check_and_install(&fake).unwrap_err();
+        let refused = check_and_install(&fake, "1.0").unwrap_err();
         assert!(
             refused.contains("not a Windows Installer package"),
             "{refused}"
         );
         drop(held);
-        #[allow(clippy::disallowed_methods)] // test-only cleanup of its own scratch folder
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

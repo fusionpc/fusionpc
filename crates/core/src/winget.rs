@@ -171,11 +171,9 @@ fn update_for_everyone(id: &str, version: &str, catalog: &str) -> Result<(), Str
         .path
         .filter(|p| in_download_folder(p))
         .ok_or("the WinGet helper did not say where it put the package")?;
-    let result = crate::msi_update::install_for_everyone(&package).map(|_| ());
-    if let Some(folder) = package.parent() {
-        remove_download(folder);
-    }
-    result
+    // The download stays where the helper put it: this side, with administrator rights, never
+    // deletes in the person's folders. The helper clears it at normal rights next time.
+    crate::msi_update::install_for_everyone(&package, version)
 }
 
 /// Whether `path` is a file in a download folder the helper makes ([`download_folder`]).
@@ -187,10 +185,17 @@ fn in_download_folder(path: &Path) -> bool {
         .is_some_and(|name| name.to_string_lossy().starts_with("download-"))
 }
 
-/// A new, empty folder for one download, in this person's temporary folder.
+/// A new, empty folder for one download, in this person's temporary folder. Called by the helper
+/// at normal rights, which first clears the download folders it made before.
 fn download_folder() -> io::Result<PathBuf> {
     let base = std::env::temp_dir().join("FusionPC");
     std::fs::create_dir_all(&base)?;
+    for entry in std::fs::read_dir(&base)?.take(256).flatten() {
+        let path = entry.path();
+        if in_download_folder(&path.join("x")) {
+            remove_download(&path);
+        }
+    }
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -201,11 +206,11 @@ fn download_folder() -> io::Result<PathBuf> {
 }
 
 /// Removes a download folder the helper made, with the package and WinGet's notes in it; only
-/// one [`in_download_folder`] accepts.
-#[allow(clippy::disallowed_methods)]
+/// one [`in_download_folder`] accepts, through [`crate::delete`], which never follows a link.
+/// Only at normal rights.
 fn remove_download(folder: &Path) {
-    if in_download_folder(&folder.join("x")) {
-        let _ = std::fs::remove_dir_all(folder);
+    if !elevated() && in_download_folder(&folder.join("x")) {
+        let _ = crate::delete::delete_path(folder, &std::sync::atomic::AtomicBool::new(false));
     }
 }
 
@@ -365,12 +370,13 @@ mod tests {
         let read = |out: &Path| -> Answer {
             serde_json::from_str(&std::fs::read_to_string(out).expect("reads")).expect("parses")
         };
-        // No version, or one shaped otherwise: refused before WinGet is asked.
+        // No version, or one shaped otherwise: refused before WinGet is asked. (Run as
+        // administrator, as on CI, the helper refuses everything: it works at normal rights only.)
         answer_call("download-msi", Some("VideoLAN.VLC"), None, &out).expect("writes");
         assert!(
             read(&out)
                 .error
-                .is_some_and(|e| e.contains("not a version"))
+                .is_some_and(|e| elevated() || e.contains("not a version"))
         );
         answer_call(
             "download-msi",
@@ -401,12 +407,15 @@ mod tests {
         assert!(!in_download_folder(Path::new(
             r"C:\Windows\download-1\evil.msi"
         )));
-        // A folder the helper makes is one it accepts, and is removed with what is in it.
+        // A folder the helper makes is one it accepts. At normal rights the next one clears it,
+        // with what is in it; as administrator, nothing in the person's folders is removed.
         let folder = download_folder().expect("made");
         std::fs::write(folder.join("p.msi"), b"x").expect("written");
         assert!(in_download_folder(&folder.join("p.msi")));
-        remove_download(&folder);
-        assert!(!folder.exists());
+        let next = download_folder().expect("made");
+        assert_eq!(folder.exists(), elevated());
+        remove_download(&next);
+        assert_eq!(next.exists(), elevated());
     }
 
     #[test]

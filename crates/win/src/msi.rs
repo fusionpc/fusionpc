@@ -33,6 +33,11 @@ pub fn upgrade_code(package: &Path) -> io::Result<Option<String>> {
     imp::property(package, "UpgradeCode")
 }
 
+/// The `ProductVersion` property of the package at `package`: the version it installs.
+pub fn product_version(package: &Path) -> io::Result<Option<String>> {
+    imp::property(package, "ProductVersion")
+}
+
 /// The products installed for everyone that share `upgrade_code` (normally one: the version
 /// installed now).
 pub fn installed_for_everyone(upgrade_code: &str) -> Vec<Installed> {
