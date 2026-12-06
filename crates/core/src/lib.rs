@@ -54,6 +54,7 @@ pub mod junk;
 pub mod lastignition;
 pub mod launch;
 pub mod leftover;
+pub mod msi_update;
 pub mod music;
 pub mod optimizations;
 pub mod optimize;

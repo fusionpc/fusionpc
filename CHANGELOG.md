@@ -49,6 +49,11 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 - **Junk files warns about Windows Security's ransomware protection** (Controlled folder access) when it may
   stop a clean partway, and opens the setting to allow FusionPC once. With Windows.old in the list it says
   that removing it takes several minutes.
+- **Updates that need installing for everyone**: from FusionPC run as administrator, when WinGet cannot
+  update a program installed for everyone (Windows Installer error 1603, as PdfCraft did), FusionPC installs
+  the update for everyone itself, through Windows Installer. Only the version you reviewed, and only a package
+  signed by the same maker as the version installed now: Windows keeps its own copy of that, where only
+  administrators can change it. Otherwise the command to run as administrator stays, with the reason.
 - **Catalog sets reworked, three new ones**: Fresh PC (Chrome, a password manager and Everything instead of
   Firefox, Thunderbird and Paint.NET), Work from home (ONLYOFFICE, notes, screenshots and remote help, nothing
   Fresh PC already has), Gaming (GOG Galaxy, the runtimes many games need, MSI Afterburner) and Developer
