@@ -547,6 +547,14 @@ pub fn tool_icon_source(target: &str) -> (&'static str, i32) {
         "ncpa.cpl" => ("ncpa.cpl", 0),
         "control.exe" => ("control.exe", 0),
         "msinfo32.exe" => ("msinfo32.exe", 0),
+        "compmgmt.msc" => ("mycomput.dll", 0),
+        "mmsys.cpl" => ("mmsys.cpl", 0),
+        "powercfg.cpl" => ("powercfg.cpl", 0),
+        "firewall.cpl" => ("FirewallControlPanel.dll", 0),
+        "timedate.cpl" => ("timedate.cpl", 0),
+        "intl.cpl" => ("intl.cpl", 0),
+        "main.cpl" => ("main.cpl", 0),
+        "wscui.cpl" => ("wscui.cpl", 0),
         _ => ("", 0),
     }
 }
@@ -695,7 +703,7 @@ pub fn verb(chosen: Repair) -> &'static str {
 }
 
 /// Windows' classic tools: icon, name, what it is for, and what the Run box would be given.
-pub const CLASSIC_TOOLS: [(&str, &str, &str, &str); 10] = [
+pub const CLASSIC_TOOLS: [(&str, &str, &str, &str); 18] = [
     (
         "\u{E80F}",
         "Control Panel",
@@ -755,6 +763,54 @@ pub const CLASSIC_TOOLS: [(&str, &str, &str, &str); 10] = [
         "System Information",
         "A full report of the hardware and Windows on this PC.",
         "msinfo32.exe",
+    ),
+    (
+        "\u{E7EF}",
+        "Computer Management",
+        "Disks, services, event logs, local users and shared folders in one window.",
+        "compmgmt.msc",
+    ),
+    (
+        "\u{E767}",
+        "Sound",
+        "Playback and recording devices, their levels and the sounds Windows plays.",
+        "mmsys.cpl",
+    ),
+    (
+        "\u{E7E8}",
+        "Power Options",
+        "Power plans and what the power button and closing the lid do.",
+        "powercfg.cpl",
+    ),
+    (
+        "\u{EA18}",
+        "Windows Defender Firewall",
+        "Which programs may use the network, and the firewall's own settings.",
+        "firewall.cpl",
+    ),
+    (
+        "\u{E823}",
+        "Date and Time",
+        "The clock, the time zone, extra clocks and the time server.",
+        "timedate.cpl",
+    ),
+    (
+        "\u{E909}",
+        "Region",
+        "Date, time and number formats, and the language for older programs.",
+        "intl.cpl",
+    ),
+    (
+        "\u{E962}",
+        "Mouse",
+        "Buttons, double-click speed, pointer speed and pointers.",
+        "main.cpl",
+    ),
+    (
+        "\u{E8A1}",
+        "Security and Maintenance",
+        "Windows' messages about security and upkeep, and its recovery tools.",
+        "wscui.cpl",
     ),
 ];
 
@@ -829,6 +885,30 @@ mod tests {
     use std::cell::RefCell;
 
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn every_windows_tool_is_on_this_pc_with_its_icon_and_named_once() {
+        let system32 = std::path::PathBuf::from(std::env::var("SystemRoot").expect("SystemRoot"))
+            .join("System32");
+        let mut names = std::collections::HashSet::new();
+        for (_, name, detail, target) in CLASSIC_TOOLS {
+            assert!(names.insert(name), "{name} twice");
+            assert!(!detail.is_empty() && detail.ends_with('.'), "{name}");
+            assert!(
+                system32.join(target).is_file(),
+                "{target} is not in System32"
+            );
+            let (icon, _) = tool_icon_source(target);
+            assert!(!icon.is_empty(), "{target} has no icon");
+            let (icon, at) = (system32.join(icon), tool_icon_source(target).1);
+            assert!(
+                fusionpc_win::icon::resource_icon(&icon, at).is_ok(),
+                "{} has no icon at {at}",
+                icon.display()
+            );
+        }
+    }
     use crate::commands::arguments_allowed;
     use crate::process::ProgramOutput;
     use crate::testutil::TempDir;
