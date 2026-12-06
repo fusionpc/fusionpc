@@ -412,10 +412,11 @@ pub fn run_own_command_line_unelevated(args: &[&str], timeout: Duration) -> io::
             "--out",
             out,
         ] => crate::updater::valid_id(id) && in_temp(out),
-        // An update to exactly the reviewed version, from its catalog or whichever has it.
+        // An update to exactly the reviewed version, from its catalog or whichever has it, or the
+        // download of its Windows Installer package for an update for everyone.
         [
             "winget-call",
-            "upgrade",
+            "upgrade" | "download-msi",
             id,
             "--version",
             version,
@@ -426,7 +427,7 @@ pub fn run_own_command_line_unelevated(args: &[&str], timeout: Duration) -> io::
         }
         [
             "winget-call",
-            "upgrade",
+            "upgrade" | "download-msi",
             id,
             "--version",
             version,
@@ -599,6 +600,36 @@ mod tests {
         ];
         let refused = run_own_command_line_unelevated(&install, Duration::from_secs(1));
         assert!(refused.is_err_and(|e| e.kind() == io::ErrorKind::InvalidInput));
+        // The download for an update for everyone takes a reviewed version too, and only that.
+        for args in [
+            vec!["winget-call", "download-msi", "VideoLAN.VLC", "--out", &out],
+            vec![
+                "winget-call",
+                "download-msi",
+                "VideoLAN.VLC",
+                "--version",
+                "1\" -x",
+                "--out",
+                &out,
+            ],
+            vec![
+                "winget-call",
+                "download-msi",
+                "VideoLAN.VLC",
+                "--version",
+                "1.0",
+                "--source",
+                "",
+                "--out",
+                &out,
+            ],
+        ] {
+            let refused = run_own_command_line_unelevated(&args, Duration::from_secs(1));
+            assert!(
+                refused.is_err_and(|e| e.kind() == io::ErrorKind::InvalidInput),
+                "{args:?}"
+            );
+        }
     }
 
     #[test]

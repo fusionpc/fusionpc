@@ -14,6 +14,7 @@ pub mod eventlog;
 pub mod features;
 pub mod icon;
 pub mod monitor;
+pub mod msi;
 pub mod net;
 pub mod packages;
 pub mod picker;

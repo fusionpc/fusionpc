@@ -11,6 +11,13 @@ pub fn set_folder_permissions(path: &Path, sddl: &str) -> io::Result<()> {
     imp::set_folder_permissions(path, sddl)
 }
 
+/// Makes the new folder `path` with the permissions `sddl` describes from the moment it exists
+/// (and its owner as Windows gives it: for an administrator, the Administrators group). Fails if
+/// anything is already there, so a folder someone else made, or a link, is never taken over.
+pub fn create_folder_with_permissions(path: &Path, sddl: &str) -> io::Result<()> {
+    imp::create_folder_with_permissions(path, sddl)
+}
+
 /// Whether Windows can read `sddl` as permissions.
 pub fn is_valid_sddl(sddl: &str) -> bool {
     imp::is_valid_sddl(sddl)
@@ -122,6 +129,30 @@ mod imp {
         }
     }
 
+    pub fn create_folder_with_permissions(path: &Path, sddl: &str) -> io::Result<()> {
+        use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
+        use windows_sys::Win32::Storage::FileSystem::CreateDirectoryW;
+        let descriptor = Descriptor::parse(sddl)?;
+        descriptor.dacl()?;
+        let path_w: Vec<u16> = path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let attributes = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor.0,
+            bInheritHandle: 0,
+        };
+        // SAFETY: `path_w` is zero-terminated; `attributes` and the descriptor it points to
+        // outlive the call. CreateDirectoryW fails when anything already has the name.
+        let ok = unsafe { CreateDirectoryW(path_w.as_ptr(), &raw const attributes) };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
     pub fn is_valid_sddl(sddl: &str) -> bool {
         Descriptor::parse(sddl)
             .and_then(|d| d.dacl().map(|_| ()))
@@ -144,6 +175,13 @@ mod imp {
     pub fn is_valid_sddl(_: &str) -> bool {
         false
     }
+
+    pub fn create_folder_with_permissions(_: &Path, _: &str) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "folder permissions are only set on Windows",
+        ))
+    }
 }
 
 #[cfg(all(test, windows))]
@@ -155,5 +193,22 @@ mod tests {
         assert!(is_valid_sddl("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"));
         assert!(!is_valid_sddl("D:P(A;OICI;FA;;;NOT-A-SID)"));
         assert!(!is_valid_sddl("O:BA"), "no access list");
+    }
+
+    #[test]
+    #[allow(clippy::disallowed_methods)] // test-only cleanup of its own scratch folder
+    fn a_folder_is_made_with_its_permissions_and_never_one_already_there() {
+        let path = std::env::temp_dir().join(format!("fusionpc-sddl-{}", std::process::id()));
+        let _ = std::fs::remove_dir(&path);
+        create_folder_with_permissions(&path, "D:P(A;OICI;FA;;;WD)").expect("made");
+        assert!(path.is_dir());
+        // Already there: refused, whoever made it.
+        assert!(create_folder_with_permissions(&path, "D:P(A;OICI;FA;;;WD)").is_err());
+        let _ = std::fs::remove_dir(&path);
+        assert!(
+            create_folder_with_permissions(&path, "O:BA").is_err(),
+            "no access list"
+        );
+        assert!(!path.exists());
     }
 }
