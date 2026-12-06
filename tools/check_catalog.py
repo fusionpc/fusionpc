@@ -12,7 +12,6 @@ import json
 import re
 import subprocess
 import sys
-import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -21,14 +20,14 @@ CATALOG = ROOT / "config" / "programs.json"
 AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) FusionPC-catalog-check"
 
 
-INSTALLER_ENDS = (".exe", ".msi", ".msix", ".msixbundle", ".appx", ".appxbundle", ".zip")
 
 
 def show(program):
     """What `winget show` says about the program in its source: (installer type, url) or a reason.
 
     WinGet words its output in the Windows display language, so nothing here reads its labels:
-    found is its exit code, and the installer is the one address that names an installer file.
+    found is its exit code, and the installer is the address on the line just before its SHA-256
+    (64 hexadecimal digits), as WinGet lays out every installer.
     """
     source = program.get("source", "winget")
     try:
@@ -45,9 +44,12 @@ def show(program):
     if out.returncode != 0:
         last = [line for line in text.splitlines() if line.strip()][-1:] or ["no answer"]
         return None, f"WinGet did not find it in {source}: {last[0].strip()}"
-    urls = re.findall(r"https?://\S+", text)
-    installers = [u for u in urls if urllib.parse.urlparse(u).path.lower().endswith(INSTALLER_ENDS)]
-    return ("installer", installers[0] if installers else None), None
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    for line, after in zip(lines, lines[1:]):
+        url = re.search(r"https?://\S+", line)
+        if url and re.search(r"\b[0-9A-Fa-f]{64}\b", after):
+            return ("installer", url.group(0)), None
+    return ("installer", None), None
 
 
 def answers(url):
