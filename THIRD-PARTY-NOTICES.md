@@ -49,11 +49,22 @@ Each logo is the icon the program's maker publishes on its own website or in its
 - `crates/app/assets/logos/AntibodySoftware.WizTree.png`: WizTree, from https://diskanalyzer.com/android-chrome-512x512.png
 - `crates/app/assets/logos/AnyDesk.AnyDesk.png`: AnyDesk, from the icon in its installer, https://download.anydesk.com/AnyDesk.exe
 - `crates/app/assets/logos/Anysphere.Cursor.png`: Cursor, from https://cursor.com/marketing-static/favicon-light.svg
-- `crates/app/assets/logos/ArtCraft.DesignCraft.png`: DesignCraft, from https://getartcraft.com/artcraft-icon.svg
-- `crates/app/assets/logos/ArtCraft.LightCraft.png`: LightCraft, from https://getartcraft.com/artcraft-icon.svg
-- `crates/app/assets/logos/ArtCraft.PdfCraft.png`: PdfCraft, from https://getartcraft.com/artcraft-icon.svg
+- `crates/app/assets/logos/ArtCraft.ArtCraft.png`: ArtCraft, from https://getartcraft.com/artcraft-icon.svg
+- `crates/app/assets/logos/ArtCraft.CadCraft.png`: CADCraft, from https://raw.githubusercontent.com/storytold/cadcraft/main/assets/app-icon/cadcraft-1024.png
+- `crates/app/assets/logos/ArtCraft.CraftAnything.png`: Craft Anything, from https://raw.githubusercontent.com/storytold/craft-anything/main/assets/app-icon/craft-anything-1024.png
+- `crates/app/assets/logos/ArtCraft.DeckCraft.png`: DeckCraft, from https://raw.githubusercontent.com/storytold/deckcraft/main/assets/app-icon/deckcraft-1024.png
+- `crates/app/assets/logos/ArtCraft.DesignCraft.png`: DesignCraft, from https://raw.githubusercontent.com/storytold/designcraft/main/assets/app-icon/designcraft-1024.png
+- `crates/app/assets/logos/ArtCraft.EffectCraft.png`: EffectCraft, from https://raw.githubusercontent.com/storytold/effectcraft/main/assets/app-icon/effectcraft-1024.png
+- `crates/app/assets/logos/ArtCraft.FilmCraft.png`: FilmCraft, from https://raw.githubusercontent.com/storytold/filmcraft/main/assets/app-icon/filmcraft-1024.png
+- `crates/app/assets/logos/ArtCraft.GridCraft.png`: GridCraft, from https://raw.githubusercontent.com/storytold/gridcraft/main/assets/app-icon/gridcraft-1024.png
+- `crates/app/assets/logos/ArtCraft.LightCraft.png`: LightCraft, from https://raw.githubusercontent.com/storytold/lightcraft/main/assets/app-icon/lightcraft-1024.png
+- `crates/app/assets/logos/ArtCraft.MaterialCraft.png`: MaterialCraft, from https://raw.githubusercontent.com/storytold/materialcraft/main/assets/app-icon/materialcraft-1024.png
+- `crates/app/assets/logos/ArtCraft.PdfCraft.png`: PdfCraft, from https://raw.githubusercontent.com/storytold/pdfcraft/main/assets/app-icon/pdfcraft-1024.png
+- `crates/app/assets/logos/ArtCraft.PhotoCraft.png`: PhotoCraft, from https://raw.githubusercontent.com/storytold/photocraft/main/assets/app-icon/photocraft-1024.png
 - `crates/app/assets/logos/ArtCraft.SoundCraft.png`: SoundCraft, from https://raw.githubusercontent.com/storytold/soundcraft/main/assets/app-icon/soundcraft-1024.png
-- `crates/app/assets/logos/ArtCraft.VectorCraft.png`: VectorCraft, from https://getartcraft.com/artcraft-icon.svg
+- `crates/app/assets/logos/ArtCraft.TextureCraft.png`: TextureCraft, from https://raw.githubusercontent.com/storytold/texturecraft/main/assets/app-icon/texturecraft-1024.png
+- `crates/app/assets/logos/ArtCraft.VectorCraft.png`: VectorCraft, from https://raw.githubusercontent.com/storytold/vectorcraft/main/assets/app-icon/vectorcraft-1024.png
+- `crates/app/assets/logos/ArtCraft.WordCraft.png`: WordCraft, from https://raw.githubusercontent.com/storytold/wordcraft/main/assets/app-icon/wordcraft-1024.png
 - `crates/app/assets/logos/astral-sh.uv.png`: uv, from https://docs.astral.sh/static/apple-touch-icon.png
 - `crates/app/assets/logos/Audacity.Audacity.png`: Audacity, from https://www.audacityteam.org/favicon.svg
 - `crates/app/assets/logos/AutoHotkey.AutoHotkey.png`: AutoHotkey, from https://github.com/AutoHotkey.png?size=460
