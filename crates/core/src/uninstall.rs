@@ -1519,11 +1519,14 @@ mod tests {
             "installed just for the person"
         );
         assert!(!asks_for_admin(&just_me, None));
-        // A missing uninstaller is an error either way, and is said in plain words.
-        let missing = r"C:\FusionPC-no-such-folder\uninstall.exe";
-        let why = open_uninstaller(&just_me, missing, "").expect_err("missing");
-        assert!(refused_in_words(&why).contains("no longer where"), "{why}");
-        assert!(open_uninstaller(&everyone, missing, "").is_err());
+        // A missing uninstaller is an error either way, and is said in plain words (on Windows).
+        #[cfg(windows)]
+        {
+            let missing = r"C:\FusionPC-no-such-folder\uninstall.exe";
+            let why = open_uninstaller(&just_me, missing, "").expect_err("missing");
+            assert!(refused_in_words(&why).contains("no longer where"), "{why}");
+            assert!(open_uninstaller(&everyone, missing, "").is_err());
+        }
     }
     use crate::registry::Value;
     use crate::registry::fake::FakeRegistry;
