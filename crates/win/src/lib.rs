@@ -2237,6 +2237,24 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn this_test_runs_from_its_own_file() {
+        let own = std::process::id();
+        let exe = std::env::current_exe().expect("own path");
+        let paths = process_paths().expect("listed");
+        let (_, name, path) = paths
+            .iter()
+            .find(|(pid, _, _)| *pid == own)
+            .expect("this one");
+        assert!(
+            path.to_string_lossy()
+                .eq_ignore_ascii_case(&exe.to_string_lossy())
+                || path.ends_with(exe.file_name().expect("name"))
+        );
+        assert!(!name.is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
     #[allow(clippy::disallowed_methods)] // test-only cleanup of its own scratch folder
     fn a_file_windows_cannot_run_is_an_error_not_a_start() {
         let dir = std::env::temp_dir().join(format!("fusionpc-badexe-{}", std::process::id()));

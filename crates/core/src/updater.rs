@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use fusionpc_win::winget::Installed;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 pub struct Update {
     pub name: String,
     pub id: String,
@@ -296,23 +296,34 @@ pub fn install_folder(name: &str, programs: &[crate::uninstall::Program]) -> Opt
 /// The file names (`bash.exe`) of the programs in `running` (id, name, full path) that run from
 /// `folder` or a folder inside it, once each and sorted; `own` (this process) is left out.
 pub fn running_from(folder: &Path, running: &[(u32, String, PathBuf)], own: u32) -> Vec<String> {
-    let base = format!(
-        "{}\\",
-        folder
-            .to_string_lossy()
-            .trim_end_matches('\\')
-            .to_lowercase()
-    );
+    let base = format!("{}\\", comparable(folder));
     let mut names: Vec<String> = running
         .iter()
-        .filter(|(pid, _, path)| {
-            *pid != own && path.to_string_lossy().to_lowercase().starts_with(&base)
-        })
+        .filter(|(pid, _, path)| *pid != own && comparable(path).starts_with(&base))
         .map(|(_, name, _)| name.clone())
         .collect();
     names.sort_by_key(|n| n.to_lowercase());
     names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
     names
+}
+
+/// A path as Windows compares it: lower case, backslashes, `.` and `..` worked out from the text
+/// alone (`C:\Program Files\Git\..\Git\` is `c:\program files\git`), no trailing backslash.
+fn comparable(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('/', "\\").to_lowercase();
+    let mut parts: Vec<&str> = Vec::new();
+    for part in text.split('\\') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                if parts.len() > 1 {
+                    parts.pop();
+                }
+            }
+            other => parts.push(other),
+        }
+    }
+    parts.join("\\")
 }
 
 /// What to tell the person when `users` run from the program's folder; `None` when none do.
@@ -770,6 +781,29 @@ mod tests {
         ];
         let folder = Path::new(r"C:\Program Files\Git\");
         assert_eq!(running_from(folder, &running, 14), ["bash.exe", "git.exe"]);
+        // A folder or a program path written with `.` and `..` is the same place.
+        let roundabout = Path::new(r"C:\Program Files\Git\..\Git\.");
+        assert_eq!(
+            running_from(roundabout, &running, 14),
+            ["bash.exe", "git.exe"]
+        );
+        let via = vec![(
+            20,
+            "bash.exe".to_string(),
+            PathBuf::from(r"C:\Program Files\Git\bin\..\usr\bin\bash.exe"),
+        )];
+        assert_eq!(running_from(folder, &via, 0), ["bash.exe"]);
+        // `..` never climbs above the drive, and a neighbour with the same start is not inside.
+        assert_eq!(comparable(Path::new(r"C:\..\..\Git")), r"c:\git");
+        assert!(running_from(Path::new(r"C:\Program Files\Gi"), &running, 0).is_empty());
+        // Not installed: nothing to name, and the update goes ahead as before.
+        assert_eq!(
+            in_use(&Update {
+                name: "FusionPC No Such Program".into(),
+                ..Update::default()
+            }),
+            None
+        );
         assert!(running_from(Path::new(r"C:\Program Files\7-Zip"), &running, 0).is_empty());
 
         assert_eq!(in_use_message("Git", &[]), None);
