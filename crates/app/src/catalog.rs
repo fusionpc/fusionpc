@@ -44,7 +44,9 @@ enum Run {
 
 /// What Open and Details are worked out from, read in the background: FusionPC's install records,
 /// the Start menu's shortcuts and the Windows apps.
-type Starters = (Vec<Record>, Vec<PathBuf>, Vec<launch::WindowsApp>);
+/// The install records, the Start menu's shortcuts and the Windows apps (`None` when Windows
+/// could not list them).
+type Starters = (Vec<Record>, Vec<PathBuf>, Option<Vec<launch::WindowsApp>>);
 
 pub struct Catalog {
     catalog: Programs,
@@ -91,6 +93,9 @@ pub struct Catalog {
     /// shortcut file to find.
     apps: Vec<launch::WindowsApp>,
     reading: Option<Receiver<Starters>>,
+    /// A recheck came while a read was still out: once it lands, the records, shortcuts and
+    /// Windows apps are read again, as that read may have missed what changed.
+    reread: bool,
     read: bool,
     /// What is known about each program on this PC, by id, worked out once per change of what
     /// is installed (it looks at files).
@@ -139,6 +144,7 @@ impl Default for Catalog {
             shortcuts: Vec::new(),
             apps: Vec::new(),
             reading: None,
+            reread: false,
             read: false,
             found: HashMap::new(),
             found_for: 0,
@@ -214,12 +220,13 @@ impl Catalog {
             return;
         }
         if self.recheck {
-            // A read started before the change may miss what changed: the recheck waits for it
-            // to land, then reads again.
+            // WinGet is asked at once. A read started before the change may miss what changed:
+            // it is read again once that read lands.
             if self.reading.is_some() {
-                return;
+                self.reread = true;
+            } else {
+                self.read_records(ctx);
             }
-            self.read_records(ctx);
             self.recheck = false;
         }
         self.ask_winget(ctx);
@@ -368,20 +375,25 @@ impl Catalog {
     }
 
     fn take_in(&mut self, ctx: &egui::Context) {
-        if let Some(reading) = &self.reading {
-            match reading.try_recv() {
-                Ok((records, shortcuts, apps)) => {
-                    self.records = records;
-                    self.shortcuts = shortcuts;
+        let landed = self.reading.as_ref().map(Receiver::try_recv);
+        match landed {
+            Some(Ok((records, shortcuts, apps))) => {
+                self.records = records;
+                self.shortcuts = shortcuts;
+                // When Windows could not list its apps, the last list stays: an app's Open is
+                // not lost to a failed read.
+                if let Some(apps) = apps {
                     self.apps = apps;
-                    self.reading = None;
-                    self.found.clear();
                 }
-                // The read ended without an answer: what was known stays, and a recheck waiting
-                // for it can read again.
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.reading = None,
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                self.reading = None;
+                self.found.clear();
             }
+            // The read ended without an answer: what was known stays.
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => self.reading = None,
+            Some(Err(std::sync::mpsc::TryRecvError::Empty)) | None => {}
+        }
+        if self.reading.is_none() && std::mem::take(&mut self.reread) {
+            self.read_records(ctx);
         }
         if let Some(loading) = &self.loading {
             while let Ok((id, image)) = loading.try_recv() {
@@ -1356,7 +1368,8 @@ mod tests {
         assert!(page.asking.is_some(), "WinGet asked again");
         assert!(page.reading.is_some(), "apps and shortcuts read again");
 
-        // A recheck while an older read is still out waits for it, then reads again.
+        // A recheck while an older read is still out asks WinGet at once, and reads again
+        // once the older read lands.
         let (send, older) = channel();
         let mut page = Catalog {
             has_winget: true,
@@ -1367,23 +1380,48 @@ mod tests {
         };
         page.recheck();
         page.ask_if_due(&ctx);
-        assert!(page.recheck, "kept until the older read lands");
-        assert!(page.asking.is_none());
+        assert!(page.asking.is_some(), "WinGet not held back by the read");
+        assert!(page.reread && !page.recheck);
         send.send(Default::default()).expect("sent");
         page.take_in(&ctx);
-        assert!(page.reading.is_none());
-        page.ask_if_due(&ctx);
-        assert!(!page.recheck && page.reading.is_some() && page.asking.is_some());
+        assert!(page.reading.is_some() && !page.reread, "read again");
 
-        // A read that ends without an answer does not hold a recheck back for ever.
+        // A read that ends without an answer still lets the waiting read start.
         let (send, lost) = channel::<Starters>();
         page.reading = Some(lost);
-        page.asking = None;
+        page.reread = true;
         drop(send);
-        page.recheck();
         page.take_in(&ctx);
-        page.ask_if_due(&ctx);
-        assert!(!page.recheck && page.reading.is_some());
+        assert!(page.reading.is_some() && !page.reread);
+    }
+
+    #[test]
+    fn a_failed_read_of_the_windows_apps_keeps_the_last_list() {
+        let ctx = egui::Context::default();
+        let slack = launch::WindowsApp {
+            name: "Slack".into(),
+            start: "com.squirrel.slack.slack_8yrtsj140pw4g!Slack".into(),
+        };
+        let (send, receive) = channel::<Starters>();
+        let mut page = Catalog {
+            apps: vec![slack.clone()],
+            reading: Some(receive),
+            ..Catalog::default()
+        };
+        send.send((Vec::new(), Vec::new(), None)).expect("sent");
+        page.take_in(&ctx);
+        assert_eq!(
+            page.apps,
+            vec![slack],
+            "Open kept when Windows could not list its apps"
+        );
+
+        let (send, receive) = channel::<Starters>();
+        page.reading = Some(receive);
+        send.send((Vec::new(), Vec::new(), Some(Vec::new())))
+            .expect("sent");
+        page.take_in(&ctx);
+        assert!(page.apps.is_empty(), "an app removed is gone from the list");
     }
 
     #[test]

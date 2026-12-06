@@ -208,18 +208,19 @@ pub struct WindowsApp {
 }
 
 /// The Windows apps installed for this person that can be started, read from Windows' package
-/// manager. Empty when Windows will not say.
-pub fn windows_apps() -> Vec<WindowsApp> {
-    crate::apps::list()
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|app| {
-            Some(WindowsApp {
-                name: app.title.clone().unwrap_or_else(|| app.name.clone()),
-                start: crate::apps::start(app)?,
+/// manager. `None` when Windows will not say.
+pub fn windows_apps() -> Option<Vec<WindowsApp>> {
+    let apps = crate::apps::list().ok()?;
+    Some(
+        apps.iter()
+            .filter_map(|app| {
+                Some(WindowsApp {
+                    name: app.title.clone().unwrap_or_else(|| app.name.clone()),
+                    start: crate::apps::start(app)?,
+                })
             })
-        })
-        .collect()
+            .collect(),
+    )
 }
 
 /// How the Windows app named exactly like a program known by any of `names` starts. Only an exact
