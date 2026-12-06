@@ -39,9 +39,11 @@ are Microsoft's documented commands and the features are Windows' own optional f
 Each logo is the icon the program's maker publishes on its own website or in its official source repository, made 256 pixels square by tools/fetch_logos.py. They are trademarks of their owners and are shown only to identify each program on the Catalog tab; FusionPC is not affiliated with or endorsed by any of them. Programs without a logo here show a category glyph.
 
 - `crates/app/assets/logos/7zip.7zip.png`: 7-Zip, from the icon in its installer, https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe
+- `crates/app/assets/logos/9NKSQGP7F2NH.png`: WhatsApp, from https://static.whatsapp.net/rsrc.php/y1/r/FJbTMJqMap7.svg
 - `crates/app/assets/logos/Adobe.Acrobat.Reader.64-bit.png`: Adobe Acrobat Reader, from https://www.adobe.com/favicon.ico
 - `crates/app/assets/logos/Amazon.Corretto.21.JDK.png`: Java JDK (Corretto 21), from https://github.com/corretto.png?size=460 (Amazon's Corretto team picture; Corretto has no logo of its own)
 - `crates/app/assets/logos/amir1376.ABDownloadManager.png`: AB Download Manager, from https://abdownloadmanager.com/assets/app_icon_simple-DyQVbx7O.svg
+- `crates/app/assets/logos/Anki.Anki.png`: Anki, from https://apps.ankiweb.net/logo.svg
 - `crates/app/assets/logos/Anthropic.Claude.png`: Claude, from https://claude.com/icon.svg
 - `crates/app/assets/logos/Anthropic.ClaudeCode.png`: Claude Code, from https://claude.com/icon.svg
 - `crates/app/assets/logos/AntibodySoftware.WizTree.png`: WizTree, from https://diskanalyzer.com/android-chrome-512x512.png
@@ -56,6 +58,7 @@ Each logo is the icon the program's maker publishes on its own website or in its
 - `crates/app/assets/logos/Audacity.Audacity.png`: Audacity, from https://www.audacityteam.org/favicon.svg
 - `crates/app/assets/logos/AutoHotkey.AutoHotkey.png`: AutoHotkey, from https://github.com/AutoHotkey.png?size=460
 - `crates/app/assets/logos/Bitwarden.Bitwarden.png`: Bitwarden, from https://raw.githubusercontent.com/bitwarden/clients/main/apps/desktop/resources/icon.png
+- `crates/app/assets/logos/BlenderFoundation.Blender.png`: Blender, from https://raw.githubusercontent.com/blender/blender/main/release/freedesktop/icons/scalable/apps/blender.svg
 - `crates/app/assets/logos/Brave.Brave.png`: Brave, from https://brave.com/static-assets/images/cropped-brave_appicon_release-192x192.png
 - `crates/app/assets/logos/Bruno.Bruno.png`: Bruno, from https://github.com/usebruno.png?size=460
 - `crates/app/assets/logos/calibre.calibre.png`: calibre, from https://calibre-ebook.com/favicon.ico
@@ -67,6 +70,7 @@ Each logo is the icon the program's maker publishes on its own website or in its
 - `crates/app/assets/logos/CrystalDewWorld.CrystalDiskMark.png`: CrystalDiskMark, from https://raw.githubusercontent.com/hiyohiyo/CrystalDiskMark/HEAD/res/DiskMark.ico
 - `crates/app/assets/logos/Deskflow.Deskflow.png`: Deskflow, from https://raw.githubusercontent.com/deskflow/deskflow/master/deploy/linux/org.deskflow.deskflow.png
 - `crates/app/assets/logos/Devolutions.UniGetUI.png`: UniGetUI, from https://devolutions.net/apple-touch-icon.png
+- `crates/app/assets/logos/DigitalScholar.Zotero.png`: Zotero, from https://github.com/zotero.png?size=460
 - `crates/app/assets/logos/Discord.Discord.png`: Discord, from https://cdn.prod.website-files.com/6257adef93867e50d84d30e2/6266bc493fb42d4e27bb8393_847541504914fd33810e70a0ea73177e.ico
 - `crates/app/assets/logos/Docker.DockerDesktop.png`: Docker Desktop, from https://www.docker.com/app/uploads/2024/02/cropped-docker-logo-favicon-192x192.png
 - `crates/app/assets/logos/dotPDN.PaintDotNet.png`: Paint.NET, from https://paint.net/apple-touch-icon.png
@@ -107,6 +111,7 @@ Each logo is the icon the program's maker publishes on its own website or in its
 - `crates/app/assets/logos/M2Team.NanaZip.png`: NanaZip, from https://raw.githubusercontent.com/M2Team/NanaZip/main/Assets/PackageAssets/Square150x150Logo.scale-150.png
 - `crates/app/assets/logos/Malwarebytes.AdwCleaner.png`: AdwCleaner, from https://www.malwarebytes.com/wp-content/uploads/sites/2/2026/10/app.png?w=192 (the Malwarebytes site icon; AdwCleaner is a Malwarebytes product)
 - `crates/app/assets/logos/Malwarebytes.Malwarebytes.png`: Malwarebytes, from https://www.malwarebytes.com/wp-content/uploads/sites/2/2026/10/app.png?w=192
+- `crates/app/assets/logos/Microsoft.DirectX.png`: DirectX End-User Runtime, from https://www.microsoft.com/favicon.ico?v2
 - `crates/app/assets/logos/Microsoft.DotNet.DesktopRuntime.8.png`: .NET Desktop Runtime 8, from https://dotnet.microsoft.com/apple-touch-icon.png
 - `crates/app/assets/logos/Microsoft.DotNet.DesktopRuntime.9.png`: .NET Desktop Runtime 9, from https://dotnet.microsoft.com/apple-touch-icon.png
 - `crates/app/assets/logos/Microsoft.OneDrive.png`: OneDrive, from https://res-1.cdn.office.net/files/fabric-cdn-prod_20230815.002/assets/brand-icons/product/svg/onedrive_48x1.svg

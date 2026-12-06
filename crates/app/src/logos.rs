@@ -7,6 +7,7 @@
 pub fn of(id: &str) -> Option<&'static [u8]> {
     Some(match id.to_lowercase().as_str() {
         "7zip.7zip" => include_bytes!("../assets/logos/7zip.7zip.png"),
+        "9nksqgp7f2nh" => include_bytes!("../assets/logos/9NKSQGP7F2NH.png"),
         "adobe.acrobat.reader.64-bit" => {
             include_bytes!("../assets/logos/Adobe.Acrobat.Reader.64-bit.png")
         }
@@ -14,6 +15,7 @@ pub fn of(id: &str) -> Option<&'static [u8]> {
         "amir1376.abdownloadmanager" => {
             include_bytes!("../assets/logos/amir1376.ABDownloadManager.png")
         }
+        "anki.anki" => include_bytes!("../assets/logos/Anki.Anki.png"),
         "anthropic.claude" => include_bytes!("../assets/logos/Anthropic.Claude.png"),
         "anthropic.claudecode" => include_bytes!("../assets/logos/Anthropic.ClaudeCode.png"),
         "antibodysoftware.wiztree" => {
@@ -40,6 +42,9 @@ pub fn of(id: &str) -> Option<&'static [u8]> {
         "audacity.audacity" => include_bytes!("../assets/logos/Audacity.Audacity.png"),
         "autohotkey.autohotkey" => include_bytes!("../assets/logos/AutoHotkey.AutoHotkey.png"),
         "bitwarden.bitwarden" => include_bytes!("../assets/logos/Bitwarden.Bitwarden.png"),
+        "blenderfoundation.blender" => {
+            include_bytes!("../assets/logos/BlenderFoundation.Blender.png")
+        }
         "brave.brave" => include_bytes!("../assets/logos/Brave.Brave.png"),
         "bruno.bruno" => include_bytes!("../assets/logos/Bruno.Bruno.png"),
         "calibre.calibre" => include_bytes!("../assets/logos/calibre.calibre.png"),
@@ -57,6 +62,7 @@ pub fn of(id: &str) -> Option<&'static [u8]> {
         }
         "deskflow.deskflow" => include_bytes!("../assets/logos/Deskflow.Deskflow.png"),
         "devolutions.unigetui" => include_bytes!("../assets/logos/Devolutions.UniGetUI.png"),
+        "digitalscholar.zotero" => include_bytes!("../assets/logos/DigitalScholar.Zotero.png"),
         "discord.discord" => include_bytes!("../assets/logos/Discord.Discord.png"),
         "docker.dockerdesktop" => include_bytes!("../assets/logos/Docker.DockerDesktop.png"),
         "dotpdn.paintdotnet" => include_bytes!("../assets/logos/dotPDN.PaintDotNet.png"),
@@ -111,6 +117,7 @@ pub fn of(id: &str) -> Option<&'static [u8]> {
         "malwarebytes.malwarebytes" => {
             include_bytes!("../assets/logos/Malwarebytes.Malwarebytes.png")
         }
+        "microsoft.directx" => include_bytes!("../assets/logos/Microsoft.DirectX.png"),
         "microsoft.dotnet.desktopruntime.8" => {
             include_bytes!("../assets/logos/Microsoft.DotNet.DesktopRuntime.8.png")
         }
@@ -223,7 +230,12 @@ mod tests {
                 found += 1;
             }
         }
-        assert_eq!(found, 135);
+        // Every bundled logo belongs to a catalog program.
+        let files = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/logos"))
+            .map(|dir| dir.count())
+            .unwrap_or(0);
+        assert_eq!(found, files);
+        assert_eq!(found, 140);
         assert!(of("No.Such.Program").is_none());
         // Every ArtCraft app in the catalog shows its own icon.
         for program in catalog

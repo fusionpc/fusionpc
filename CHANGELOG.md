@@ -54,6 +54,9 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
   Fresh PC already has), Gaming (GOG Galaxy, the runtimes many games need, MSI Afterburner) and Developer
   (GitHub CLI, uv, Docker Desktop; Windows Terminal is part of Windows 11). New: Creative, Privacy and safety
   (passwords kept only on this PC with KeePassXC), and Power user. A set still only selects its programs.
+- **Five programs in the Catalog**: WhatsApp (from the Microsoft Store), Blender, Zotero, Anki and the DirectX
+  runtime older games need. Fresh PC adds WhatsApp and Spotify, Gaming the DirectX runtime, Creative
+  Blender, and a new Student set has LibreOffice, Obsidian, Zotero, Anki, SumatraPDF and calibre.
 - **Three tweaks**: no suggested websites in Start; no Microsoft 365 Copilot setup screen; Edge without
   welcome screens or Rewards. **No delay for startup apps** also stops Windows waiting until it is idle.
 - **Junk files: build folders in your projects** (Developer tools, never selected for you): the `target`

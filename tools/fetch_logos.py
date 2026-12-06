@@ -166,7 +166,7 @@ GITHUB = {
     "proton.protonvpn": "ProtonVPN", "sharex.sharex": "ShareX", "spotify.spotify": "spotify",
     "sumatrapdf.sumatrapdf": "sumatrapdfreader", "thedocumentfoundation.libreoffice": "LibreOffice",
     "windirstat.windirstat": "windirstat", "zoom.zoom": "zoom", "openai.codex": "openai",
-    "amazon.corretto.21.jdk": "corretto",
+    "amazon.corretto.21.jdk": "corretto", "digitalscholar.zotero": "zotero",
 }
 
 
@@ -177,6 +177,7 @@ REPOSITORY = {
     "jamsoftware.treesize.free": ["https://www.jam-software.com/sites/default/files/2017-10/TreeSize.png"],
     "microsoft.visualstudio.community": ["https://visualstudio.microsoft.com/wp-content/uploads/2019/02/BrandVisualStudioWin2019-2.svg"],
     "gimp.gimp.3": [f"{GH}/GNOME/gimp/master/docs/Wilber.svg"],
+    "blenderfoundation.blender": [f"{GH}/blender/blender/main/release/freedesktop/icons/scalable/apps/blender.svg"],
     "joplin.joplin": [f"{GH}/laurent22/joplin/dev/Assets/JoplinIcon.svg"],
     "playnite.playnite": [f"{GH}/JosefNemec/Playnite/master/source/Playnite.DesktopApp/Themes/Desktop/Default/Images/applogo.png"],
     "rufus.rufus": [f"{GH}/pbatard/rufus/master/res/appstore/Images/Square150x150Logo.scale-400.png"],
