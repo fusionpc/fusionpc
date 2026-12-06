@@ -114,12 +114,15 @@ mod imp {
         };
         match result.ExtendedErrorCode() {
             Ok(code) if NOT_FOUND.contains(&code.0) => Err(super::NOT_ON_THIS_PC.into()),
-            Ok(code) if code.is_err() => Err(result
-                .ErrorText()
-                .map(|t| t.to_string_lossy())
-                .ok()
-                .filter(|t| !t.trim().is_empty())
-                .unwrap_or_else(|| code.message())),
+            Ok(code) if code.is_err() => {
+                let text = result
+                    .ErrorText()
+                    .map(|t| t.to_string_lossy())
+                    .ok()
+                    .filter(|t| !t.trim().is_empty())
+                    .unwrap_or_else(|| code.message());
+                Err(format!("{text} (0x{:08X})", code.0))
+            }
             _ => Ok(()),
         }
     }
@@ -187,9 +190,11 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn an_app_that_is_not_on_this_pc_cannot_be_registered_and_says_so() {
-        assert_eq!(
-            register_again("FusionPC.NoSuchApp_8wekyb3d8bbwe"),
-            Err(NOT_ON_THIS_PC.into())
+        // Windows 11 answers "not found"; Windows Server words it otherwise, with its own code.
+        let why = register_again("FusionPC.NoSuchApp_8wekyb3d8bbwe").expect_err("not there");
+        assert!(
+            why == NOT_ON_THIS_PC || why.contains("FusionPC.NoSuchApp_8wekyb3d8bbwe"),
+            "{why}"
         );
     }
 }

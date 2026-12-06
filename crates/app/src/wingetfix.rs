@@ -11,6 +11,10 @@ use crate::text::{Ink, Role, Text};
 use crate::theme::Theme;
 use crate::widgets::Button;
 
+/// The message's height: three lines of body text; a longer one scrolls inside it, so nothing
+/// under the row moves when the message changes.
+const MESSAGE_HEIGHT: f32 = 60.0;
+
 #[derive(Default)]
 pub struct WingetFix {
     running: Option<Receiver<Result<String, String>>>,
@@ -18,6 +22,12 @@ pub struct WingetFix {
 }
 
 impl WingetFix {
+    /// Whether a repair runs or has said something: the page keeps the row while so, also once
+    /// WinGet answers again.
+    pub fn active(&self) -> bool {
+        self.running.is_some() || self.said.is_some()
+    }
+
     /// The buttons and what the last repair said. True once, when a repair has just worked: the
     /// page asks WinGet again.
     pub fn show(&mut self, ui: &mut Ui, text: &mut Text, t: &Theme) -> bool {
@@ -28,6 +38,7 @@ impl WingetFix {
             worked = result.is_ok();
             self.said = Some(result);
             self.running = None;
+            ui.ctx().request_repaint();
         }
         let missing = matches!(&self.said, Some(Err(e)) if e == winget_repair::NOT_ON_THIS_PC);
         ui.add_space(8.0);
@@ -73,8 +84,26 @@ impl WingetFix {
             ),
         };
         ui.add_space(4.0);
-        text.label(ui, &line, Role::Body, Ink::new(color, ground), Some(wrap));
+        egui::ScrollArea::vertical()
+            .id_salt("winget-fix-message")
+            .max_height(MESSAGE_HEIGHT)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.set_min_height(MESSAGE_HEIGHT);
+                text.label(ui, &line, Role::Body, Ink::new(color, ground), Some(wrap));
+            });
         worked
+    }
+
+    /// A row whose repair has just ended with `result`, for tests.
+    #[cfg(test)]
+    pub fn ended(result: Result<String, String>) -> Self {
+        let (send, receive) = channel();
+        let _ = send.send(result);
+        WingetFix {
+            running: Some(receive),
+            said: None,
+        }
     }
 
     fn start(&mut self, ctx: &egui::Context) {

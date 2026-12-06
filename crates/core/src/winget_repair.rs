@@ -14,17 +14,28 @@ pub const STORE_PAGE: &str = "ms-windows-store://pdp/?ProductId=9NBLGGH4NNS1";
 pub const NOT_ON_THIS_PC: &str =
     "App Installer, which brings WinGet, is not on this PC. Get it from the Microsoft Store.";
 
+/// Said when FusionPC runs as administrator: the repair is for the account FusionPC runs as,
+/// which may not be the one signed in, and WinGet answers only at normal rights.
+pub const NOT_AS_ADMINISTRATOR: &str = "Repair WinGet works for the account it runs as. Open \
+     FusionPC without administrator rights, as the person whose WinGet does not work, and repair \
+     it there.";
+
 /// Registers App Installer again and checks that WinGet answers. What happened in plain words.
+/// Refused when FusionPC runs as administrator ([`NOT_AS_ADMINISTRATOR`]). Not undone: removing
+/// the registration again would take WinGet away from the account; the audit log records it.
 pub fn repair() -> Result<String, String> {
+    if fusionpc_win::is_elevated() == Some(true) {
+        return Err(NOT_AS_ADMINISTRATOR.into());
+    }
     let result = repair_with(&fusionpc_win::packages::register_again, &|| {
-        crate::winget::installed().map(|_| ())
+        fusionpc_win::winget::installed().map(|_| ())
     });
     crate::audit::record(
         crate::audit::Kind::Program,
         "repair",
         "WinGet (App Installer)",
         None,
-        Some("registered again for this account".into()),
+        Some("asked Windows to register App Installer again for this account".into()),
         result.as_ref().map(|_| ()).map_err(Clone::clone),
     );
     result

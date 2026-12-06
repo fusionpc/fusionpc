@@ -52,7 +52,7 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 - **Repair WinGet**: when WinGet is missing or stops answering, the Catalog and Updates tabs offer Repair
   WinGet (and `fusionpc-cli repair winget`), which registers App Installer, the app that brings WinGet, again
   for your account through Windows' package manager, without PowerShell or administrator rights. When App
-  Installer is not on the PC, it opens its Microsoft Store page.
+  Installer is not on the PC, Open in the Microsoft Store goes to its page.
 - **Catalog sets reworked, three new ones**: Fresh PC (Chrome, a password manager and Everything instead of
   Firefox, Thunderbird and Paint.NET), Work from home (ONLYOFFICE, notes, screenshots and remote help, nothing
   Fresh PC already has), Gaming (GOG Galaxy, the runtimes many games need, MSI Afterburner) and Developer

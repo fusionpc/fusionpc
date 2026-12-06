@@ -919,14 +919,15 @@ impl AppsPage {
             ink,
             Some(wrap),
         );
-        if self
+        // Once offered, the row stays (with what the repair said), so nothing under it moves.
+        let offered = self
             .updates
             .as_ref()
-            .is_some_and(updater::winget_may_need_repair)
-            && self.winget_fix.show(ui, text, t)
-        {
-            // WinGet answers again: ask it what has a newer version.
+            .is_some_and(updater::winget_may_need_repair);
+        if (offered || self.winget_fix.active()) && self.winget_fix.show(ui, text, t) {
+            // WinGet answers again: both tabs ask it again.
             self.updates = None;
+            self.catalog.winget_repaired();
         }
         // A row of its own, there whether or not FusionPC has a newer version, so nothing under it
         // moves when a check finds one.
@@ -1287,6 +1288,35 @@ mod tests {
             Action::AskLeftovers(q) | Action::AskInstall(q) => Some(q.title),
             _ => None,
         }
+    }
+
+    #[test]
+    fn repair_winget_shows_when_winget_fails_stays_put_and_refreshes_both_tabs() {
+        let place = |page: &mut AppsPage, label: &str| {
+            updates_button_places(page)
+                .into_iter()
+                .find(|(l, _)| l == label)
+                .map(|(_, top)| top)
+        };
+        // WinGet's refusal of an elevated FusionPC: no repair offered.
+        let mut page = AppsPage {
+            updates: Some(Err(
+                "WinGet does not answer programs running as administrator".into(),
+            )),
+            ..AppsPage::default()
+        };
+        assert_eq!(place(&mut page, "Repair WinGet"), None);
+        // WinGet missing: offered.
+        page.updates = Some(Err("WinGet is not installed".into()));
+        let before = place(&mut page, "Repair WinGet").expect("offered");
+        // A repair that worked: both tabs ask WinGet again, and the row stays where it was.
+        page.winget_fix = crate::wingetfix::WingetFix::ended(Ok("WinGet answers.".into()));
+        let after = place(&mut page, "Repair WinGet");
+        assert!(page.updates.is_none(), "Updates asks again");
+        assert!(page.catalog.rechecking(), "Catalog asks again");
+        assert_eq!(after, Some(before));
+        // Next frame, still asking WinGet: the row is still there, in the same place.
+        assert_eq!(place(&mut page, "Repair WinGet"), Some(before));
     }
 
     /// The buttons one frame of the Updates tab draws, as a screen reader hears them.
