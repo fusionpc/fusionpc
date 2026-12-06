@@ -267,12 +267,12 @@ The optional parts of Windows from a short reviewed list (.NET Framework 3.5, Wi
 
 ## Repair
 
-Four repairs for when something is not working, each with when to use it: repair Windows' own files (DISM and the system file check), reset Windows Update, reset the network, and set the clock right. They are Microsoft's own documented commands. A repair keeps going if you close FusionPC; the Repair page shows which step it is on and how far, and the last result in Windows' own words, also after FusionPC was closed and opened again. If Windows is already repairing its files on its own, the page says so.
+Four repairs for when something is not working, each with when to use it: repair Windows' own files (DISM and the system file check), reset Windows Update, reset the network, and set the clock right. They are Microsoft's own documented commands. A repair keeps going if you close FusionPC; the Repair page shows which step it is on and how far, and the last result in Windows' own words, also after FusionPC was closed and opened again. If Windows is already repairing its files on its own, the page says so. When WinGet stops working, Repair WinGet on the Catalog and Updates tabs (or the command line) registers App Installer, which brings WinGet, again for your account, from FusionPC run without administrator rights. When App Installer is not on the PC, select Open in the Microsoft Store (on the command line: open the Microsoft Store and install App Installer).
 
 - **It never:** Delete anything (Windows Update's download folders are renamed and kept), run anything off its fixed list of steps, or start without a second click.
 - **Undo:** Windows Update rebuilds its folders by itself; the old ones stay beside them. A network reset needs a restart, and a VPN may need setting up again, as the page says first.
-- **Command line:** `fusionpc-cli repair list|run <NAME> [--dry-run]`
-- **Administrator rights:** Yes.
+- **Command line:** `fusionpc-cli repair list|run <NAME> [--dry-run]|winget`
+- **Administrator rights:** Yes, except Repair WinGet.
 
 ## Restore points
 

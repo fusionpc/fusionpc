@@ -99,6 +99,7 @@ pub mod unzip;
 pub mod updatepage;
 pub mod updater;
 pub mod winget;
+pub mod winget_repair;
 pub mod wipe;
 
 #[cfg(test)]
