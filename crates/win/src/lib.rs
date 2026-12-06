@@ -1585,8 +1585,14 @@ mod imp {
         let first = shell_open_process_direct(file, parameters);
         // The refusal of `shell_open` (access denied, which can also come back as "cancelled",
         // 1223, once Windows has shown its own error), but Explorer cannot take arguments, so they
-        // go in a shortcut it opens. Any failed start of a file that is there gets this one try.
-        if first.is_err() && std::path::Path::new(file).exists() {
+        // go in a shortcut it opens. Only that refusal of a file that is there gets this one try:
+        // a file Windows cannot run (193) or a missing one stays an error, not a start.
+        let refused = first
+            .as_ref()
+            .err()
+            .and_then(io::Error::raw_os_error)
+            .is_some_and(|code| code == 5 || code == 1223);
+        if refused && std::path::Path::new(file).exists() {
             return start_by_shortcut(file, parameters).map(|()| None);
         }
         first
@@ -2185,6 +2191,24 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    #[allow(clippy::disallowed_methods)] // test-only cleanup of its own scratch folder
+    fn a_file_windows_cannot_run_is_an_error_not_a_start() {
+        let dir = std::env::temp_dir().join(format!("fusionpc-badexe-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let fake = dir.join("uninstall.exe");
+        let _ = std::fs::write(&fake, b"plain text, not a program");
+        let started = shell_open_process(&fake.display().to_string(), "/uninstall");
+        assert!(started.is_err(), "{started:?}");
+        // Missing: an error too, also through "Run as administrator" (Windows finds no file to
+        // ask about, so nothing is shown).
+        let missing = dir.join("missing.exe").display().to_string();
+        assert!(shell_open_process(&missing, "").is_err());
+        assert!(shell_open_process_as_admin(&missing, "").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_windows_app_counts_as_a_program_to_start_as_the_person() {
