@@ -373,6 +373,11 @@ fn main() -> ExitCode {
     // Everything this run changes goes to the audit log.
     // Tests set FUSIONPC_NO_EVENTS so they never write to the real Application log.
     fusionpc_core::audit::enable(std::env::var_os("FUSIONPC_NO_EVENTS").is_none());
+    // And FUSIONPC_SANDBOX so they never see or put back the PC's machine-wide backups, which are
+    // found through Windows, not the folders a test swaps (it can only hide them).
+    if std::env::var_os("FUSIONPC_SANDBOX").is_some() {
+        fusionpc_core::regclean::hide_machine_data();
+    }
     if fusionpc_win::is_elevated() == Some(true) {
         let _ =
             fusionpc_core::audit::register_event_source(&fusionpc_core::registry::SystemRegistry);

@@ -76,6 +76,7 @@ fn every_command_the_table_names_exists() {
             .env("LOCALAPPDATA", sandbox.join("localappdata"))
             .env("ProgramData", sandbox.join("programdata"))
             .env("FUSIONPC_NO_EVENTS", "1")
+            .env("FUSIONPC_SANDBOX", "1")
             .output()
             .expect("fusionpc runs");
         assert!(

@@ -997,10 +997,26 @@ fn unprotected_machine_entry() -> io::Error {
 
 // ----- the protected folder for backups of machine-wide entries -----
 
+/// Set in a test sandbox: this process has no machine-wide backup folder ([`hide_machine_data`]).
+static MACHINE_DATA_HIDDEN: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Leaves this process without the machine-wide backup folder, as if Windows would not say where
+/// ProgramData is: what a test sandbox asks for, so that no test lists, reads or puts back the
+/// PC's real backups. The folder is found through Windows, not the environment a sandbox changes;
+/// this switch can only take it away, never point it elsewhere, so it is safe to honour even
+/// with administrator rights.
+pub fn hide_machine_data() {
+    MACHINE_DATA_HIDDEN.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// `%ProgramData%\FusionPC\registry-backups`, where backups holding machine-wide entries are
 /// kept: only administrators and Windows may change it. `None` when Windows will not say where
-/// ProgramData is.
+/// ProgramData is, or in a test sandbox ([`hide_machine_data`]).
 pub fn machine_backup_dir() -> Option<PathBuf> {
+    if MACHINE_DATA_HIDDEN.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
     fusionpc_win::system::program_data_folder()
         .ok()
         .map(|data| data.join("FusionPC").join("registry-backups"))

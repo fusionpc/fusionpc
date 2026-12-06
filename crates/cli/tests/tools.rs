@@ -53,6 +53,8 @@ impl Sandbox {
             .env("USERPROFILE", self.dir.join("profile"))
             // No events in the real Application log from a test.
             .env("FUSIONPC_NO_EVENTS", "1")
+            // Nor the PC's machine-wide backups, found through Windows and not these folders.
+            .env("FUSIONPC_SANDBOX", "1")
             .stdin(Stdio::null());
         command
     }

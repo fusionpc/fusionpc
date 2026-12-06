@@ -100,6 +100,8 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 - Pages draw only with the app's own controls and the theme's colours, checked by clippy.
 - `tools/check_catalog.py` checks that every Catalog program can be installed: WinGet finds it in its
   source with an installer for the PC, and the download answers.
+- The command line's tests never see or put back the PC's machine-wide registry backups: a test sandbox
+  leaves FusionPC without that folder, which can only take it away, never point it elsewhere.
 - CodeRabbit reviews pull requests by the project's rules (`.coderabbit.yaml`).
 - The README's screenshots no longer have a black strip along their sides and bottom.
 - `fusionpc-cli.exe` has an 8 MB stack: clap 4.6.10 overflowed the default 1 MB in debug builds.
