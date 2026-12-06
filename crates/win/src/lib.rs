@@ -479,6 +479,14 @@ pub fn shell_open_process(file: &str, parameters: &str) -> io::Result<Option<Lau
     imp::shell_open_process(file, parameters)
 }
 
+/// Like [`shell_open_process`], through Windows' "Run as administrator": Windows asks the person
+/// first. For a program that needs administrator rights but does not ask for them itself (some
+/// uninstallers of programs installed for everyone end at once, reporting success, without them).
+/// A declined prompt is error 1223.
+pub fn shell_open_process_as_admin(file: &str, parameters: &str) -> io::Result<Option<Launched>> {
+    imp::shell_open_process_verb("runas", file, parameters)
+}
+
 /// Every running process as (its id, the id of the process that started it). A process whose
 /// starter has ended still names it, which is how the programs an uninstaller started in turn are
 /// followed.
@@ -1577,8 +1585,14 @@ mod imp {
         let first = shell_open_process_direct(file, parameters);
         // The refusal of `shell_open` (access denied, which can also come back as "cancelled",
         // 1223, once Windows has shown its own error), but Explorer cannot take arguments, so they
-        // go in a shortcut it opens. Any failed start of a file that is there gets this one try.
-        if first.is_err() && std::path::Path::new(file).exists() {
+        // go in a shortcut it opens. Only that refusal of a file that is there gets this one try:
+        // a file Windows cannot run (193) or a missing one stays an error, not a start.
+        let refused = first
+            .as_ref()
+            .err()
+            .and_then(io::Error::raw_os_error)
+            .is_some_and(|code| code == 5 || code == 1223);
+        if refused && std::path::Path::new(file).exists() {
             return start_by_shortcut(file, parameters).map(|()| None);
         }
         first
@@ -1588,12 +1602,20 @@ mod imp {
         file: &str,
         parameters: &str,
     ) -> io::Result<Option<super::Launched>> {
+        shell_open_process_verb("open", file, parameters)
+    }
+
+    pub fn shell_open_process_verb(
+        verb: &str,
+        file: &str,
+        parameters: &str,
+    ) -> io::Result<Option<super::Launched>> {
         use windows_sys::Win32::System::Threading::GetProcessId;
         use windows_sys::Win32::UI::Shell::{
             SEE_MASK_FLAG_NO_UI, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
         };
 
-        let verb = wide("open");
+        let verb = wide(verb);
         let file = wide(file);
         let params = wide(parameters);
         // SAFETY: all-zero is a valid SHELLEXECUTEINFOW (numbers and null pointers).
@@ -2108,6 +2130,14 @@ mod imp {
         unsupported()
     }
 
+    pub fn shell_open_process_verb(
+        _verb: &str,
+        _file: &str,
+        _parameters: &str,
+    ) -> io::Result<Option<super::Launched>> {
+        unsupported()
+    }
+
     pub fn exit_code(_handle: usize) -> Option<u32> {
         None
     }
@@ -2161,6 +2191,24 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    #[allow(clippy::disallowed_methods)] // test-only cleanup of its own scratch folder
+    fn a_file_windows_cannot_run_is_an_error_not_a_start() {
+        let dir = std::env::temp_dir().join(format!("fusionpc-badexe-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let fake = dir.join("uninstall.exe");
+        let _ = std::fs::write(&fake, b"plain text, not a program");
+        let started = shell_open_process(&fake.display().to_string(), "/uninstall");
+        assert!(started.is_err(), "{started:?}");
+        // Missing: an error too, also through "Run as administrator" (Windows finds no file to
+        // ask about, so nothing is shown).
+        let missing = dir.join("missing.exe").display().to_string();
+        assert!(shell_open_process(&missing, "").is_err());
+        assert!(shell_open_process_as_admin(&missing, "").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_windows_app_counts_as_a_program_to_start_as_the_person() {

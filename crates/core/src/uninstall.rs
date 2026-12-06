@@ -1317,13 +1317,57 @@ pub fn refused_in_words(error: &std::io::Error) -> String {
     format!("{why} (Windows code {code})")
 }
 
+/// Whether a program's uninstaller is started through Windows' "Run as administrator": a program
+/// installed for everyone, from a FusionPC without administrator rights. Its uninstaller needs them,
+/// and some (Zotero's) do not ask: started plainly they end at once, reporting success, and remove
+/// nothing. Elevated, or for a program installed just for the person, it starts as it is.
+pub fn asks_for_admin(program: &Program, elevated: Option<bool>) -> bool {
+    !program.per_user && elevated != Some(true)
+}
+
+/// Starts `file` with `arguments`, the uninstall command of `program`, the way
+/// [`asks_for_admin`] says.
+pub fn open_uninstaller(
+    program: &Program,
+    file: &str,
+    arguments: &str,
+) -> std::io::Result<Option<fusionpc_win::Launched>> {
+    open_uninstaller_with(
+        program,
+        file,
+        arguments,
+        fusionpc_win::is_elevated(),
+        &fusionpc_win::shell_open_process,
+        &fusionpc_win::shell_open_process_as_admin,
+    )
+}
+
+/// The way a program is started: `(file, arguments)` to the process, when Windows says which.
+type Launch<'a> = &'a dyn Fn(&str, &str) -> std::io::Result<Option<fusionpc_win::Launched>>;
+
+/// [`open_uninstaller`], with whether FusionPC is elevated and the two ways of starting passed in
+/// (`plain`, and `as_admin` through "Run as administrator"), so tests start nothing.
+fn open_uninstaller_with(
+    program: &Program,
+    file: &str,
+    arguments: &str,
+    elevated: Option<bool>,
+    plain: Launch<'_>,
+    as_admin: Launch<'_>,
+) -> std::io::Result<Option<fusionpc_win::Launched>> {
+    if asks_for_admin(program, elevated) {
+        as_admin(file, arguments)
+    } else {
+        plain(file, arguments)
+    }
+}
+
 /// Starts the program's own uninstaller, with prompts, and records that in the log. This opens
 /// another program. Returns the process that was started, when Windows says which.
 pub fn start(program: &Program) -> Result<Option<fusionpc_win::Launched>, String> {
     let (file, arguments) = command_for(program, false)
         .ok_or("this program did not register a usable uninstall command")?;
-    let started =
-        fusionpc_win::shell_open_process(&file, &arguments).map_err(|e| refused_in_words(&e));
+    let started = open_uninstaller(program, &file, &arguments).map_err(|e| refused_in_words(&e));
     record_start(
         program,
         &file,
@@ -1474,6 +1518,68 @@ pub fn icon_source(program: &Program, registered: &[(String, PathBuf)]) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_uninstaller_for_everyone_asks_for_administrator_rights_unless_fusionpc_has_them() {
+        let everyone = Program {
+            name: "Zotero".into(),
+            per_user: false,
+            ..Program::default()
+        };
+        let just_me = Program {
+            per_user: true,
+            ..everyone.clone()
+        };
+        // Zotero's uninstaller ends at once without them, reporting success: Windows must ask.
+        assert!(asks_for_admin(&everyone, Some(false)));
+        assert!(
+            asks_for_admin(&everyone, None),
+            "when Windows cannot say, it asks"
+        );
+        assert!(!asks_for_admin(&everyone, Some(true)), "already elevated");
+        assert!(
+            !asks_for_admin(&just_me, Some(false)),
+            "installed just for the person"
+        );
+        assert!(!asks_for_admin(&just_me, None));
+        // And the launcher follows: "Run as administrator" exactly when it asks, with the
+        // uninstaller's own file and arguments.
+        let used = std::cell::RefCell::new(Vec::new());
+        let plain = |file: &str, arguments: &str| {
+            used.borrow_mut().push(format!("plain {file} {arguments}"));
+            Ok(None)
+        };
+        let as_admin = |file: &str, arguments: &str| {
+            used.borrow_mut().push(format!("admin {file} {arguments}"));
+            Ok(None)
+        };
+        for (program, elevated) in [
+            (&everyone, Some(false)),
+            (&everyone, Some(true)),
+            (&just_me, Some(false)),
+            (&everyone, None),
+        ] {
+            open_uninstaller_with(program, "helper.exe", "/x", elevated, &plain, &as_admin)
+                .expect("started");
+        }
+        assert_eq!(
+            *used.borrow(),
+            [
+                "admin helper.exe /x",
+                "plain helper.exe /x",
+                "plain helper.exe /x",
+                "admin helper.exe /x"
+            ]
+        );
+        // A missing uninstaller is an error either way, and is said in plain words (on Windows).
+        #[cfg(windows)]
+        {
+            let missing = r"C:\FusionPC-no-such-folder\uninstall.exe";
+            let why = open_uninstaller(&just_me, missing, "").expect_err("missing");
+            assert!(refused_in_words(&why).contains("no longer where"), "{why}");
+            assert!(open_uninstaller(&everyone, missing, "").is_err());
+        }
+    }
     use crate::registry::Value;
     use crate::registry::fake::FakeRegistry;
     use crate::testutil::TempDir;

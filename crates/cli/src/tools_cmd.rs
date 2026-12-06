@@ -762,7 +762,9 @@ pub fn uninstall_program(name: &str, quiet: bool, force: bool) -> Result<(), Str
             program.name
         ),
     )?;
-    let started = fusionpc_win::shell_open(&file, &arguments).map_err(|e| e.to_string());
+    let started = uninstall::open_uninstaller(program, &file, &arguments)
+        .map(|_| ())
+        .map_err(|e| uninstall::refused_in_words(&e));
     uninstall::record_start(program, &file, &arguments, &started);
     started?;
     if let Some(path) = uninstall::log_path() {
