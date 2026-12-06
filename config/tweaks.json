@@ -1604,9 +1604,9 @@
       "id": "quiet-brave",
       "name": "Brave without Rewards, Wallet, VPN or Leo",
       "group": "Behaviour",
-      "risk": "safe",
+      "risk": "moderate",
       "description": "Turn off Brave's Rewards, crypto Wallet, VPN, Leo AI, News and Talk, and the usage reports it sends to Brave.",
-      "note": "Brave's private windows with Tor stay. Restart Brave to see a change. Needs administrator rights, because Windows protects policy settings.",
+      "note": "Anyone using Brave Wallet, Brave VPN or Leo loses them while this is on; switching it off brings them back. Brave's private windows with Tor stay. Restart Brave to see a change. Needs administrator rights, because Windows protects policy settings.",
       "needs_admin": true,
       "changes": [
         {

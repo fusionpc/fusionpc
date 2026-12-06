@@ -935,10 +935,10 @@ Skip Microsoft Edge's first-run welcome screens and hide Microsoft Rewards offer
 Turn off Brave's Rewards, crypto Wallet, VPN, Leo AI, News and Talk, and the usage reports it sends to Brave.
 
 - **Id:** `quiet-brave`
-- **Risk:** Safe
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
-- **Good to know:** Brave's private windows with Tor stay. Restart Brave to see a change. Needs administrator rights, because Windows protects policy settings.
+- **Good to know:** Anyone using Brave Wallet, Brave VPN or Leo loses them while this is on; switching it off brings them back. Brave's private windows with Tor stay. Restart Brave to see a change. Needs administrator rights, because Windows protects policy settings.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Policies\BraveSoftware\Brave` → `BraveRewardsDisabled` = 1 (number)
   - `HKEY_CURRENT_USER\Software\Policies\BraveSoftware\Brave` → `BraveWalletDisabled` = 1 (number)
