@@ -506,6 +506,15 @@ pub fn process_names() -> io::Result<Vec<(u32, String)>> {
         .collect())
 }
 
+/// Every running process whose program file Windows tells this account: (its id, its program's
+/// file name, its full path). Processes of other accounts, or protected ones, are left out.
+pub fn process_paths() -> io::Result<Vec<(u32, String, std::path::PathBuf)>> {
+    Ok(imp::processes()?
+        .into_iter()
+        .filter_map(|(pid, _, name)| imp::image_path(pid).map(|path| (pid, name, path)))
+        .collect())
+}
+
 /// Lets the programs this process starts from now on stop on Ctrl+C. Windows passes "ignore
 /// Ctrl+C" on from a process to the ones it starts, which would make [`send_ctrl_c`] do nothing to
 /// them; call this before starting a program that may need stopping. Returns whether it worked.
@@ -1645,6 +1654,36 @@ mod imp {
         Ok(Some(super::Launched { pid, handle }))
     }
 
+    pub fn image_path(pid: u32) -> Option<std::path::PathBuf> {
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+            QueryFullProcessImageNameW,
+        };
+        // SAFETY: a plain request for a handle that may only query; no pointers.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if process.is_null() {
+            return None;
+        }
+        let mut buffer = [0u16; 1024];
+        let mut length = buffer.len() as u32;
+        // SAFETY: `process` is a live handle; `buffer` holds `length` characters.
+        let ok = unsafe {
+            QueryFullProcessImageNameW(
+                process,
+                PROCESS_NAME_WIN32,
+                buffer.as_mut_ptr(),
+                &raw mut length,
+            )
+        };
+        // SAFETY: the handle came from OpenProcess above and is closed once.
+        unsafe { CloseHandle(process) };
+        if ok == 0 {
+            return None;
+        }
+        let path = String::from_utf16_lossy(buffer.get(..length as usize)?);
+        Some(std::path::PathBuf::from(path))
+    }
+
     pub fn processes() -> io::Result<Vec<(u32, u32, String)>> {
         use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
         use windows_sys::Win32::System::Diagnostics::ToolHelp::{
@@ -2146,6 +2185,10 @@ mod imp {
 
     pub fn processes() -> io::Result<Vec<(u32, u32, String)>> {
         unsupported()
+    }
+
+    pub fn image_path(_pid: u32) -> Option<std::path::PathBuf> {
+        None
     }
 
     pub fn allow_ctrl_c_in_children() -> bool {

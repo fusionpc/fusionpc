@@ -231,6 +231,14 @@ pub fn save_last_answer(path: &Path, answer: &OnPc) -> io::Result<()> {
 
 /// Updates one program by its package id. Minutes.
 pub fn upgrade(id: &str) -> io::Result<()> {
+    // The programs in the update's way are named first, as for a reviewed update; the name comes
+    // from WinGet's list of updates (none found: the update goes ahead as before).
+    let offered = list().unwrap_or_default();
+    if let Some(update) = offered.iter().find(|u| u.id.eq_ignore_ascii_case(id))
+        && let Some(why) = in_use(update)
+    {
+        return Err(io::Error::other(why));
+    }
     upgrade_with(id, &crate::winget::upgrade)
 }
 
@@ -239,9 +247,87 @@ pub fn upgrade(id: &str) -> io::Result<()> {
 /// before, so a version that came out since, or a catalog that changed, stops it. Minutes.
 pub fn upgrade_reviewed(update: &Update) -> io::Result<()> {
     upgrade_reviewed_with(update, &|| list().map_err(|e| e.to_string()), &|u| {
+        // A program that runs from the folder the update replaces makes its installer cancel
+        // (Git's, while Git Bash is open, ends with code 1 and says nothing more): say which one.
+        if let Some(why) = in_use(u) {
+            return Err(why);
+        }
         crate::winget::upgrade_to(&u.id, &u.available, &u.source)
     })
     .map_err(io::Error::other)
+}
+
+/// Why `update` cannot go ahead now: the programs running from the folder it is installed in.
+/// `None` when none run, or when the folder or the running programs cannot be told.
+fn in_use(update: &Update) -> Option<String> {
+    let programs =
+        crate::uninstall::list(&crate::registry::SystemRegistry, &crate::scan::system_env);
+    let folder = install_folder(&update.name, &programs)?;
+    let running = fusionpc_win::process_paths().ok()?;
+    in_use_message(
+        &update.name,
+        &running_from(&folder, &running, std::process::id()),
+    )
+}
+
+/// The folder a program WinGet names `name` is installed in, from its uninstall entry: the entry
+/// named the same, or that name and more ("7-Zip" is "7-Zip 26.06 (x64 edition)"). `None` when
+/// no entry, or entries in different folders, match.
+pub fn install_folder(name: &str, programs: &[crate::uninstall::Program]) -> Option<PathBuf> {
+    let name = name.trim().to_lowercase();
+    if name.is_empty() {
+        return None;
+    }
+    let mut folders = programs
+        .iter()
+        .filter(|p| {
+            let entry = p.name.trim().to_lowercase();
+            entry == name || entry.starts_with(&format!("{name} "))
+        })
+        .filter_map(|p| p.location.clone())
+        .filter(|l| !l.as_os_str().is_empty());
+    let first = folders.next()?;
+    let key = |p: &Path| p.to_string_lossy().trim_end_matches('\\').to_lowercase();
+    folders
+        .all(|other| key(&other) == key(&first))
+        .then_some(first)
+}
+
+/// The file names (`bash.exe`) of the programs in `running` (id, name, full path) that run from
+/// `folder` or a folder inside it, once each and sorted; `own` (this process) is left out.
+pub fn running_from(folder: &Path, running: &[(u32, String, PathBuf)], own: u32) -> Vec<String> {
+    let base = format!(
+        "{}\\",
+        folder
+            .to_string_lossy()
+            .trim_end_matches('\\')
+            .to_lowercase()
+    );
+    let mut names: Vec<String> = running
+        .iter()
+        .filter(|(pid, _, path)| {
+            *pid != own && path.to_string_lossy().to_lowercase().starts_with(&base)
+        })
+        .map(|(_, name, _)| name.clone())
+        .collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    names
+}
+
+/// What to tell the person when `users` run from the program's folder; `None` when none do.
+pub fn in_use_message(program: &str, users: &[String]) -> Option<String> {
+    let (last, rest) = users.split_last()?;
+    let named = if rest.is_empty() {
+        last.clone()
+    } else {
+        format!("{} and {last}", rest.join(", "))
+    };
+    let them = if rest.is_empty() { "it" } else { "them" };
+    Some(format!(
+        "{program} is in use by {named}, so its installer cannot replace its files. Close {them} \
+         and update again."
+    ))
 }
 
 /// `upgrade_reviewed`, with the listing and the updating passed in (so tests update nothing).
@@ -620,6 +706,84 @@ mod tests {
         assert_eq!(
             upgrade_reviewed_with(&reviewed, &|| Err("offline".into()), &|_| Ok(())),
             Err("offline".into())
+        );
+    }
+
+    #[test]
+    fn an_update_says_which_programs_keep_it_from_replacing_files() {
+        use crate::uninstall::Program;
+        let entry = |name: &str, location: Option<&str>| Program {
+            name: name.into(),
+            location: location.map(PathBuf::from),
+            ..Program::default()
+        };
+        let programs = vec![
+            entry("Git", Some(r"C:\Program Files\Git\")),
+            entry(
+                "7-Zip 26.06 (x64 edition)",
+                Some(r"C:\Program Files\7-Zip\"),
+            ),
+            entry("Gitter", Some(r"C:\Gitter")),
+            entry("No Folder", None),
+        ];
+        assert_eq!(
+            install_folder("Git", &programs),
+            Some(PathBuf::from(r"C:\Program Files\Git\"))
+        );
+        assert!(
+            install_folder("7-Zip", &programs).is_some(),
+            "the name and more"
+        );
+        assert_eq!(install_folder("No Folder", &programs), None);
+        assert_eq!(install_folder("Firefox", &programs), None);
+        assert_eq!(install_folder("", &programs), None);
+        // Two entries of the name in different folders: none is chosen.
+        let twice = vec![entry("Tool", Some(r"C:\A")), entry("Tool", Some(r"C:\B"))];
+        assert_eq!(install_folder("Tool", &twice), None);
+
+        let running = vec![
+            (
+                10,
+                "bash.exe".to_string(),
+                PathBuf::from(r"C:\Program Files\Git\usr\bin\bash.exe"),
+            ),
+            (
+                11,
+                "bash.exe".to_string(),
+                PathBuf::from(r"C:\PROGRAM FILES\GIT\bin\bash.exe"),
+            ),
+            (
+                12,
+                "git.exe".to_string(),
+                PathBuf::from(r"C:\Program Files\Git\cmd\git.exe"),
+            ),
+            (
+                13,
+                "gitk.exe".to_string(),
+                PathBuf::from(r"C:\Program Files\Gitter\gitk.exe"),
+            ),
+            (
+                14,
+                "fusionpc.exe".to_string(),
+                PathBuf::from(r"C:\Program Files\Git\fusionpc.exe"),
+            ),
+        ];
+        let folder = Path::new(r"C:\Program Files\Git\");
+        assert_eq!(running_from(folder, &running, 14), ["bash.exe", "git.exe"]);
+        assert!(running_from(Path::new(r"C:\Program Files\7-Zip"), &running, 0).is_empty());
+
+        assert_eq!(in_use_message("Git", &[]), None);
+        assert_eq!(
+            in_use_message("Git", &["bash.exe".into()]).as_deref(),
+            Some(
+                "Git is in use by bash.exe, so its installer cannot replace its files. Close it \
+                 and update again."
+            )
+        );
+        let three = ["a.exe".to_string(), "b.exe".into(), "c.exe".into()];
+        assert!(
+            in_use_message("Git", &three)
+                .is_some_and(|m| m.contains("a.exe, b.exe and c.exe") && m.contains("Close them"))
         );
     }
 
