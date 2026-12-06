@@ -24,12 +24,11 @@ pub const NOT_AS_ADMINISTRATOR: &str = "Repair WinGet works for the account it r
 /// Refused when FusionPC runs as administrator ([`NOT_AS_ADMINISTRATOR`]). Not undone: removing
 /// the registration again would take WinGet away from the account; the audit log records it.
 pub fn repair() -> Result<String, String> {
-    if fusionpc_win::is_elevated() == Some(true) {
-        return Err(NOT_AS_ADMINISTRATOR.into());
-    }
-    let result = repair_with(&fusionpc_win::packages::register_again, &|| {
-        fusionpc_win::winget::installed().map(|_| ())
-    });
+    let result = repair_as(
+        fusionpc_win::is_elevated(),
+        &fusionpc_win::packages::register_again,
+        &|| fusionpc_win::winget::installed().map(|_| ()),
+    );
     crate::audit::record(
         crate::audit::Kind::Program,
         "repair",
@@ -39,6 +38,18 @@ pub fn repair() -> Result<String, String> {
         result.as_ref().map(|_| ()).map_err(Clone::clone),
     );
     result
+}
+
+/// [`repair_with`], refused when `elevated` says FusionPC runs as administrator.
+fn repair_as(
+    elevated: Option<bool>,
+    register: &dyn Fn(&str) -> Result<(), String>,
+    check: &dyn Fn() -> Result<(), String>,
+) -> Result<String, String> {
+    if elevated == Some(true) {
+        return Err(NOT_AS_ADMINISTRATOR.into());
+    }
+    repair_with(register, check)
 }
 
 /// [`repair`], with the registration and the check passed in (so tests change nothing).
@@ -86,6 +97,28 @@ mod tests {
             "{still}"
         );
         assert!(still.contains("Microsoft Store"), "{still}");
+    }
+
+    #[test]
+    fn as_administrator_nothing_is_registered_or_asked() {
+        let touched = std::cell::Cell::new(false);
+        let register = |_: &str| {
+            touched.set(true);
+            Ok(())
+        };
+        let check = || {
+            touched.set(true);
+            Ok(())
+        };
+        assert_eq!(
+            repair_as(Some(true), &register, &check),
+            Err(NOT_AS_ADMINISTRATOR.into())
+        );
+        assert!(!touched.get());
+        // At normal rights, or when Windows cannot say, it goes ahead.
+        assert!(repair_as(Some(false), &register, &check).is_ok());
+        assert!(repair_as(None, &register, &check).is_ok());
+        assert!(touched.get());
     }
 
     #[test]

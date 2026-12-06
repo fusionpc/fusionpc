@@ -1317,6 +1317,18 @@ mod tests {
         assert_eq!(after, Some(before));
         // Next frame, still asking WinGet: the row is still there, in the same place.
         assert_eq!(place(&mut page, "Repair WinGet"), Some(before));
+
+        // App Installer not on the PC: nothing is asked again, and the Store button is there.
+        let mut page = AppsPage {
+            updates: Some(Err("WinGet is not installed".into())),
+            winget_fix: crate::wingetfix::WingetFix::ended(Err(
+                fusionpc_core::winget_repair::NOT_ON_THIS_PC.into(),
+            )),
+            ..AppsPage::default()
+        };
+        assert!(place(&mut page, "Open in the Microsoft Store").is_some());
+        assert!(page.updates.is_some(), "a failed repair asks nothing again");
+        assert!(!page.catalog.rechecking());
     }
 
     /// The buttons one frame of the Updates tab draws, as a screen reader hears them.
