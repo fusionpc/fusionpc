@@ -9,8 +9,10 @@ Run: python tools/check_catalog.py [--only <id> ...]
 """
 import concurrent.futures
 import json
+import re
 import subprocess
 import sys
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -19,26 +21,33 @@ CATALOG = ROOT / "config" / "programs.json"
 AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) FusionPC-catalog-check"
 
 
+INSTALLER_ENDS = (".exe", ".msi", ".msix", ".msixbundle", ".appx", ".appxbundle", ".zip")
+
+
 def show(program):
-    """What `winget show` says about the program in its source: (installer type, url) or a reason."""
+    """What `winget show` says about the program in its source: (installer type, url) or a reason.
+
+    WinGet words its output in the Windows display language, so nothing here reads its labels:
+    found is its exit code, and the installer is the one address that names an installer file.
+    """
     source = program.get("source", "winget")
-    out = subprocess.run(
-        ["winget", "show", "--id", program["id"], "--exact", "--source", source,
-         "--accept-source-agreements", "--disable-interactivity"],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180,
-    )
+    try:
+        out = subprocess.run(
+            ["winget", "show", "--id", program["id"], "--exact", "--source", source,
+             "--accept-source-agreements", "--disable-interactivity"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180,
+        )
+    except subprocess.TimeoutExpired:
+        return None, "WinGet did not answer within 3 minutes"
+    except OSError as e:
+        return None, f"WinGet could not be started: {e}"
     text = out.stdout
-    if out.returncode != 0 or "Found " not in text:
+    if out.returncode != 0:
         last = [line for line in text.splitlines() if line.strip()][-1:] or ["no answer"]
         return None, f"WinGet did not find it in {source}: {last[0].strip()}"
-    kind = url = None
-    for line in text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("Installer Type:"):
-            kind = stripped.split(":", 1)[1].strip()
-        elif stripped.startswith("Installer Url:"):
-            url = stripped.split(":", 1)[1].strip()
-    return (kind, url), None
+    urls = re.findall(r"https?://\S+", text)
+    installers = [u for u in urls if urllib.parse.urlparse(u).path.lower().endswith(INSTALLER_ENDS)]
+    return ("installer", installers[0] if installers else None), None
 
 
 def answers(url):
@@ -56,10 +65,13 @@ def answers(url):
 def check(program):
     found, why = show(program)
     if why:
+        # WinGet sometimes fails a query while others run; once more before it counts.
+        found, why = show(program)
+    if why:
         return False, why
     kind, url = found
     if program.get("source") == "msstore":
-        return True, f"Microsoft Store ({kind or 'msstore'})"
+        return True, "Microsoft Store"
     if not url:
         return False, "WinGet gives no installer for this PC"
     fine, status = answers(url)
