@@ -961,6 +961,7 @@ Stop Microsoft from switching classic Outlook to the new Outlook by itself, and 
 - **Good to know:** For Outlook from Microsoft 365 or Office. Restart Outlook to see a change. Needs administrator rights, because Windows protects policy settings.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Office\16.0\Outlook\Options\General` → `DoNewOutlookAutoMigration` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Office\16.0\Outlook\Preferences` → `NewOutlookMigrationUserSetting` = 0 (number)
   - `HKEY_CURRENT_USER\Software\Microsoft\Office\16.0\Outlook\Options\General` → `HideNewOutlookToggle` = 1 (number)
 
 ## Gaming

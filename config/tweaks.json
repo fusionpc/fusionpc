@@ -1682,6 +1682,12 @@
         },
         {
           "hive": "current_user",
+          "key": "Software\\Policies\\Microsoft\\Office\\16.0\\Outlook\\Preferences",
+          "name": "NewOutlookMigrationUserSetting",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
           "key": "Software\\Microsoft\\Office\\16.0\\Outlook\\Options\\General",
           "name": "HideNewOutlookToggle",
           "dword": 1
