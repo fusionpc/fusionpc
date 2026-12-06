@@ -35,6 +35,8 @@ pub struct RepairPage {
     icons: Vec<Option<TextureHandle>>,
     loading: Option<Receiver<(usize, ColorImage)>>,
     elevated: bool,
+    /// The places in `CLASSIC_TOOLS` of the tools this Windows has.
+    tools: Vec<usize>,
 }
 
 impl Default for RepairPage {
@@ -47,6 +49,9 @@ impl Default for RepairPage {
             icons: vec![None; CLASSIC_TOOLS.len()],
             loading: None,
             elevated: fusionpc_win::is_elevated() == Some(true),
+            tools: fusionpc_win::windows_folder()
+                .map(|w| repair::tools_here(&w.join("System32")))
+                .unwrap_or_default(),
         }
     }
 }
@@ -246,7 +251,10 @@ impl RepairPage {
             text.label(ui, "Windows\u{2019} own tools", Role::BodyStrong, ink, None);
             ui.add_space(8.0);
             ui.spacing_mut().item_spacing.y = row::SPACING;
-            for (index, (glyph, name, detail, target)) in CLASSIC_TOOLS.iter().enumerate() {
+            for &index in &self.tools {
+                let Some((glyph, name, detail, target)) = CLASSIC_TOOLS.get(index) else {
+                    continue;
+                };
                 let picture = self
                     .icons
                     .get(index)
