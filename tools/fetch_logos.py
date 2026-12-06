@@ -173,6 +173,17 @@ GITHUB = {
 # Logo files the maker publishes beyond its site's icon: in the project's own source repository, or
 # in the maker's own icon library. Raw file addresses; the largest of them and the other sources wins.
 GH = "https://raw.githubusercontent.com"
+# A program's own icon in its source repository, which beats every other source: the maker's site
+# icon is the company's logo (ArtCraft's apps all share getartcraft.com's), not the program's.
+OWN = {
+    f"artcraft.{name.replace('-', '')}": f"{GH}/storytold/{name}/main/assets/app-icon/{name}-1024.png"
+    for name in (
+        "photocraft", "filmcraft", "effectcraft", "texturecraft", "materialcraft", "cadcraft",
+        "wordcraft", "gridcraft", "deckcraft", "craft-anything", "lightcraft", "vectorcraft",
+        "designcraft", "pdfcraft", "soundcraft",
+    )
+}
+
 REPOSITORY = {
     "jamsoftware.treesize.free": ["https://www.jam-software.com/sites/default/files/2017-10/TreeSize.png"],
     "microsoft.visualstudio.community": ["https://visualstudio.microsoft.com/wp-content/uploads/2019/02/BrandVisualStudioWin2019-2.svg"],
@@ -404,6 +415,14 @@ def best_source(entry, homepage):
     if homepage and urllib.parse.urlparse(homepage).hostname not in ("github.com", "www.github.com"):
         icons = sorted(page_icons(homepage), key=lambda pair: -pair[1])
         candidates += [url for url, _ in icons[:6]]
+    own = OWN.get(entry["file"][:-4].lower())
+    if own:
+        try:
+            data, _, _ = get(own)
+            if measure(data) > 0:
+                return (own, data, measure(data))
+        except Exception:
+            pass
     best = None
     if entry["file"][:-4].lower() in INSTALLER:
         try:

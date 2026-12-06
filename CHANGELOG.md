@@ -66,6 +66,10 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
   Fresh PC already has), Gaming (GOG Galaxy, the runtimes many games need, MSI Afterburner) and Developer
   (GitHub CLI, uv, Docker Desktop; Windows Terminal is part of Windows 11). New: Creative, Privacy and safety
   (passwords kept only on this PC with KeePassXC), and Power user. A set still only selects its programs.
+- **Eleven more ArtCraft apps in the Catalog**: PhotoCraft, FilmCraft, EffectCraft, TextureCraft,
+  MaterialCraft, ArtCraft, WordCraft, GridCraft, DeckCraft, CADCraft and Craft Anything. The ArtCraft set now
+  holds the everyday ones (photos, drawing, layout, PDFs, sound, documents, spreadsheets, slides), and every
+  ArtCraft app shows its own icon instead of the ArtCraft logo.
 - **Five programs in the Catalog**: WhatsApp (from the Microsoft Store), Blender, Zotero, Anki and the DirectX
   runtime older games need. Fresh PC adds WhatsApp and Spotify, Gaming the DirectX runtime, Creative
   Blender, and a new Student set has LibreOffice, Obsidian, Zotero, Anki, SumatraPDF and calibre.
@@ -91,6 +95,8 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
   starting Explorer for it.
 - The build reads the icon path as UTF-8, so a folder name with accents builds.
 - Pages draw only with the app's own controls and the theme's colours, checked by clippy.
+- `tools/check_catalog.py` checks that every Catalog program can be installed: WinGet finds it in its
+  source with an installer for the PC, and the download answers.
 - CodeRabbit reviews pull requests by the project's rules (`.coderabbit.yaml`).
 - The README's screenshots no longer have a black strip along their sides and bottom.
 - `fusionpc-cli.exe` has an 8 MB stack: clap 4.6.10 overflowed the default 1 MB in debug builds.

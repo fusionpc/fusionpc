@@ -23,21 +23,32 @@ pub fn of(id: &str) -> Option<&'static [u8]> {
         }
         "anydesk.anydesk" => include_bytes!("../assets/logos/AnyDesk.AnyDesk.png"),
         "anysphere.cursor" => include_bytes!("../assets/logos/Anysphere.Cursor.png"),
+        "artcraft.artcraft" => include_bytes!("../assets/logos/ArtCraft.ArtCraft.png"),
+        "artcraft.cadcraft" => include_bytes!("../assets/logos/ArtCraft.CadCraft.png"),
+        "artcraft.craftanything" => include_bytes!("../assets/logos/ArtCraft.CraftAnything.png"),
+        "artcraft.deckcraft" => include_bytes!("../assets/logos/ArtCraft.DeckCraft.png"),
         "artcraft.designcraft" => {
             include_bytes!("../assets/logos/ArtCraft.DesignCraft.png")
         }
+        "artcraft.effectcraft" => include_bytes!("../assets/logos/ArtCraft.EffectCraft.png"),
+        "artcraft.filmcraft" => include_bytes!("../assets/logos/ArtCraft.FilmCraft.png"),
+        "artcraft.gridcraft" => include_bytes!("../assets/logos/ArtCraft.GridCraft.png"),
         "artcraft.lightcraft" => {
             include_bytes!("../assets/logos/ArtCraft.LightCraft.png")
         }
+        "artcraft.materialcraft" => include_bytes!("../assets/logos/ArtCraft.MaterialCraft.png"),
         "artcraft.pdfcraft" => {
             include_bytes!("../assets/logos/ArtCraft.PdfCraft.png")
         }
+        "artcraft.photocraft" => include_bytes!("../assets/logos/ArtCraft.PhotoCraft.png"),
         "artcraft.soundcraft" => {
             include_bytes!("../assets/logos/ArtCraft.SoundCraft.png")
         }
+        "artcraft.texturecraft" => include_bytes!("../assets/logos/ArtCraft.TextureCraft.png"),
         "artcraft.vectorcraft" => {
             include_bytes!("../assets/logos/ArtCraft.VectorCraft.png")
         }
+        "artcraft.wordcraft" => include_bytes!("../assets/logos/ArtCraft.WordCraft.png"),
         "astral-sh.uv" => include_bytes!("../assets/logos/astral-sh.uv.png"),
         "audacity.audacity" => include_bytes!("../assets/logos/Audacity.Audacity.png"),
         "autohotkey.autohotkey" => include_bytes!("../assets/logos/AutoHotkey.AutoHotkey.png"),
@@ -235,7 +246,7 @@ mod tests {
             .map(|dir| dir.count())
             .unwrap_or(0);
         assert_eq!(found, files);
-        assert_eq!(found, 140);
+        assert_eq!(found, 151);
         assert!(of("No.Such.Program").is_none());
         // Every ArtCraft app in the catalog shows its own icon.
         for program in catalog
