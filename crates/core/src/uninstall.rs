@@ -1317,13 +1317,34 @@ pub fn refused_in_words(error: &std::io::Error) -> String {
     format!("{why} (Windows code {code})")
 }
 
+/// Whether a program's uninstaller is started through Windows' "Run as administrator": a program
+/// installed for everyone, from a FusionPC without administrator rights. Its uninstaller needs them,
+/// and some (Zotero's) do not ask: started plainly they end at once, reporting success, and remove
+/// nothing. Elevated, or for a program installed just for the person, it starts as it is.
+pub fn asks_for_admin(program: &Program, elevated: Option<bool>) -> bool {
+    !program.per_user && elevated != Some(true)
+}
+
+/// Starts `file` with `arguments`, the uninstall command of `program`, the way
+/// [`asks_for_admin`] says.
+pub fn open_uninstaller(
+    program: &Program,
+    file: &str,
+    arguments: &str,
+) -> std::io::Result<Option<fusionpc_win::Launched>> {
+    if asks_for_admin(program, fusionpc_win::is_elevated()) {
+        fusionpc_win::shell_open_process_as_admin(file, arguments)
+    } else {
+        fusionpc_win::shell_open_process(file, arguments)
+    }
+}
+
 /// Starts the program's own uninstaller, with prompts, and records that in the log. This opens
 /// another program. Returns the process that was started, when Windows says which.
 pub fn start(program: &Program) -> Result<Option<fusionpc_win::Launched>, String> {
     let (file, arguments) = command_for(program, false)
         .ok_or("this program did not register a usable uninstall command")?;
-    let started =
-        fusionpc_win::shell_open_process(&file, &arguments).map_err(|e| refused_in_words(&e));
+    let started = open_uninstaller(program, &file, &arguments).map_err(|e| refused_in_words(&e));
     record_start(
         program,
         &file,
@@ -1474,6 +1495,31 @@ pub fn icon_source(program: &Program, registered: &[(String, PathBuf)]) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_uninstaller_for_everyone_asks_for_administrator_rights_unless_fusionpc_has_them() {
+        let everyone = Program {
+            name: "Zotero".into(),
+            per_user: false,
+            ..Program::default()
+        };
+        let just_me = Program {
+            per_user: true,
+            ..everyone.clone()
+        };
+        // Zotero's uninstaller ends at once without them, reporting success: Windows must ask.
+        assert!(asks_for_admin(&everyone, Some(false)));
+        assert!(
+            asks_for_admin(&everyone, None),
+            "when Windows cannot say, it asks"
+        );
+        assert!(!asks_for_admin(&everyone, Some(true)), "already elevated");
+        assert!(
+            !asks_for_admin(&just_me, Some(false)),
+            "installed just for the person"
+        );
+        assert!(!asks_for_admin(&just_me, None));
+    }
     use crate::registry::Value;
     use crate::registry::fake::FakeRegistry;
     use crate::testutil::TempDir;

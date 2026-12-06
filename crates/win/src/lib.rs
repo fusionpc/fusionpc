@@ -479,6 +479,14 @@ pub fn shell_open_process(file: &str, parameters: &str) -> io::Result<Option<Lau
     imp::shell_open_process(file, parameters)
 }
 
+/// Like [`shell_open_process`], through Windows' "Run as administrator": Windows asks the person
+/// first. For a program that needs administrator rights but does not ask for them itself (some
+/// uninstallers of programs installed for everyone end at once, reporting success, without them).
+/// A declined prompt is error 1223.
+pub fn shell_open_process_as_admin(file: &str, parameters: &str) -> io::Result<Option<Launched>> {
+    imp::shell_open_process_verb("runas", file, parameters)
+}
+
 /// Every running process as (its id, the id of the process that started it). A process whose
 /// starter has ended still names it, which is how the programs an uninstaller started in turn are
 /// followed.
@@ -1588,12 +1596,20 @@ mod imp {
         file: &str,
         parameters: &str,
     ) -> io::Result<Option<super::Launched>> {
+        shell_open_process_verb("open", file, parameters)
+    }
+
+    pub fn shell_open_process_verb(
+        verb: &str,
+        file: &str,
+        parameters: &str,
+    ) -> io::Result<Option<super::Launched>> {
         use windows_sys::Win32::System::Threading::GetProcessId;
         use windows_sys::Win32::UI::Shell::{
             SEE_MASK_FLAG_NO_UI, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
         };
 
-        let verb = wide("open");
+        let verb = wide(verb);
         let file = wide(file);
         let params = wide(parameters);
         // SAFETY: all-zero is a valid SHELLEXECUTEINFOW (numbers and null pointers).
@@ -2102,6 +2118,14 @@ mod imp {
     }
 
     pub fn shell_open_process(
+        _file: &str,
+        _parameters: &str,
+    ) -> io::Result<Option<super::Launched>> {
+        unsupported()
+    }
+
+    pub fn shell_open_process_verb(
+        _verb: &str,
         _file: &str,
         _parameters: &str,
     ) -> io::Result<Option<super::Launched>> {
