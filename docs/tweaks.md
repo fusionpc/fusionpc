@@ -304,6 +304,17 @@ Remove the Widgets board (news, weather, stocks) and its button from the taskbar
 - **Registry values it sets:**
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Dsh` → `AllowNewsAndInterests` = 0 (number)
 
+### Battery percentage on the taskbar
+
+Show how full the battery is, in percent, beside the battery icon on the taskbar.
+
+- **Id:** `battery-percentage`
+- **Risk:** Cosmetic
+- **Applies to:** Windows build 26100 and newer
+- **Good to know:** Only on a PC with a battery, and only on Windows 11 versions that have the option.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `IsBatteryPercentageEnabled` = 1 (number)
+
 ### No badges on taskbar buttons
 
 Stop apps from putting counters and dots on their taskbar buttons (unread mail and the like).
@@ -918,6 +929,40 @@ Skip Microsoft Edge's first-run welcome screens and hide Microsoft Rewards offer
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `HideFirstRunExperience` = 1 (number)
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `ShowMicrosoftRewards` = 0 (number)
+
+### Brave without Rewards, Wallet, VPN or Leo
+
+Turn off Brave's Rewards, crypto Wallet, VPN, Leo AI, News and Talk, and the usage reports it sends to Brave.
+
+- **Id:** `quiet-brave`
+- **Risk:** Moderate
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** Anyone using Brave Wallet, Brave VPN or Leo loses them while this is on; switching it off brings them back. Brave's private windows with Tor stay. Restart Brave to see a change. Needs administrator rights, because Windows protects policy settings.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Policies\BraveSoftware\Brave` → `BraveRewardsDisabled` = 1 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\BraveSoftware\Brave` → `BraveWalletDisabled` = 1 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\BraveSoftware\Brave` → `BraveVPNDisabled` = 1 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\BraveSoftware\Brave` → `BraveAIChatEnabled` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\BraveSoftware\Brave` → `BraveNewsDisabled` = 1 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\BraveSoftware\Brave` → `BraveTalkDisabled` = 1 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\BraveSoftware\Brave` → `BraveStatsPingEnabled` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\BraveSoftware\Brave` → `BraveP3AEnabled` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\BraveSoftware\Brave` → `MetricsReportingEnabled` = 0 (number)
+
+### Keep the classic Outlook
+
+Stop Microsoft from switching classic Outlook to the new Outlook by itself, and hide the Try the new Outlook switch.
+
+- **Id:** `keep-classic-outlook`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** For Outlook from Microsoft 365 or Office. Restart Outlook to see a change. Needs administrator rights, because Windows protects policy settings.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Office\16.0\Outlook\Options\General` → `DoNewOutlookAutoMigration` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Office\16.0\Outlook\Preferences` → `NewOutlookMigrationUserSetting` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Microsoft\Office\16.0\Outlook\Options\General` → `HideNewOutlookToggle` = 1 (number)
 
 ## Gaming
 

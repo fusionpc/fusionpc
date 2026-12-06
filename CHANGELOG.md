@@ -69,6 +69,9 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 - **Five programs in the Catalog**: WhatsApp (from the Microsoft Store), Blender, Zotero, Anki and the DirectX
   runtime older games need. Fresh PC adds WhatsApp and Spotify, Gaming the DirectX runtime, Creative
   Blender, and a new Student set has LibreOffice, Obsidian, Zotero, Anki, SumatraPDF and calibre.
+- **Three more tweaks**: battery percentage on the taskbar; keep the classic Outlook (Microsoft no longer
+  switches it to the new Outlook by itself); Brave without Rewards, Wallet, VPN, Leo, News, Talk or usage
+  reports.
 - **Three tweaks**: no suggested websites in Start; no Microsoft 365 Copilot setup screen; Edge without
   welcome screens or Rewards. **No delay for startup apps** also stops Windows waiting until it is idle.
 - **Junk files: build folders in your projects** (Developer tools, never selected for you): the `target`
