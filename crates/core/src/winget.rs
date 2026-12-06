@@ -176,11 +176,21 @@ fn update_for_everyone(id: &str, version: &str, catalog: &str) -> Result<(), Str
     crate::msi_update::install_for_everyone(&package, version)
 }
 
+/// Where the helper makes its download folders: FusionPC's folder in this person's temporary
+/// folder.
+fn downloads_base() -> PathBuf {
+    std::env::temp_dir().join("FusionPC")
+}
+
 /// Whether `path` is a file in a download folder the helper makes ([`download_folder`]).
 fn in_download_folder(path: &Path) -> bool {
-    let base = std::env::temp_dir().join("FusionPC");
+    in_download_folder_of(&downloads_base(), path)
+}
+
+/// [`in_download_folder`], for download folders in `base`.
+fn in_download_folder_of(base: &Path, path: &Path) -> bool {
     path.parent()
-        .filter(|folder| folder.parent() == Some(base.as_path()))
+        .filter(|folder| folder.parent() == Some(base))
         .and_then(|folder| folder.file_name())
         .is_some_and(|name| name.to_string_lossy().starts_with("download-"))
 }
@@ -192,9 +202,13 @@ const STALE_DOWNLOAD: std::time::Duration = std::time::Duration::from_secs(24 * 
 /// A new, empty folder for one download, in this person's temporary folder. Called by the helper
 /// at normal rights, which first clears the download folders it made more than a day ago.
 fn download_folder() -> io::Result<PathBuf> {
-    let base = std::env::temp_dir().join("FusionPC");
-    std::fs::create_dir_all(&base)?;
-    clear_stale_downloads(&base, std::time::SystemTime::now());
+    download_folder_in(&downloads_base())
+}
+
+/// [`download_folder`], in `base`.
+fn download_folder_in(base: &Path) -> io::Result<PathBuf> {
+    std::fs::create_dir_all(base)?;
+    clear_stale_downloads(base, std::time::SystemTime::now());
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -217,8 +231,8 @@ fn clear_stale_downloads(base: &Path, now: std::time::SystemTime) {
             .ok()
             .and_then(|changed| now.duration_since(changed).ok())
             .is_some_and(|age| age > STALE_DOWNLOAD);
-        if stale && path.parent() == Some(base) {
-            remove_download(&path);
+        if stale {
+            remove_download_in(base, &path);
         }
     }
 }
@@ -227,7 +241,12 @@ fn clear_stale_downloads(base: &Path, now: std::time::SystemTime) {
 /// one [`in_download_folder`] accepts, through [`crate::delete`], which never follows a link.
 /// Only at normal rights.
 fn remove_download(folder: &Path) {
-    if !elevated() && in_download_folder(&folder.join("x")) {
+    remove_download_in(&downloads_base(), folder);
+}
+
+/// [`remove_download`], for a download folder in `base`.
+fn remove_download_in(base: &Path, folder: &Path) {
+    if !elevated() && in_download_folder_of(base, &folder.join("x")) {
         let _ = crate::delete::delete_path(folder, &std::sync::atomic::AtomicBool::new(false));
     }
 }
@@ -428,14 +447,16 @@ mod tests {
         // A folder the helper makes is one it accepts. Another update's fresh download is kept;
         // a day-old one is cleared at normal rights, with what is in it, and as administrator
         // nothing in the person's folders is removed.
-        let folder = download_folder().expect("made");
+        // In a folder of the test's own, so no real download is touched.
+        let own = TempDir::new();
+        let base = own.path();
+        let folder = download_folder_in(base).expect("made");
         std::fs::write(folder.join("p.msi"), b"x").expect("written");
-        assert!(in_download_folder(&folder.join("p.msi")));
-        let next = download_folder().expect("made");
+        assert!(in_download_folder_of(base, &folder.join("p.msi")));
+        let next = download_folder_in(base).expect("made");
         assert!(folder.exists(), "another update's download is kept");
-        let base = folder.parent().expect("base").to_path_buf();
         let later = std::time::SystemTime::now() + STALE_DOWNLOAD * 2;
-        clear_stale_downloads(&base, later);
+        clear_stale_downloads(base, later);
         assert_eq!(folder.exists(), elevated());
         assert_eq!(next.exists(), elevated());
     }

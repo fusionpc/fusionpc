@@ -727,8 +727,8 @@ mod tests {
         let _ = std::fs::create_dir_all(&dir);
         assert!(download_msi("FusionPC.No.Such.Program", "1.0", "", &dir).is_err());
         assert_eq!(std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0), 0);
-        #[allow(clippy::disallowed_methods)] // test-only cleanup of its own scratch folder
-        let _ = std::fs::remove_dir_all(&dir);
+        #[allow(clippy::disallowed_methods)] // test-only removal of its own empty scratch folder
+        let _ = std::fs::remove_dir(&dir);
     }
 
     #[test]
