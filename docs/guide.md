@@ -179,10 +179,10 @@ Lists the extensions installed in Chrome, Edge, Brave and Firefox, whether each 
 
 Shows programs that have a newer version and where it comes from, and updates them one at a time through Windows Package Manager (winget) when it is installed, with a result for each. Update all takes every one but the Microsoft Store's apps, which the Store updates itself, and names each program before it starts.
 
-- **It never:** Download or run an installer itself, update anything you did not ask for, or use any source besides winget's own and, for a Store app you select yourself, the Microsoft Store's.
+- **It never:** Download an installer itself, run one except the one exception under administrator rights below, update anything you did not ask for, or use any source besides winget's own and, for a Store app you select yourself, the Microsoft Store's.
 - **Undo:** An update is the program's own installer; uninstall or reinstall an older version from the program's maker if needed.
 - **Command line:** `fusionpc-cli updates list|apply <ID>|apply --all`
-- **Administrator rights:** Some updates ask for it themselves.
+- **Administrator rights:** Some updates ask for it themselves. When FusionPC runs as administrator and an update of a program installed for everyone fails, FusionPC runs that update's Windows Installer package for everyone itself, but only the version you reviewed, newer than the one installed and signed by the same maker; otherwise it shows the command to run as administrator. If Windows needs a restart to finish, it says so.
 
 ## Game profile
 
