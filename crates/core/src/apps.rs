@@ -533,12 +533,17 @@ fn read_png(file: &std::path::Path) -> Option<Vec<u8>> {
 /// The name a manifest gives its package (`<Properties><DisplayName>`), when it is plain text.
 /// A name kept in the package's resources (`ms-resource:...`) or an empty one gives `None`.
 pub fn name_in_manifest(manifest: &str) -> Option<String> {
+    display_name(manifest).filter(|name| !name.to_lowercase().starts_with("ms-resource:"))
+}
+
+/// What `<Properties><DisplayName>` holds, plain text or an `ms-resource:` reference.
+fn display_name(manifest: &str) -> Option<String> {
     let properties = manifest.split_once("<Properties>")?.1;
     let properties = properties.split("</Properties>").next()?;
     let start = properties.find("<DisplayName>")? + "<DisplayName>".len();
     let end = properties.get(start..)?.find("</DisplayName>")? + start;
     let name = properties.get(start..end)?.trim();
-    if name.is_empty() || name.to_lowercase().starts_with("ms-resource:") {
+    if name.is_empty() {
         return None;
     }
     let name = name
@@ -550,9 +555,48 @@ pub fn name_in_manifest(manifest: &str) -> Option<String> {
     Some(name)
 }
 
+/// The indirect string Windows reads a package's `ms-resource:` name from
+/// (`@{<full name>?ms-resource://<name>/Resources/AppName}`), the way the Start menu does. `None`
+/// for a name that is not a resource reference.
+fn resource_source(display: &str, name: &str, full_name: &str) -> Option<String> {
+    let prefix = display.get(..12)?;
+    if !prefix.eq_ignore_ascii_case("ms-resource:") {
+        return None;
+    }
+    let rest = display.get(12..)?;
+    let uri = if let Some(path) = rest.strip_prefix("///") {
+        // No package named: the package's own.
+        format!("ms-resource://{name}/{path}")
+    } else if rest.starts_with("//") {
+        format!("ms-resource:{rest}")
+    } else if rest.starts_with('/') {
+        format!("ms-resource://{name}{rest}")
+    } else if rest.contains('/') {
+        format!("ms-resource://{name}/{rest}")
+    } else {
+        format!("ms-resource://{name}/Resources/{rest}")
+    };
+    Some(format!("@{{{full_name}?{uri}}}"))
+}
+
 /// The name in the manifest in an app's package folder, if it has a plain one.
 pub fn title(install_location: &std::path::Path) -> Option<String> {
     name_in_manifest(&std::fs::read_to_string(install_location.join("AppxManifest.xml")).ok()?)
+}
+
+/// The name people see for a package, from its `manifest`: plain text as it is, a name kept in the
+/// package's resources looked up with `resolve` (Windows' indirect strings).
+fn title_from(
+    manifest: &str,
+    name: &str,
+    full_name: &str,
+    resolve: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    let display = display_name(manifest)?;
+    match resource_source(&display, name, full_name) {
+        Some(source) => resolve(&source).filter(|text| !text.trim().is_empty()),
+        None => Some(display),
+    }
 }
 
 /// The Windows apps installed for the current person, from Windows' package manager, with the
@@ -562,10 +606,17 @@ pub fn list() -> io::Result<Vec<App>> {
         .map(describe)
         .map_err(|why| io::Error::other(format!("Windows said: {why}")))?;
     for app in &mut apps {
-        app.title = app
-            .install_location
-            .as_deref()
-            .and_then(|folder| title(std::path::Path::new(folder)));
+        let manifest = app.install_location.as_deref().and_then(|folder| {
+            std::fs::read_to_string(std::path::Path::new(folder).join("AppxManifest.xml")).ok()
+        });
+        app.title = manifest.and_then(|manifest| {
+            title_from(
+                &manifest,
+                &app.name,
+                &app.full_name,
+                &fusionpc_win::text::indirect,
+            )
+        });
     }
     Ok(apps)
 }
@@ -786,6 +837,43 @@ mod tests {
             Some("Logo.png")
         );
         assert_eq!(best_logo_file("Missing.png", &files), None);
+    }
+
+    #[test]
+    fn a_name_kept_in_the_package_resources_is_looked_up_like_the_start_menu_does() {
+        let full = "MSTeams_25.1.0.0_x64__8wekyb3d8bbwe";
+        let resolve = |source: &str| {
+            (source
+                == "@{MSTeams_25.1.0.0_x64__8wekyb3d8bbwe?ms-resource://MSTeams/Resources/AppName}")
+                .then(|| "Microsoft Teams".to_string())
+        };
+        let manifest = "<Properties><DisplayName>ms-resource:AppName</DisplayName></Properties>";
+        assert_eq!(
+            title_from(manifest, "MSTeams", full, &resolve).as_deref(),
+            Some("Microsoft Teams")
+        );
+        // A plain name is used as it is, without asking Windows.
+        let plain = "<Properties><DisplayName>Slack</DisplayName></Properties>";
+        assert_eq!(
+            title_from(plain, "Slack", full, &|_| None).as_deref(),
+            Some("Slack")
+        );
+        // A name Windows cannot find gives none, not the reference itself.
+        assert_eq!(title_from(manifest, "MSTeams", full, &|_| None), None);
+        // The other shapes a reference takes.
+        assert_eq!(
+            resource_source("ms-resource:///Resources/Title", "P", "P_1"),
+            Some("@{P_1?ms-resource://P/Resources/Title}".into())
+        );
+        assert_eq!(
+            resource_source("ms-resource://Other/Strings/Name", "P", "P_1"),
+            Some("@{P_1?ms-resource://Other/Strings/Name}".into())
+        );
+        assert_eq!(
+            resource_source("MS-RESOURCE:Strings/Name", "P", "P_1"),
+            Some("@{P_1?ms-resource://P/Strings/Name}".into())
+        );
+        assert_eq!(resource_source("Slack", "P", "P_1"), None);
     }
 
     #[test]
