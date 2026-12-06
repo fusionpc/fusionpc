@@ -159,6 +159,8 @@ pub struct AppsPage {
     /// What WinGet said has a newer version; `None` while it is asked.
     updates: Option<Result<Vec<Update>, String>>,
     asking: Option<Receiver<Result<Vec<Update>, String>>>,
+    /// Repair WinGet, offered when WinGet did not answer.
+    winget_fix: crate::wingetfix::WingetFix,
     picked: BTreeSet<String>,
     /// An update run: what it says, how many it has, the one updating now, what each did.
     run: Option<(Receiver<Run>, usize)>,
@@ -917,6 +919,16 @@ impl AppsPage {
             ink,
             Some(wrap),
         );
+        // Once offered, the row stays (with what the repair said), so nothing under it moves.
+        let offered = self
+            .updates
+            .as_ref()
+            .is_some_and(updater::winget_may_need_repair);
+        if (offered || self.winget_fix.active()) && self.winget_fix.show(ui, text, t) {
+            // WinGet answers again: both tabs ask it again.
+            self.updates = None;
+            self.catalog.winget_repaired();
+        }
         // A row of its own, there whether or not FusionPC has a newer version, so nothing under it
         // moves when a check finds one.
         let mut open_about = false;
@@ -1276,6 +1288,47 @@ mod tests {
             Action::AskLeftovers(q) | Action::AskInstall(q) => Some(q.title),
             _ => None,
         }
+    }
+
+    #[test]
+    fn repair_winget_shows_when_winget_fails_stays_put_and_refreshes_both_tabs() {
+        let place = |page: &mut AppsPage, label: &str| {
+            updates_button_places(page)
+                .into_iter()
+                .find(|(l, _)| l == label)
+                .map(|(_, top)| top)
+        };
+        // WinGet's refusal of an elevated FusionPC: no repair offered.
+        let mut page = AppsPage {
+            updates: Some(Err(
+                "WinGet does not answer programs running as administrator".into(),
+            )),
+            ..AppsPage::default()
+        };
+        assert_eq!(place(&mut page, "Repair WinGet"), None);
+        // WinGet missing: offered.
+        page.updates = Some(Err("WinGet is not installed".into()));
+        let before = place(&mut page, "Repair WinGet").expect("offered");
+        // A repair that worked: both tabs ask WinGet again, and the row stays where it was.
+        page.winget_fix = crate::wingetfix::WingetFix::ended(Ok("WinGet answers.".into()));
+        let after = place(&mut page, "Repair WinGet");
+        assert!(page.updates.is_none(), "Updates asks again");
+        assert!(page.catalog.rechecking(), "Catalog asks again");
+        assert_eq!(after, Some(before));
+        // Next frame, still asking WinGet: the row is still there, in the same place.
+        assert_eq!(place(&mut page, "Repair WinGet"), Some(before));
+
+        // App Installer not on the PC: nothing is asked again, and the Store button is there.
+        let mut page = AppsPage {
+            updates: Some(Err("WinGet is not installed".into())),
+            winget_fix: crate::wingetfix::WingetFix::ended(Err(
+                fusionpc_core::winget_repair::NOT_ON_THIS_PC.into(),
+            )),
+            ..AppsPage::default()
+        };
+        assert!(place(&mut page, "Open in the Microsoft Store").is_some());
+        assert!(page.updates.is_some(), "a failed repair asks nothing again");
+        assert!(!page.catalog.rechecking());
     }
 
     /// The buttons one frame of the Updates tab draws, as a screen reader hears them.

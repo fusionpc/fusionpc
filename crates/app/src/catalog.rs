@@ -58,6 +58,8 @@ pub struct Catalog {
     pick: Option<usize>,
     selected: BTreeSet<String>,
     has_winget: bool,
+    /// Repair WinGet, offered while WinGet is missing.
+    winget_fix: crate::wingetfix::WingetFix,
     /// The catalog programs on this PC by lower-case id, with the name Windows lists them under;
     /// what WinGet said last time until it answers again.
     on_pc: Option<BTreeMap<String, String>>,
@@ -129,6 +131,7 @@ impl Default for Catalog {
             pick: None,
             selected: BTreeSet::new(),
             has_winget: fusionpc_win::winget::available(),
+            winget_fix: Default::default(),
             on_pc,
             asking: None,
             recorded: recorded(),
@@ -200,6 +203,19 @@ impl Catalog {
     /// Whether a run ended since this was last asked.
     pub fn take_changed(&mut self) -> bool {
         std::mem::take(&mut self.changed)
+    }
+
+    /// WinGet was repaired (on this tab or Updates): whether it is there now, and what is on
+    /// this PC, are asked again.
+    pub fn winget_repaired(&mut self) {
+        self.has_winget = fusionpc_win::winget::available();
+        self.recheck();
+    }
+
+    /// Whether WinGet is to be asked again what is on this PC, for tests.
+    #[cfg(test)]
+    pub fn rechecking(&self) -> bool {
+        self.recheck
     }
 
     /// Asks WinGet again what is on this PC, the next time the tab is drawn: a program was
@@ -469,8 +485,13 @@ impl Catalog {
         let quiet = Ink::new(t.secondary, ground);
         let wrap = ui.available_width();
         if !self.has_winget {
-            let said = "Windows Package Manager (WinGet) is not installed. Get \u{201c}App Installer\u{201d} from the Microsoft Store to install programs here.";
+            let said = "Windows Package Manager (WinGet) is not installed or not registered for this account. Repair WinGet, or get \u{201c}App Installer\u{201d} from the Microsoft Store, to install programs here.";
             text.label(ui, said, Role::Body, ink, Some(wrap));
+            if self.winget_fix.show(ui, text, t) {
+                self.winget_repaired();
+                // The Updates tab asks WinGet again too.
+                self.changed = true;
+            }
             return None;
         }
         let said = format!(
