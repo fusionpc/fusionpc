@@ -714,115 +714,26 @@ pub fn verb(chosen: Repair) -> &'static str {
 }
 
 /// Windows' classic tools: icon, name, what it is for, and what the Run box would be given.
+#[rustfmt::skip]
 pub const CLASSIC_TOOLS: [(&str, &str, &str, &str); 18] = [
-    (
-        "\u{E80F}",
-        "Control Panel",
-        "The classic settings Windows Settings does not have yet.",
-        "control.exe",
-    ),
-    (
-        "\u{E7F8}",
-        "Device Manager",
-        "Hardware and its drivers: update, roll back or switch off a device.",
-        "devmgmt.msc",
-    ),
-    (
-        "\u{EDA2}",
-        "Disk Management",
-        "Drives and partitions: letters, sizes, new and removed volumes.",
-        "diskmgmt.msc",
-    ),
-    (
-        "\u{E71D}",
-        "Programs and Features",
-        "The classic list of installed programs, and Windows features.",
-        "appwiz.cpl",
-    ),
-    (
-        "\u{E7F4}",
-        "System Properties",
-        "Computer name, remote access, performance and System Protection.",
-        "sysdm.cpl",
-    ),
-    (
-        "\u{E839}",
-        "Network Connections",
-        "Network adapters: switch one off and on, or change its settings.",
-        "ncpa.cpl",
-    ),
-    (
-        "\u{E8A5}",
-        "Event Viewer",
-        "Windows' own logs: what went wrong, and when.",
-        "eventvwr.msc",
-    ),
-    (
-        "\u{E912}",
-        "Services",
-        "Every Windows service and how it starts.",
-        "services.msc",
-    ),
-    (
-        "\u{E787}",
-        "Task Scheduler",
-        "Everything Windows and programs run on a schedule.",
-        "taskschd.msc",
-    ),
-    (
-        "\u{E946}",
-        "System Information",
-        "A full report of the hardware and Windows on this PC.",
-        "msinfo32.exe",
-    ),
-    (
-        "\u{E7EF}",
-        "Computer Management",
-        "Disks, services, event logs, local users and shared folders in one window.",
-        "compmgmt.msc",
-    ),
-    (
-        "\u{E767}",
-        "Sound",
-        "Playback and recording devices, their levels and the sounds Windows plays.",
-        "mmsys.cpl",
-    ),
-    (
-        "\u{E7E8}",
-        "Power Options",
-        "Power plans and what the power button and closing the lid do.",
-        "powercfg.cpl",
-    ),
-    (
-        "\u{EA18}",
-        "Windows Defender Firewall",
-        "Which programs may use the network, and the firewall's own settings.",
-        "firewall.cpl",
-    ),
-    (
-        "\u{E823}",
-        "Date and Time",
-        "The clock, the time zone, extra clocks and the time server.",
-        "timedate.cpl",
-    ),
-    (
-        "\u{E909}",
-        "Region",
-        "Date, time and number formats, and the language for older programs.",
-        "intl.cpl",
-    ),
-    (
-        "\u{E962}",
-        "Mouse",
-        "Buttons, double-click speed, pointer speed and pointers.",
-        "main.cpl",
-    ),
-    (
-        "\u{E8A1}",
-        "Security and Maintenance",
-        "Windows' messages about security and upkeep, and its recovery tools.",
-        "wscui.cpl",
-    ),
+    ("\u{E80F}", "Control Panel", "The classic settings Windows Settings does not have yet.", "control.exe"),
+    ("\u{E7F8}", "Device Manager", "Hardware and its drivers: update, roll back or switch off a device.", "devmgmt.msc"),
+    ("\u{EDA2}", "Disk Management", "Drives and partitions: letters, sizes, new and removed volumes.", "diskmgmt.msc"),
+    ("\u{E71D}", "Programs and Features", "The classic list of installed programs, and Windows features.", "appwiz.cpl"),
+    ("\u{E7F4}", "System Properties", "Computer name, remote access, performance and System Protection.", "sysdm.cpl"),
+    ("\u{E839}", "Network Connections", "Network adapters: switch one off and on, or change its settings.", "ncpa.cpl"),
+    ("\u{E8A5}", "Event Viewer", "Windows' own logs: what went wrong, and when.", "eventvwr.msc"),
+    ("\u{E912}", "Services", "Every Windows service and how it starts.", "services.msc"),
+    ("\u{E787}", "Task Scheduler", "Everything Windows and programs run on a schedule.", "taskschd.msc"),
+    ("\u{E946}", "System Information", "A full report of the hardware and Windows on this PC.", "msinfo32.exe"),
+    ("\u{E7EF}", "Computer Management", "Disks, services, event logs, local users and shared folders in one window.", "compmgmt.msc"),
+    ("\u{E767}", "Sound", "Playback and recording devices, their levels and the sounds Windows plays.", "mmsys.cpl"),
+    ("\u{E7E8}", "Power Options", "Power plans and what the power button and closing the lid do.", "powercfg.cpl"),
+    ("\u{EA18}", "Windows Defender Firewall", "Which programs may use the network, and the firewall's own settings.", "firewall.cpl"),
+    ("\u{E823}", "Date and Time", "The clock, the time zone, extra clocks and the time server.", "timedate.cpl"),
+    ("\u{E909}", "Region", "Date, time and number formats, and the language for older programs.", "intl.cpl"),
+    ("\u{E962}", "Mouse", "Buttons, double-click speed, pointer speed and pointers.", "main.cpl"),
+    ("\u{E8A1}", "Security and Maintenance", "Windows' messages about security and upkeep, and its recovery tools.", "wscui.cpl"),
 ];
 
 /// The sentence with its first letter lowered, so it reads on after "When" ("the internet does
