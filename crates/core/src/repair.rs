@@ -535,6 +535,17 @@ pub fn still_running(pid: u32) -> bool {
 /// `devmgr.dll`, Task Scheduler's the second in `miguiresource.dll`, and Event Viewer's points at
 /// a folder that does not exist, so its program is used). A Control Panel item (`.cpl`) carries
 /// its own icons.
+/// The places in [`CLASSIC_TOOLS`] of the tools this Windows has: those whose file is in
+/// `system32` (Windows Server, for one, has no Security and Maintenance).
+pub fn tools_here(system32: &Path) -> Vec<usize> {
+    CLASSIC_TOOLS
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, _, _, target))| system32.join(target).is_file())
+        .map(|(index, _)| index)
+        .collect()
+}
+
 pub fn tool_icon_source(target: &str) -> (&'static str, i32) {
     match target {
         "devmgmt.msc" => ("devmgr.dll", -201),
@@ -888,26 +899,31 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn every_windows_tool_is_on_this_pc_with_its_icon_and_named_once() {
+    fn every_windows_tool_here_opens_with_its_icon_and_each_is_named_once() {
         let system32 = std::path::PathBuf::from(std::env::var("SystemRoot").expect("SystemRoot"))
             .join("System32");
+        let here = tools_here(&system32);
+        // The ten every Windows has; the others depend on the edition.
+        assert!(here.len() >= 10, "{here:?}");
         let mut names = std::collections::HashSet::new();
-        for (_, name, detail, target) in CLASSIC_TOOLS {
+        for (index, (_, name, detail, target)) in CLASSIC_TOOLS.iter().enumerate() {
             assert!(names.insert(name), "{name} twice");
             assert!(!detail.is_empty() && detail.ends_with('.'), "{name}");
-            assert!(
-                system32.join(target).is_file(),
-                "{target} is not in System32"
-            );
-            let (icon, _) = tool_icon_source(target);
+            if !here.contains(&index) {
+                continue;
+            }
+            let (icon, at) = tool_icon_source(target);
             assert!(!icon.is_empty(), "{target} has no icon");
-            let (icon, at) = (system32.join(icon), tool_icon_source(target).1);
+            let icon = system32.join(icon);
             assert!(
                 fusionpc_win::icon::resource_icon(&icon, at).is_ok(),
                 "{} has no icon at {at}",
                 icon.display()
             );
         }
+        // A folder without them lists none.
+        let empty = crate::testutil::TempDir::new();
+        assert!(tools_here(empty.path()).is_empty());
     }
     use crate::commands::arguments_allowed;
     use crate::process::ProgramOutput;
