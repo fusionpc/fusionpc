@@ -290,6 +290,13 @@ mod tests {
         let file = dir.join("not-a-package.msi");
         let _ = std::fs::write(&file, b"plain text, not a Windows Installer database");
         assert!(upgrade_code(&file).is_err());
+        assert!(product_version(&file).is_err());
+        // Windows Installer refuses it before installing anything (1620), without a window.
+        let refused = install_for_everyone(&file).expect_err("not a package");
+        assert!(
+            refused.to_string().contains("Windows Installer"),
+            "{refused}"
+        );
         #[allow(clippy::disallowed_methods)] // test-only cleanup of its own scratch folder
         let _ = std::fs::remove_dir_all(&dir);
         assert!(installed_for_everyone("{00000000-0000-0000-0000-000000000000}").is_empty());

@@ -122,7 +122,12 @@ pub fn right_version(reviewed: &str, package: &str, installed: &[String]) -> Res
 pub fn install_for_everyone(downloaded: &Path, reviewed: &str) -> Result<(), String> {
     let program_data = fusionpc_win::system::program_data_folder()
         .map_err(|e| format!("Windows would not say where ProgramData is: {e}"))?;
-    let folder = new_protected_folder(&program_data)?;
+    install_in(&program_data, FOLDER_SDDL, downloaded, reviewed)
+}
+
+/// [`install_for_everyone`], with its new folder made in `base` with the permissions `sddl`.
+fn install_in(base: &Path, sddl: &str, downloaded: &Path, reviewed: &str) -> Result<(), String> {
+    let folder = new_protected_folder(base, sddl)?;
     let copy = folder.join("package.msi");
     let result = std::fs::copy(downloaded, &copy)
         .map_err(|e| format!("could not copy the package: {e}"))
@@ -139,10 +144,10 @@ pub fn install_for_everyone(downloaded: &Path, reviewed: &str) -> Result<(), Str
     }
 }
 
-/// A new folder `ProgramData\FusionPC-update-<n>`, made with [`FOLDER_SDDL`] from the moment it
-/// exists. ProgramData itself is Windows' and cannot be swapped; a name already taken (by anyone,
-/// or a link) is never used.
-fn new_protected_folder(program_data: &Path) -> Result<PathBuf, String> {
+/// A new folder `<base>\FusionPC-update-<n>` (`base` is ProgramData), made with `sddl` from the
+/// moment it exists. ProgramData itself is Windows' and cannot be swapped; a name already taken
+/// (by anyone, or a link) is never used.
+fn new_protected_folder(program_data: &Path, sddl: &str) -> Result<PathBuf, String> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -153,7 +158,7 @@ fn new_protected_folder(program_data: &Path) -> Result<PathBuf, String> {
             "FusionPC-update-{}-{stamp}-{attempt}",
             std::process::id()
         ));
-        match fusionpc_win::security::create_folder_with_permissions(&folder, FOLDER_SDDL) {
+        match fusionpc_win::security::create_folder_with_permissions(&folder, sddl) {
             Ok(()) => return Ok(folder),
             Err(e) => last = Some(e),
         }
@@ -271,6 +276,35 @@ mod tests {
         assert!(right_version("1.0-beta", "1.0", &[]).is_err());
         assert!(right_version("1.0", "", &[]).is_err());
         assert!(right_version("1.0", "1.0", &["unknown".into()]).is_err());
+    }
+
+    /// Permissions that let the test, at normal rights, clear what it made.
+    const OPEN_SDDL: &str = "D:P(A;OICI;FA;;;WD)";
+
+    #[cfg(windows)]
+    #[test]
+    fn the_copy_goes_into_a_new_folder_that_is_removed_whatever_the_outcome() {
+        let base = crate::testutil::TempDir::new();
+        let download = crate::testutil::TempDir::new();
+        let fake = download.path().join("fake.msi");
+        std::fs::write(&fake, b"not a package").expect("written");
+        let refused = install_in(base.path(), OPEN_SDDL, &fake, "1.0").unwrap_err();
+        assert!(
+            refused.contains("not a Windows Installer package"),
+            "{refused}"
+        );
+        // Missing: the copy fails, and nothing is installed.
+        let missing = download.path().join("missing.msi");
+        let refused = install_in(base.path(), OPEN_SDDL, &missing, "1.0").unwrap_err();
+        assert!(refused.contains("could not copy"), "{refused}");
+        // Each time a new folder, and none is left behind.
+        let left = std::fs::read_dir(base.path()).expect("read").count();
+        assert_eq!(left, 0);
+        // The download itself is not touched.
+        assert!(fake.exists());
+        // Permissions Windows cannot read: no folder at all.
+        let refused = install_in(base.path(), "O:BA", &fake, "1.0").unwrap_err();
+        assert!(refused.contains("could not make a folder"), "{refused}");
     }
 
     #[test]

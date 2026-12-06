@@ -722,6 +722,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_download_of_a_program_winget_does_not_have_fetches_nothing() {
+        let dir = std::env::temp_dir().join(format!("fusionpc-dl-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        assert!(download_msi("FusionPC.No.Such.Program", "1.0", "", &dir).is_err());
+        assert_eq!(std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0), 0);
+        #[allow(clippy::disallowed_methods)] // test-only cleanup of its own scratch folder
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn only_a_single_windows_installer_package_is_taken_from_a_download() {
         use std::path::PathBuf;
         let msi = PathBuf::from(r"C:\d\PdfCraft 0.23.2.MSI");

@@ -185,17 +185,16 @@ fn in_download_folder(path: &Path) -> bool {
         .is_some_and(|name| name.to_string_lossy().starts_with("download-"))
 }
 
+/// How old a download folder must be before the helper clears it: well past any download and
+/// install it was made for, so another update running at the same time keeps its own.
+const STALE_DOWNLOAD: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
 /// A new, empty folder for one download, in this person's temporary folder. Called by the helper
-/// at normal rights, which first clears the download folders it made before.
+/// at normal rights, which first clears the download folders it made more than a day ago.
 fn download_folder() -> io::Result<PathBuf> {
     let base = std::env::temp_dir().join("FusionPC");
     std::fs::create_dir_all(&base)?;
-    for entry in std::fs::read_dir(&base)?.take(256).flatten() {
-        let path = entry.path();
-        if in_download_folder(&path.join("x")) {
-            remove_download(&path);
-        }
-    }
+    clear_stale_downloads(&base, std::time::SystemTime::now());
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -203,6 +202,25 @@ fn download_folder() -> io::Result<PathBuf> {
     let folder = base.join(format!("download-{}-{nanos}", std::process::id()));
     std::fs::create_dir(&folder)?;
     Ok(folder)
+}
+
+/// Removes the download folders in `base` last changed more than [`STALE_DOWNLOAD`] before `now`.
+fn clear_stale_downloads(base: &Path, now: std::time::SystemTime) {
+    let Ok(entries) = std::fs::read_dir(base) else {
+        return;
+    };
+    for entry in entries.take(256).flatten() {
+        let path = entry.path();
+        let stale = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|changed| now.duration_since(changed).ok())
+            .is_some_and(|age| age > STALE_DOWNLOAD);
+        if stale && path.parent() == Some(base) {
+            remove_download(&path);
+        }
+    }
 }
 
 /// Removes a download folder the helper made, with the package and WinGet's notes in it; only
@@ -407,15 +425,27 @@ mod tests {
         assert!(!in_download_folder(Path::new(
             r"C:\Windows\download-1\evil.msi"
         )));
-        // A folder the helper makes is one it accepts. At normal rights the next one clears it,
-        // with what is in it; as administrator, nothing in the person's folders is removed.
+        // A folder the helper makes is one it accepts. Another update's fresh download is kept;
+        // a day-old one is cleared at normal rights, with what is in it, and as administrator
+        // nothing in the person's folders is removed.
         let folder = download_folder().expect("made");
         std::fs::write(folder.join("p.msi"), b"x").expect("written");
         assert!(in_download_folder(&folder.join("p.msi")));
         let next = download_folder().expect("made");
+        assert!(folder.exists(), "another update's download is kept");
+        let base = folder.parent().expect("base").to_path_buf();
+        let later = std::time::SystemTime::now() + STALE_DOWNLOAD * 2;
+        clear_stale_downloads(&base, later);
         assert_eq!(folder.exists(), elevated());
-        remove_download(&next);
         assert_eq!(next.exists(), elevated());
+    }
+
+    #[test]
+    fn an_update_for_everyone_without_a_helper_installs_nothing() {
+        // The test binary has no fusionpc-cli.exe beside it (or, as administrator, the helper
+        // refuses): the download is never made, so nothing is installed.
+        assert!(update_for_everyone("VideoLAN.VLC", "3.0.24", "").is_err());
+        assert!(update_for_everyone("VideoLAN.VLC", "3.0.24", "winget").is_err());
     }
 
     #[test]
