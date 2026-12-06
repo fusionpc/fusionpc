@@ -49,6 +49,11 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 - **Junk files warns about Windows Security's ransomware protection** (Controlled folder access) when it may
   stop a clean partway, and opens the setting to allow FusionPC once. With Windows.old in the list it says
   that removing it takes several minutes.
+- **Catalog sets reworked, three new ones**: Fresh PC (Chrome, a password manager and Everything instead of
+  Firefox, Thunderbird and Paint.NET), Work from home (ONLYOFFICE, notes, screenshots and remote help, nothing
+  Fresh PC already has), Gaming (GOG Galaxy, the runtimes many games need, MSI Afterburner) and Developer
+  (GitHub CLI, uv, Docker Desktop; Windows Terminal is part of Windows 11). New: Creative, Privacy and safety
+  (passwords kept only on this PC with KeePassXC), and Power user. A set still only selects its programs.
 - **Three tweaks**: no suggested websites in Start; no Microsoft 365 Copilot setup screen; Edge without
   welcome screens or Rewards. **No delay for startup apps** also stops Windows waiting until it is idle.
 - **Junk files: build folders in your projects** (Developer tools, never selected for you): the `target`

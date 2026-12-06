@@ -934,8 +934,9 @@ fn install_lists_searches_and_dry_runs_only_catalog_programs_and_never_reaches_w
     assert!(text(&out).contains("Mozilla.Firefox from the winget source"));
     let out = sb.sandboxed(&["install", "run", "--set", "gaming", "--dry-run"]);
     assert_eq!(code(&out), 0, "{}", errors(&out));
-    // The Gaming set: Steam, Epic Games, Discord and Playnite, one dry-run line each.
-    assert_eq!(text(&out).lines().count(), 4, "{}", text(&out));
+    // The Gaming set: its stores, Discord, Playnite, the runtimes and MSI Afterburner, one dry-run
+    // line each.
+    assert_eq!(text(&out).lines().count(), 9, "{}", text(&out));
     // Anything outside the list is refused before winget is even looked for.
     let out = sb.sandboxed(&["install", "run", "Evil.Package", "--dry-run"]);
     assert_ne!(code(&out), 0);
