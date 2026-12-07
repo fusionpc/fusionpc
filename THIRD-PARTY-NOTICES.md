@@ -49,7 +49,7 @@ Each logo is the icon the program's maker publishes on its own website or in its
 - `crates/app/assets/logos/AntibodySoftware.WizTree.png`: WizTree, from https://diskanalyzer.com/android-chrome-512x512.png
 - `crates/app/assets/logos/AnyDesk.AnyDesk.png`: AnyDesk, from the icon in its installer, https://download.anydesk.com/AnyDesk.exe
 - `crates/app/assets/logos/Anysphere.Cursor.png`: Cursor, from https://cursor.com/marketing-static/favicon-light.svg
-- `crates/app/assets/logos/ArtCraft.ArtCraft.png`: ArtCraft, from https://getartcraft.com/artcraft-icon.svg
+- `crates/app/assets/logos/ArtCraft.ArtCraft.png`: ArtCraft AI, from https://getartcraft.com/artcraft-icon.svg
 - `crates/app/assets/logos/ArtCraft.CadCraft.png`: CADCraft, from https://raw.githubusercontent.com/storytold/cadcraft/main/assets/app-icon/cadcraft-1024.png
 - `crates/app/assets/logos/ArtCraft.CraftAnything.png`: Craft Anything, from https://raw.githubusercontent.com/storytold/craft-anything/main/assets/app-icon/craft-anything-1024.png
 - `crates/app/assets/logos/ArtCraft.DeckCraft.png`: DeckCraft, from https://raw.githubusercontent.com/storytold/deckcraft/main/assets/app-icon/deckcraft-1024.png

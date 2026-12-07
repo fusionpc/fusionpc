@@ -267,7 +267,34 @@ when one fails, write what you saw next to it and stop that group.
 
 - [ ] 4.1 **Disk, Wipe free space** on a spare drive (the drive Windows runs from asks for an extra check box).
 - [ ] 4.2 **Drivers, Restore from this folder**, Yes.
-- [ ] 4.3 **Install programs, Gaming** set: three installs one after another with "Installing X (2 of 3)".
+- [ ] 4.3 **Install programs, Gaming** set on a PC that has none of its nine programs: nine installs one after
+  another with "Installing X (2 of 9)". With some already there, the set selects only the rest, and the count
+  is theirs.
+- [ ] 4.4 **Catalog, Install again** on a program that no longer starts (an Electron app missing a file): expect
+  it to start again from Open.
+
+### 5. New in 0.2.0
+
+- [ ] 5.1 **Updates, Update all** (standard user): one question naming each program with its versions and catalog,
+  then a result line for each; Microsoft Store apps left out.
+- [ ] 5.2 **Updates as administrator, a program installed for everyone** that WinGet fails on (a signed MSI):
+  expect it updated for everyone, or the command to copy with the reason on the next line.
+- [ ] 5.3 **Updates, a program in use** (Git, with a Git Bash window open): expect "Git is in use by bash.exe…" and
+  no installer started.
+- [ ] 5.4 **Repair WinGet** (Catalog or Updates, when WinGet is missing or does not answer; `fusionpc-cli repair
+  winget`), from FusionPC run **without** administrator rights: expect "App Installer is registered again, and
+  WinGet answers." Then, as administrator: expect it refused, saying to repair it without administrator rights.
+- [ ] 5.5 **Catalog, Open** on a Windows app (Slack or Teams from the Store), also from FusionPC run as
+  administrator: the app starts as you.
+- [ ] 5.6 **Catalog sets**: each of the nine selects its programs not already on the PC; nothing installs until
+  Install.
+- [ ] 5.7 **Repair, Windows' own tools**: each Open opens its panel (Computer Management, Sound, Power Options,
+  Firewall, Date and Time, Region, Mouse, Security and Maintenance among them).
+- [ ] 5.8 **Optimizations**: Battery percentage, Keep the classic Outlook, Brave without Rewards, Wallet, VPN or
+  Leo: on, then off; the registry is as before.
+- [ ] 5.9 **Uninstall a program installed for everyone without administrator rights** (Zotero): Windows asks
+  first, and the program is removed.
+- [ ] 5.10 **The taskbar icon as administrator**: FusionPC's icon, not a blank window.
 
 ## Platform
 

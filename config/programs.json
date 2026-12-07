@@ -50,7 +50,7 @@
     { "id": "ArtCraft.EffectCraft", "name": "EffectCraft", "category": "media", "description": "Motion graphics and visual effects, in the way After Effects works. Still young.", "homepage": "https://getartcraft.com/apps/effectcraft" },
     { "id": "ArtCraft.TextureCraft", "name": "TextureCraft", "category": "media", "description": "Paint textures straight onto 3D models, in layers, and export them for any engine.", "homepage": "https://getartcraft.com/apps/texturecraft" },
     { "id": "ArtCraft.MaterialCraft", "name": "MaterialCraft", "category": "media", "description": "Design tileable 3D materials in a node graph and export their maps.", "homepage": "https://getartcraft.com/apps/materialcraft" },
-    { "id": "ArtCraft.ArtCraft", "name": "ArtCraft", "category": "media", "description": "Make images and videos with AI models, composed in 2D and staged in 3D.", "homepage": "https://getartcraft.com/" },
+    { "id": "ArtCraft.ArtCraft", "name": "ArtCraft AI", "category": "media", "description": "Make images and videos with online AI models, composed in 2D and staged in 3D; some models need an account or paid credits.", "homepage": "https://getartcraft.com/" },
     { "id": "PeterPawlowski.foobar2000", "name": "foobar2000", "category": "media", "description": "A light music player that plays almost any format.", "homepage": "https://www.foobar2000.org/" },
     { "id": "clsid2.mpc-hc", "name": "MPC-HC", "category": "media", "description": "A light video player.", "homepage": "https://github.com/clsid2/mpc-hc" },
     { "id": "XBMCFoundation.Kodi", "name": "Kodi", "category": "media", "description": "A media centre for your films, series, music and photos.", "homepage": "https://kodi.tv/" },

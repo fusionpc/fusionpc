@@ -12,8 +12,8 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-fusionpc-core = { version = "0.1.0", path = "../crates/core" }
-fusionpc-win = { version = "0.1.0", path = "../crates/win" }
+fusionpc-core = { path = "../crates/core" }
+fusionpc-win = { path = "../crates/win" }
 png = "0.18.1"
 serde_json = "1.0.154"
 sha2 = "0.11.1"
