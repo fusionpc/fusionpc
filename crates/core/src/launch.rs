@@ -277,7 +277,7 @@ fn subsystem(head: &[u8]) -> Option<u16> {
 /// What to type in a terminal to start the command-line program file at `path`, given the
 /// folders a new terminal looks in (`search`): its name without `.exe` ("uv") when a program of
 /// that name is in one of them, else its full path the way PowerShell, Windows Terminal's own
-/// shell, starts it (`& "C:\Tools\uv\uv.exe"`). `None` for anything but a command-line `.exe`.
+/// shell, starts it ([`powershell_call`]). `None` for anything but a command-line `.exe`.
 fn command_for(path: &Path, search: &[PathBuf]) -> Option<String> {
     let is_exe = path
         .extension()
@@ -289,7 +289,14 @@ fn command_for(path: &Path, search: &[PathBuf]) -> Option<String> {
     if search.iter().any(|folder| folder.join(file).is_file()) {
         return path.file_stem().map(|s| s.to_string_lossy().into_owned());
     }
-    Some(format!("& \"{}\"", path.display()))
+    Some(powershell_call(path))
+}
+
+/// The PowerShell command that starts the program at `path`: `& 'C:\Tools\uv\uv.exe'`. Single
+/// quotes keep every character as it is (`$` in a folder name is not read as a variable); an
+/// apostrophe in the path is doubled, as PowerShell reads it.
+fn powershell_call(path: &Path) -> String {
+    format!("& '{}'", path.display().to_string().replace('\'', "''"))
 }
 
 /// The folders a new terminal looks in for a program: the Path Windows keeps for the person and
@@ -453,7 +460,12 @@ mod tests {
         let elsewhere = vec![PathBuf::from(r"C:\FusionPC-no-such-folder")];
         assert_eq!(
             command_for(&tool, &elsewhere),
-            Some(format!("& \"{}\"", tool.display()))
+            Some(format!("& '{}'", tool.display()))
+        );
+        // `$` stays as it is, and an apostrophe is doubled.
+        assert_eq!(
+            powershell_call(Path::new(r"C:\Users\Dev$Lab\O'Brien's Tools\uv.exe")),
+            r"& 'C:\Users\Dev$Lab\O''Brien''s Tools\uv.exe'"
         );
         assert_eq!(command_for(&app, &search), None);
         // A shortcut, or a file that is not there, is never a command.
