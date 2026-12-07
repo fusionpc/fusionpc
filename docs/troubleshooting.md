@@ -49,9 +49,9 @@ terminal opened as administrator, with the reason.
 If you removed duplicate files with FusionPC 0.1.0, it may have removed a file several programs share (Electron
 apps such as Slack and Obsidian stop at once without their `icudtl.dat`). Reinstall it: for a Catalog program,
 open its details in Applications, Catalog, and choose Install again; for any other, run its maker's installer
-again, or use Repair or Modify for it in Windows' Settings, Apps, Installed apps, where it offers one. Your own
-data is not in the program's folder and stays. If WinGet itself stops working, Repair WinGet is on the Catalog
-and Updates tabs.
+again, or use Repair or Modify for it in Windows' Settings, Apps, Installed apps, where it offers one. Most
+programs keep your data elsewhere, but a portable one may keep it in its own folder: copy that folder somewhere
+safe first. If WinGet itself stops working, Repair WinGet is on the Catalog and Updates tabs.
 
 ## The app runs "emulated" on an Arm PC
 About says so. Use the Arm64 edition for the best speed and battery life.
