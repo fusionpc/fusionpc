@@ -243,6 +243,95 @@ pub struct Found {
     pub facts: Vec<(&'static str, String)>,
     /// What FusionPC's own install of it added, when FusionPC installed it.
     pub record: Option<String>,
+    /// When `start` is a command-line program (uv, gh, nvim): the command to type in a terminal.
+    /// Started from the Catalog it would only flash a console window and close.
+    pub command: Option<String>,
+}
+
+/// Whether the program file at `path` is a command-line program: its header asks Windows for a
+/// console (subsystem 3, `IMAGE_SUBSYSTEM_WINDOWS_CUI`). Read from the file, never run; `false` for
+/// anything that is not a readable program file.
+pub fn console_program(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = Vec::new();
+    let read = std::fs::File::open(path).and_then(|f| f.take(4096).read_to_end(&mut head));
+    read.is_ok() && subsystem(&head) == Some(3)
+}
+
+/// The subsystem a program file's header names, from its first bytes: the `MZ` header points to
+/// the `PE` header, whose optional header holds it 68 bytes in (the same for 32- and 64-bit).
+fn subsystem(head: &[u8]) -> Option<u16> {
+    if head.get(..2)? != b"MZ" {
+        return None;
+    }
+    let at = u32::from_le_bytes(head.get(0x3C..0x40)?.try_into().ok()?) as usize;
+    if head.get(at..at.checked_add(4)?)? != b"PE\0\0" {
+        return None;
+    }
+    let field = at.checked_add(24 + 68)?;
+    Some(u16::from_le_bytes(
+        head.get(field..field + 2)?.try_into().ok()?,
+    ))
+}
+
+/// What to type in a terminal to start the command-line program file at `path`, given the
+/// folders a new terminal looks in (`search`): its name without `.exe` ("uv") when a program of
+/// that name is in one of them, else its full path the way PowerShell, Windows Terminal's own
+/// shell, starts it ([`powershell_call`]). `None` for anything but a command-line `.exe`.
+fn command_for(path: &Path, search: &[PathBuf]) -> Option<String> {
+    let is_exe = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+    if !is_exe || !console_program(path) {
+        return None;
+    }
+    let file = path.file_name()?;
+    if search.iter().any(|folder| folder.join(file).is_file()) {
+        return path.file_stem().map(|s| s.to_string_lossy().into_owned());
+    }
+    Some(powershell_call(path))
+}
+
+/// The PowerShell command that starts the program at `path`: `& 'C:\Tools\uv\uv.exe'`. Single
+/// quotes keep every character as it is (`$` in a folder name is not read as a variable). Every
+/// character PowerShell takes for a single quote is doubled: the apostrophe, and the typographic
+/// ones (U+2018 to U+201B, as in "O’Brien").
+fn powershell_call(path: &Path) -> String {
+    let mut quoted = String::new();
+    for c in path.display().to_string().chars() {
+        quoted.push(c);
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            quoted.push(c);
+        }
+    }
+    format!("& '{quoted}'")
+}
+
+/// The folders a new terminal looks in for a program: the Path Windows keeps for the person and
+/// for the PC (what a terminal opened now gets), and this process's own `PATH`.
+fn command_search() -> Vec<PathBuf> {
+    use fusionpc_win::registry::{Hive, View, get};
+    let kept = [
+        (Hive::CurrentUser, "Environment"),
+        (
+            Hive::LocalMachine,
+            r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+        ),
+    ];
+    let mut lists: Vec<String> = kept
+        .iter()
+        .filter_map(|(hive, key)| get(*hive, View::Native, key, "Path").ok().flatten())
+        .filter_map(|value| value.as_string())
+        .collect();
+    lists.extend(std::env::var("PATH").ok());
+    lists
+        .iter()
+        .flat_map(|list| list.split(';'))
+        .map(str::trim)
+        .filter(|folder| !folder.is_empty())
+        .filter_map(|folder| crate::paths::expand_env(folder, &crate::scan::system_env).ok())
+        .map(PathBuf::from)
+        .collect()
 }
 
 /// What the installed list, FusionPC's install `record`, the Start menu's `shortcuts` and the
@@ -295,6 +384,15 @@ pub fn about(
         // Only the names given, not the installed program found by a looser match ("Slack
         // Huddles" for "Slack"): a Windows app is started by its exact name or not at all.
         .or_else(|| app_start(apps, given).map(PathBuf::from));
+    found.command = found
+        .start
+        .as_deref()
+        .filter(|start| {
+            start
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+        })
+        .and_then(|start| command_for(start, &command_search()));
     found
 }
 
@@ -332,6 +430,81 @@ pub fn record_line(record: &Record) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The first bytes of a program file asking Windows for `subsystem`.
+    fn header(subsystem: u16) -> Vec<u8> {
+        let mut head = vec![0u8; 512];
+        head[..2].copy_from_slice(b"MZ");
+        head[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        head[0x80..0x84].copy_from_slice(b"PE\0\0");
+        head[0x80 + 24 + 68..0x80 + 24 + 70].copy_from_slice(&subsystem.to_le_bytes());
+        head
+    }
+
+    #[test]
+    fn a_command_line_program_is_told_from_a_windowed_one_by_its_header() {
+        assert_eq!(subsystem(&header(3)), Some(3), "console");
+        assert_eq!(subsystem(&header(2)), Some(2), "windowed");
+        // Not a program, a header pointing past the bytes read, or too short: none.
+        assert_eq!(subsystem(b"plain text"), None);
+        let mut far = header(3);
+        far[0x3C..0x40].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(subsystem(&far), None);
+        assert_eq!(subsystem(b"MZ"), None);
+        let mut not_pe = header(3);
+        not_pe[0x80..0x84].copy_from_slice(b"NE\0\0");
+        assert_eq!(subsystem(&not_pe), None);
+
+        let dir = crate::testutil::TempDir::new();
+        let tool = dir.path().join("uv.exe");
+        std::fs::write(&tool, header(3)).expect("written");
+        let app = dir.path().join("Slack.exe");
+        std::fs::write(&app, header(2)).expect("written");
+        assert!(console_program(&tool) && !console_program(&app));
+        // Its folder searched by a terminal: the name is enough.
+        let search = vec![dir.path().to_path_buf()];
+        assert_eq!(command_for(&tool, &search).as_deref(), Some("uv"));
+        // Not searched: the full path, as PowerShell starts it.
+        let elsewhere = vec![PathBuf::from(r"C:\FusionPC-no-such-folder")];
+        assert_eq!(
+            command_for(&tool, &elsewhere),
+            Some(powershell_call(&tool)),
+            "the full path, quoted"
+        );
+        // `$` stays as it is, and an apostrophe is doubled.
+        assert_eq!(
+            powershell_call(Path::new(r"C:\Users\Dev$Lab\O'Brien's Tools\uv.exe")),
+            r"& 'C:\Users\Dev$Lab\O''Brien''s Tools\uv.exe'"
+        );
+        // A typographic apostrophe is a quote to PowerShell too.
+        assert_eq!(
+            powershell_call(Path::new("C:\\Tools\\O\u{2019}Brien\\uv.exe")),
+            "& 'C:\\Tools\\O\u{2019}\u{2019}Brien\\uv.exe'"
+        );
+        assert_eq!(
+            powershell_call(Path::new("C:\\\u{2018}a\u{201A}b\u{201B}\\uv.exe")),
+            "& 'C:\\\u{2018}\u{2018}a\u{201A}\u{201A}b\u{201B}\u{201B}\\uv.exe'"
+        );
+        assert_eq!(command_for(&app, &search), None);
+        // A shortcut, or a file that is not there, is never a command.
+        assert_eq!(command_for(&dir.path().join("uv.lnk"), &search), None);
+        assert!(!console_program(&dir.path().join("missing.exe")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_own_programs_read_as_they_are() {
+        let system32 =
+            PathBuf::from(std::env::var("SystemRoot").expect("SystemRoot")).join("System32");
+        assert!(console_program(&system32.join("cmd.exe")));
+        assert!(!console_program(&system32.join("notepad.exe")));
+        // System32 is on every PC's Path: cmd is typed as cmd.
+        assert!(command_search().iter().any(|f| f.join("cmd.exe").is_file()));
+        assert_eq!(
+            command_for(&system32.join("cmd.exe"), &command_search()).as_deref(),
+            Some("cmd")
+        );
+    }
 
     fn paths(list: &[&str]) -> Vec<PathBuf> {
         list.iter().map(PathBuf::from).collect()

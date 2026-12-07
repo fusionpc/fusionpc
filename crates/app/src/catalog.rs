@@ -692,6 +692,7 @@ impl Catalog {
             let by_us = self.recorded.contains(&program.id);
             let found = self.found(&program.id, programs);
             let start = found.as_ref().and_then(|f| f.start.clone());
+            let command = found.as_ref().and_then(|f| f.command.clone());
             let mut pressed = Pressed::default();
             Row::new(
                 category_glyph(&program.category),
@@ -705,7 +706,15 @@ impl Catalog {
                 (true, false) => "Installed",
             })
             .show(ui, text, t, |ui, text| {
-                pressed = buttons(ui, text, t, &program, here, start.is_some());
+                pressed = buttons(
+                    ui,
+                    text,
+                    t,
+                    &program,
+                    here,
+                    start.is_some(),
+                    command.as_deref(),
+                );
                 if !here {
                     let name = format!("Select {}", program.name);
                     CheckBox::new(&mut on, "")
@@ -768,6 +777,7 @@ impl Catalog {
                     let mut on = self.selected.contains(&program.id);
                     let found = self.found(&program.id, programs);
                     let start = found.as_ref().and_then(|f| f.start.clone());
+                    let command = found.as_ref().and_then(|f| f.command.clone());
                     let (rect, response) = ui
                         .allocate_exact_size(egui::vec2(width, CARD_HEIGHT), egui::Sense::click());
                     if !lay_out_now(
@@ -865,7 +875,15 @@ impl Catalog {
                             .layout(egui::Layout::right_to_left(egui::Align::Center)),
                     );
                     bottom_ui.spacing_mut().item_spacing.x = 4.0;
-                    let pressed = buttons(&mut bottom_ui, text, t, &program, here, start.is_some());
+                    let pressed = buttons(
+                        &mut bottom_ui,
+                        text,
+                        t,
+                        &program,
+                        here,
+                        start.is_some(),
+                        command.as_deref(),
+                    );
                     let status = match (here, by_us, start.is_some()) {
                         (false, _, _) | (true, _, true) => "",
                         (true, true, false) => "Installed by FusionPC",
@@ -1078,7 +1096,8 @@ const WEBSITE: &str = "\u{E71B}";
 const DETAILS: &str = "\u{E946}";
 
 /// A program's buttons, laid out from the right: the website, Details when it is on this PC,
-/// and Open when something starts it.
+/// and Open when something starts it; for a command-line tool (`command`), Copy command instead,
+/// since started from here it would only flash a console window.
 fn buttons(
     ui: &mut Ui,
     text: &mut Text,
@@ -1086,6 +1105,7 @@ fn buttons(
     program: &Program,
     here: bool,
     starts: bool,
+    command: Option<&str>,
 ) -> Pressed {
     let mut pressed = Pressed::default();
     let website = format!("{} website", program.name);
@@ -1099,7 +1119,18 @@ fn buttons(
             .glyph(DETAILS)
             .show(ui, text, t)
             .clicked();
-        if starts {
+        if let Some(command) = command {
+            let said = format!("Copy the command {command}");
+            let copy = Button::new("Copy command").spoken(&said).show(ui, text, t);
+            let tip = format!(
+                "A command-line tool: in a terminal (Windows Terminal or PowerShell), type \
+                 {command}. Copy command puts it on the clipboard."
+            );
+            crate::widgets::Tooltip::new(&tip).show(ui, &copy, text, t);
+            if copy.clicked() {
+                ui.ctx().copy_text(command.to_string());
+            }
+        } else if starts {
             let said = format!("Open {}", program.name);
             pressed.open = Button::new("Open")
                 .spoken(&said)
@@ -1124,13 +1155,13 @@ fn details_question(program: &Program, found: &Found, busy: bool) -> Question {
             |f| f.display().to_string()
         )
     ));
-    lines.push(format!(
-        "Starts from: {}",
-        found.start.as_ref().map_or_else(
-            || "no Start menu shortcut found".to_string(),
-            |s| s.display().to_string()
-        )
-    ));
+    lines.push(match (&found.command, &found.start) {
+        (Some(command), _) => format!(
+            "A command-line tool: type {command} in a terminal (Windows Terminal or PowerShell)."
+        ),
+        (None, Some(start)) => format!("Starts from: {}", start.display()),
+        (None, None) => "Starts from: no Start menu shortcut found".to_string(),
+    });
     lines.push(format!("WinGet id: {}", program.id));
     lines.push(format!("Website: {}", program.homepage));
     if let Some(record) = &found.record {
@@ -1557,6 +1588,7 @@ mod tests {
             folder: Some(PathBuf::from(r"C:\Program Files\7-Zip")),
             facts: vec![("Version", "26.05".to_string())],
             record: None,
+            command: None,
         };
         let q = details_question(&program, &found, false);
         assert_eq!(q.title, "7-Zip");
@@ -1575,6 +1607,20 @@ mod tests {
                 q.lines
             );
         }
+        // A command-line tool says how to run it instead of where it starts from.
+        let tool = Found {
+            start: Some(PathBuf::from(r"C:\Tools\uv\uv.exe")),
+            command: Some("uv".into()),
+            ..Found::default()
+        };
+        let q = details_question(&program, &tool, false);
+        assert!(
+            q.lines.iter().any(|l| l
+                == "A command-line tool: type uv in a terminal (Windows Terminal or PowerShell)."),
+            "{:?}",
+            q.lines
+        );
+        assert!(!q.lines.iter().any(|l| l.starts_with("Starts from")));
         // While installs run, nothing installs again; without a folder there is none to open.
         let q = details_question(&program, &Found::default(), true);
         assert_eq!(q.yes, None);
