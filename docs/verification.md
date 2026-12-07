@@ -267,7 +267,9 @@ when one fails, write what you saw next to it and stop that group.
 
 - [ ] 4.1 **Disk, Wipe free space** on a spare drive (the drive Windows runs from asks for an extra check box).
 - [ ] 4.2 **Drivers, Restore from this folder**, Yes.
-- [ ] 4.3 **Install programs, Gaming** set: nine installs one after another with "Installing X (2 of 9)".
+- [ ] 4.3 **Install programs, Gaming** set on a PC that has none of its nine programs: nine installs one after
+  another with "Installing X (2 of 9)". With some already there, the set selects only the rest, and the count
+  is theirs.
 - [ ] 4.4 **Catalog, Install again** on a program that no longer starts (an Electron app missing a file): expect
   it to start again from Open.
 
@@ -280,7 +282,8 @@ when one fails, write what you saw next to it and stop that group.
 - [ ] 5.3 **Updates, a program in use** (Git, with a Git Bash window open): expect "Git is in use by bash.exe…" and
   no installer started.
 - [ ] 5.4 **Repair WinGet** (Catalog or Updates, when WinGet is missing or does not answer; `fusionpc-cli repair
-  winget`): expect "App Installer is registered again, and WinGet answers."; as administrator, refused with why.
+  winget`), from FusionPC run **without** administrator rights: expect "App Installer is registered again, and
+  WinGet answers." Then, as administrator: expect it refused, saying to repair it without administrator rights.
 - [ ] 5.5 **Catalog, Open** on a Windows app (Slack or Teams from the Store), also from FusionPC run as
   administrator: the app starts as you.
 - [ ] 5.6 **Catalog sets**: each of the nine selects its programs not already on the PC; nothing installs until
