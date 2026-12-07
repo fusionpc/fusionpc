@@ -15,7 +15,8 @@ change. Free and open source: no telemetry, no accounts, no ads, no paywalls.
   <img src="docs/images/overview.png" alt="The Overview: a health score, what is worth doing, and one Ignite button" width="820">
 </p>
 
-Windows 11 x64 (the command line also runs on Windows 10; Arm64 builds come once tried on Arm hardware).
+Windows 11 x64 and Arm64 (the command line also runs on Windows 10). The Arm64 builds have not been tried
+on Arm hardware yet.
 Early development.
 
 > **Use at your own risk.** FusionPC changes Windows settings and deletes files. It shows what it will do
@@ -89,7 +90,7 @@ Add `-Admin` to start it as administrator (`& ([scriptblock]::Create((irm <url>)
 `installer/launch.ps1`; FusionPC itself never runs PowerShell. To start a package built locally:
 `powershell -File installer/launch.ps1 -Zip dist/fusionpc-<version>-windows-x64.zip`.
 
-Every release has the MSI and the zip for x64 (and for Arm64 once it has been tried on Arm hardware), a checksum for every file and a build attestation
+Every release has the MSI and the zip for x64 and for Arm64, a checksum for every file and a build attestation
 (`docs/release.md` says how to check them).
 
 FusionPC needs nothing else installed: the app and the command line each stand alone.
