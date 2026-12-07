@@ -5,8 +5,17 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ## Unreleased
 
+## 0.2.0 (2026-12-06)
+
 ### Fixed
 
+- **Junk files: a row you select cleans what it found**: selecting a row that is off by default (Old
+  installers in Downloads, Old downloads, Prefetch files, the npm cache and others) and pressing Clean removed
+  nothing from it, and said nothing. A file Windows would not move to the Recycle Bin is no longer counted as
+  removed: it is reported as left, with Windows' code.
+- **An update or install that needs administrator rights** (Windows Subsystem for Linux and other packages
+  installed for everyone) says so and why, and gives the command to run in a terminal opened as administrator,
+  with a Copy button, instead of "Installer failed with exit code 2147958056".
 - **Uninstalling a program installed for everyone** asks for administrator rights first, when FusionPC runs
   without them. Some uninstallers (Zotero's) need them but do not ask: they ended at once, reported success
   and removed nothing.
@@ -45,6 +54,18 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ### New
 
+- **A risk level on every optimization**: Cosmetic, Safe, Moderate or Caution, shown beside its switch;
+  Moderate ones say what stops working, and no preset includes a Caution one.
+- **Details on every optimization**: what switching it on writes, what is there now, and what switching it off
+  puts back, value by value (also `fusionpc-cli tweaks show <id>`).
+- **Space: move around the map without measuring again**: one measure, then Up, a folder's box or the path
+  above the map shows it at once; Back and Forward (buttons, Alt+Left and Alt+Right, the mouse's side
+  buttons); the last measured folders are kept. The path is a bar like File Explorer's, and the map stays put.
+- **Ignite fits this PC and says why**: the power plan step by whether there is a battery, and on a desktop
+  with an SSD system drive under 15% free, switching off the hibernation file (as administrator; Last
+  ignition's Put back switches it on again).
+- **Catalog: Open for programs installed as Windows apps** (Slack or Teams from the Microsoft Store), started
+  as you even from FusionPC run as administrator.
 - **Update all** on the Updates tab (and `fusionpc-cli updates apply --all`): one question naming each
   program with its versions and the catalog it comes from, then a result line for each. Microsoft Store
   apps are left to the Store, which updates them itself. Each program gets exactly the version you

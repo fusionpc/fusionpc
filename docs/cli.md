@@ -39,7 +39,7 @@ Commands:
   shred              Overwrite a file (or every file in a folder) so it cannot be recovered, then delete it
   force-delete       Delete a file or folder that Windows says is in use; shows which programs hold it
   restore-points     System Restore points: list, create, remove the oldest
-  repair             Repairs for when something is not working: Windows files, Windows Update, network, clock
+  repair             Repairs for when something is not working: Windows files, Windows Update, network, clock, WinGet
   apps               Windows (Store) apps that came with Windows: list them and remove the safe ones
   background         Scheduled tasks and services that start with Windows
   doctor             Check this program's own surroundings: Windows tools, saved files, rights. Changes nothing
@@ -451,6 +451,7 @@ Usage: fusionpc-cli.exe tweaks <COMMAND>
 
 Commands:
   list     List the optimizations, whether each is on, and its risk
+  show     What one changes: each registry value, what is there now, and what switching it off puts back
   on       Switch one on (what it replaces is saved first)
   off      Switch one off, restoring what was there before
   presets  The named groups of optimizations
@@ -531,14 +532,15 @@ Options:
 ## fusionpc repair
 
 ```
-Repairs for when something is not working: Windows files, Windows Update, network, clock
+Repairs for when something is not working: Windows files, Windows Update, network, clock, WinGet
 
 Usage: fusionpc-cli.exe repair <COMMAND>
 
 Commands:
-  list  The repairs, with when to use each one
-  run   Run one repair (its name as shown by `list`). Needs administrator rights
-  help  Print this message or the help of the given subcommand(s)
+  list    The repairs, with when to use each one
+  run     Run one repair (its name as shown by `list`). Needs administrator rights
+  winget  When WinGet stops working (Catalog and Updates cannot reach it): registers App Installer, which brings WinGet, again for this account. No administrator rights needed
+  help    Print this message or the help of the given subcommand(s)
 
 Options:
   -h, --help  Print help
@@ -718,7 +720,7 @@ Usage: fusionpc-cli.exe updates <COMMAND>
 
 Commands:
   list   Programs that have a newer version available
-  apply  Update one program by its id (as shown by `list`). winget does the download
+  apply  Update one program by its id (as shown by `list`), or every one with --all (but the Microsoft Store's apps, which the Store updates). winget does the download
   help   Print this message or the help of the given subcommand(s)
 
 Options:

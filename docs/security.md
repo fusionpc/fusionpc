@@ -29,7 +29,9 @@ and can remove from the same page. It does not listen on the network.
 | Registry writes | `win/src/registry.rs`, used by `regclean`, `history`, `tweaks`, `startup` | Each tool is limited to fixed keys, checks again before acting, saves a backup or undo record first and refuses if it cannot; top-level keys cannot be deleted |
 | Recycle Bin and clipboard | `win/src/lib.rs` | Absolute paths only; failures are reported |
 | Elevation | `win::relaunch_elevated` | Relaunches FusionPC itself through the normal Windows prompt, never another program |
-| Starting an uninstaller | `win::shell_open` | Runs the command the program registered, from a row the person clicked; Windows asks for rights itself |
+| Starting an uninstaller | `core::uninstall::open_uninstaller` (`win::shell_open_process`, or `shell_open_process_as_admin`, the `runas` verb) | Runs the command the program registered, from a row the person clicked. For a program installed for everyone, from a FusionPC without administrator rights, through Windows' "Run as administrator", so Windows asks first (some uninstallers need the rights but do not ask, and end doing nothing); a declined prompt is a cancelled start. A file Windows cannot run is an error, never retried another way |
+| Registering App Installer again (Repair WinGet) | `core/src/winget_repair.rs` through Windows' package manager (`PackageManager.RegisterPackageByFamilyNameAndOptionalPackagesAsync` in `win/src/packages.rs`) | Only `Microsoft.DesktopAppInstaller_8wekyb3d8bbwe`, from the copy already on the PC, for the account FusionPC runs as; refused when FusionPC runs as administrator; asks first on the command line |
+| Reading which programs run from a folder (before an update) | `core/src/updater.rs` with `win::process_paths` (`QueryFullProcessImageNameW`) | Reads only; names the programs and starts nothing |
 | Custom rules | `core/src/custom.rs` | Validated when written and when loaded; they become ordinary catalog rules with all the same checks |
 
 ## Files FusionPC reads from disk and how they are trusted

@@ -32,10 +32,12 @@ Early development.
 - **Speed:** what starts with Windows, optimizations you switch on and off one by one, power plans, the
   taskbar and Start menu, and the right-click menu.
 - **Protect and repair:** Windows Security at a glance, with switches for what it can turn on; browser
-  extensions; drivers and their backup; restore points; and Windows' own repairs (system files, Windows
-  Update, network, clock).
-- **Applications:** a catalog of 140 programs installed through WinGet from their makers' own packages,
-  Windows features, program updates, and uninstalls that find what a program leaves behind.
+  extensions; drivers and their backup; restore points; Windows' own repairs (system files, Windows
+  Update, network, clock) and a WinGet repair; and Windows' own tools, from Device Manager to Sound, one
+  click away.
+- **Applications:** a catalog of 156 programs installed through WinGet from their makers' own packages,
+  with ready-made sets (Fresh PC, Work from home, Student, Gaming, Creative and more); Windows features;
+  program updates, one at a time or all at once; and uninstalls that find what a program leaves behind.
 - **Automatic care and Activity:** cleaning on a schedule, and a record of every change FusionPC makes.
 
 Every tool also works from the command line (`fusionpc-cli`), with `--dry-run` and `--json`.
@@ -93,8 +95,11 @@ Every release has the MSI and the zip for x64 (and for Arm64 once it has been tr
 FusionPC needs nothing else installed: the app and the command line each stand alone.
 
 Releases are not signed yet, so Windows SmartScreen says "Windows protected your PC" the first time
-FusionPC starts: choose **More info**, then **Run anyway**. FusionPC tells you when a new version exists;
-you install it from its release page.
+FusionPC starts: choose **More info**, then **Run anyway**. On a PC with **Smart App Control** on (Windows
+Security, App & browser control), Windows blocks unsigned programs outright and offers no way to run them;
+FusionPC cannot run there until its releases are signed. Check a download against `SHA256SUMS.txt` or its
+build attestation (`docs/release.md`). FusionPC tells you when a new version exists; you install it from its
+release page.
 
 ## Developing
 ```powershell
