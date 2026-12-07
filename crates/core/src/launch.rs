@@ -293,10 +293,18 @@ fn command_for(path: &Path, search: &[PathBuf]) -> Option<String> {
 }
 
 /// The PowerShell command that starts the program at `path`: `& 'C:\Tools\uv\uv.exe'`. Single
-/// quotes keep every character as it is (`$` in a folder name is not read as a variable); an
-/// apostrophe in the path is doubled, as PowerShell reads it.
+/// quotes keep every character as it is (`$` in a folder name is not read as a variable). Every
+/// character PowerShell takes for a single quote is doubled: the apostrophe, and the typographic
+/// ones (U+2018 to U+201B, as in "O’Brien").
 fn powershell_call(path: &Path) -> String {
-    format!("& '{}'", path.display().to_string().replace('\'', "''"))
+    let mut quoted = String::new();
+    for c in path.display().to_string().chars() {
+        quoted.push(c);
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            quoted.push(c);
+        }
+    }
+    format!("& '{quoted}'")
 }
 
 /// The folders a new terminal looks in for a program: the Path Windows keeps for the person and
@@ -460,12 +468,22 @@ mod tests {
         let elsewhere = vec![PathBuf::from(r"C:\FusionPC-no-such-folder")];
         assert_eq!(
             command_for(&tool, &elsewhere),
-            Some(format!("& '{}'", tool.display()))
+            Some(powershell_call(&tool)),
+            "the full path, quoted"
         );
         // `$` stays as it is, and an apostrophe is doubled.
         assert_eq!(
             powershell_call(Path::new(r"C:\Users\Dev$Lab\O'Brien's Tools\uv.exe")),
             r"& 'C:\Users\Dev$Lab\O''Brien''s Tools\uv.exe'"
+        );
+        // A typographic apostrophe is a quote to PowerShell too.
+        assert_eq!(
+            powershell_call(Path::new("C:\\Tools\\O\u{2019}Brien\\uv.exe")),
+            "& 'C:\\Tools\\O\u{2019}\u{2019}Brien\\uv.exe'"
+        );
+        assert_eq!(
+            powershell_call(Path::new("C:\\\u{2018}a\u{201A}b\u{201B}\\uv.exe")),
+            "& 'C:\\\u{2018}\u{2018}a\u{201A}\u{201A}b\u{201B}\u{201B}\\uv.exe'"
         );
         assert_eq!(command_for(&app, &search), None);
         // A shortcut, or a file that is not there, is never a command.
