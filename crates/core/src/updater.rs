@@ -308,22 +308,30 @@ pub fn running_from(folder: &Path, running: &[(u32, String, PathBuf)], own: u32)
 }
 
 /// A path as Windows compares it: lower case, backslashes, `.` and `..` worked out from the text
-/// alone (`C:\Program Files\Git\..\Git\` is `c:\program files\git`), no trailing backslash.
+/// alone (`C:\Program Files\Git\..\Git\` is `c:\program files\git`), no trailing backslash. `..`
+/// never climbs above the root: the drive, or a network share's `\\server\share`.
 fn comparable(path: &Path) -> String {
     let text = path.to_string_lossy().replace('/', "\\").to_lowercase();
+    let share = text.starts_with("\\\\");
+    let root = if share { 2 } else { 1 };
     let mut parts: Vec<&str> = Vec::new();
     for part in text.split('\\') {
         match part {
             "" | "." => {}
             ".." => {
-                if parts.len() > 1 {
+                if parts.len() > root {
                     parts.pop();
                 }
             }
             other => parts.push(other),
         }
     }
-    parts.join("\\")
+    let joined = parts.join("\\");
+    if share {
+        format!("\\\\{joined}")
+    } else {
+        joined
+    }
 }
 
 /// What to tell the person when `users` run from the program's folder; `None` when none do.
@@ -795,6 +803,27 @@ mod tests {
         assert_eq!(running_from(folder, &via, 0), ["bash.exe"]);
         // `..` never climbs above the drive, and a neighbour with the same start is not inside.
         assert_eq!(comparable(Path::new(r"C:\..\..\Git")), r"c:\git");
+        // Nor above a network share: `\\server\share\..\Git` is `\\server\share\git`, so a
+        // program in `\\server\Git` is not inside it.
+        assert_eq!(
+            comparable(Path::new(r"\\server\share\..\Git")),
+            r"\\server\share\git"
+        );
+        let elsewhere = vec![(
+            30,
+            "bash.exe".to_string(),
+            PathBuf::from(r"\\server\Git\bash.exe"),
+        )];
+        assert!(running_from(Path::new(r"\\server\share\..\Git"), &elsewhere, 0).is_empty());
+        let inside = vec![(
+            31,
+            "bash.exe".to_string(),
+            PathBuf::from(r"\\SERVER\share\Git\bin\bash.exe"),
+        )];
+        assert_eq!(
+            running_from(Path::new(r"\\server\share\..\Git"), &inside, 0),
+            ["bash.exe"]
+        );
         assert!(running_from(Path::new(r"C:\Program Files\Gi"), &running, 0).is_empty());
         // Not installed: nothing to name, and the update goes ahead as before.
         assert_eq!(
