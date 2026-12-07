@@ -1123,8 +1123,8 @@ fn buttons(
             let said = format!("Copy the command {command}");
             let copy = Button::new("Copy command").spoken(&said).show(ui, text, t);
             let tip = format!(
-                "A command-line tool: type {command} in a terminal (Windows Terminal or \
-                 PowerShell). Copy command puts it on the clipboard."
+                "A command-line tool: in a terminal (Windows Terminal or PowerShell), type \
+                 {command}. Copy command puts it on the clipboard."
             );
             crate::widgets::Tooltip::new(&tip).show(ui, &copy, text, t);
             if copy.clicked() {

@@ -274,15 +274,49 @@ fn subsystem(head: &[u8]) -> Option<u16> {
     ))
 }
 
-/// The command for a command-line program file: its name without `.exe` ("uv" for `uv.exe`).
-fn command_for(path: &Path) -> Option<String> {
+/// What to type in a terminal to start the command-line program file at `path`, given the
+/// folders a new terminal looks in (`search`): its name without `.exe` ("uv") when a program of
+/// that name is in one of them, else its full path the way PowerShell, Windows Terminal's own
+/// shell, starts it (`& "C:\Tools\uv\uv.exe"`). `None` for anything but a command-line `.exe`.
+fn command_for(path: &Path, search: &[PathBuf]) -> Option<String> {
     let is_exe = path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("exe"));
     if !is_exe || !console_program(path) {
         return None;
     }
-    path.file_stem().map(|s| s.to_string_lossy().into_owned())
+    let file = path.file_name()?;
+    if search.iter().any(|folder| folder.join(file).is_file()) {
+        return path.file_stem().map(|s| s.to_string_lossy().into_owned());
+    }
+    Some(format!("& \"{}\"", path.display()))
+}
+
+/// The folders a new terminal looks in for a program: the Path Windows keeps for the person and
+/// for the PC (what a terminal opened now gets), and this process's own `PATH`.
+fn command_search() -> Vec<PathBuf> {
+    use fusionpc_win::registry::{Hive, View, get};
+    let kept = [
+        (Hive::CurrentUser, "Environment"),
+        (
+            Hive::LocalMachine,
+            r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+        ),
+    ];
+    let mut lists: Vec<String> = kept
+        .iter()
+        .filter_map(|(hive, key)| get(*hive, View::Native, key, "Path").ok().flatten())
+        .filter_map(|value| value.as_string())
+        .collect();
+    lists.extend(std::env::var("PATH").ok());
+    lists
+        .iter()
+        .flat_map(|list| list.split(';'))
+        .map(str::trim)
+        .filter(|folder| !folder.is_empty())
+        .filter_map(|folder| crate::paths::expand_env(folder, &crate::scan::system_env).ok())
+        .map(PathBuf::from)
+        .collect()
 }
 
 /// What the installed list, FusionPC's install `record`, the Start menu's `shortcuts` and the
@@ -335,7 +369,15 @@ pub fn about(
         // Only the names given, not the installed program found by a looser match ("Slack
         // Huddles" for "Slack"): a Windows app is started by its exact name or not at all.
         .or_else(|| app_start(apps, given).map(PathBuf::from));
-    found.command = found.start.as_deref().and_then(command_for);
+    found.command = found
+        .start
+        .as_deref()
+        .filter(|start| {
+            start
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+        })
+        .and_then(|start| command_for(start, &command_search()));
     found
 }
 
@@ -404,10 +446,18 @@ mod tests {
         let app = dir.path().join("Slack.exe");
         std::fs::write(&app, header(2)).expect("written");
         assert!(console_program(&tool) && !console_program(&app));
-        assert_eq!(command_for(&tool).as_deref(), Some("uv"));
-        assert_eq!(command_for(&app), None);
+        // Its folder searched by a terminal: the name is enough.
+        let search = vec![dir.path().to_path_buf()];
+        assert_eq!(command_for(&tool, &search).as_deref(), Some("uv"));
+        // Not searched: the full path, as PowerShell starts it.
+        let elsewhere = vec![PathBuf::from(r"C:\FusionPC-no-such-folder")];
+        assert_eq!(
+            command_for(&tool, &elsewhere),
+            Some(format!("& \"{}\"", tool.display()))
+        );
+        assert_eq!(command_for(&app, &search), None);
         // A shortcut, or a file that is not there, is never a command.
-        assert_eq!(command_for(&dir.path().join("uv.lnk")), None);
+        assert_eq!(command_for(&dir.path().join("uv.lnk"), &search), None);
         assert!(!console_program(&dir.path().join("missing.exe")));
     }
 
@@ -418,6 +468,12 @@ mod tests {
             PathBuf::from(std::env::var("SystemRoot").expect("SystemRoot")).join("System32");
         assert!(console_program(&system32.join("cmd.exe")));
         assert!(!console_program(&system32.join("notepad.exe")));
+        // System32 is on every PC's Path: cmd is typed as cmd.
+        assert!(command_search().iter().any(|f| f.join("cmd.exe").is_file()));
+        assert_eq!(
+            command_for(&system32.join("cmd.exe"), &command_search()).as_deref(),
+            Some("cmd")
+        );
     }
 
     fn paths(list: &[&str]) -> Vec<PathBuf> {
