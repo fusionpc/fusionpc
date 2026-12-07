@@ -243,6 +243,46 @@ pub struct Found {
     pub facts: Vec<(&'static str, String)>,
     /// What FusionPC's own install of it added, when FusionPC installed it.
     pub record: Option<String>,
+    /// When `start` is a command-line program (uv, gh, nvim): the command to type in a terminal.
+    /// Started from the Catalog it would only flash a console window and close.
+    pub command: Option<String>,
+}
+
+/// Whether the program file at `path` is a command-line program: its header asks Windows for a
+/// console (subsystem 3, `IMAGE_SUBSYSTEM_WINDOWS_CUI`). Read from the file, never run; `false` for
+/// anything that is not a readable program file.
+pub fn console_program(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = Vec::new();
+    let read = std::fs::File::open(path).and_then(|f| f.take(4096).read_to_end(&mut head));
+    read.is_ok() && subsystem(&head) == Some(3)
+}
+
+/// The subsystem a program file's header names, from its first bytes: the `MZ` header points to
+/// the `PE` header, whose optional header holds it 68 bytes in (the same for 32- and 64-bit).
+fn subsystem(head: &[u8]) -> Option<u16> {
+    if head.get(..2)? != b"MZ" {
+        return None;
+    }
+    let at = u32::from_le_bytes(head.get(0x3C..0x40)?.try_into().ok()?) as usize;
+    if head.get(at..at.checked_add(4)?)? != b"PE\0\0" {
+        return None;
+    }
+    let field = at.checked_add(24 + 68)?;
+    Some(u16::from_le_bytes(
+        head.get(field..field + 2)?.try_into().ok()?,
+    ))
+}
+
+/// The command for a command-line program file: its name without `.exe` ("uv" for `uv.exe`).
+fn command_for(path: &Path) -> Option<String> {
+    let is_exe = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+    if !is_exe || !console_program(path) {
+        return None;
+    }
+    path.file_stem().map(|s| s.to_string_lossy().into_owned())
 }
 
 /// What the installed list, FusionPC's install `record`, the Start menu's `shortcuts` and the
@@ -295,6 +335,7 @@ pub fn about(
         // Only the names given, not the installed program found by a looser match ("Slack
         // Huddles" for "Slack"): a Windows app is started by its exact name or not at all.
         .or_else(|| app_start(apps, given).map(PathBuf::from));
+    found.command = found.start.as_deref().and_then(command_for);
     found
 }
 
@@ -332,6 +373,52 @@ pub fn record_line(record: &Record) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The first bytes of a program file asking Windows for `subsystem`.
+    fn header(subsystem: u16) -> Vec<u8> {
+        let mut head = vec![0u8; 512];
+        head[..2].copy_from_slice(b"MZ");
+        head[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        head[0x80..0x84].copy_from_slice(b"PE\0\0");
+        head[0x80 + 24 + 68..0x80 + 24 + 70].copy_from_slice(&subsystem.to_le_bytes());
+        head
+    }
+
+    #[test]
+    fn a_command_line_program_is_told_from_a_windowed_one_by_its_header() {
+        assert_eq!(subsystem(&header(3)), Some(3), "console");
+        assert_eq!(subsystem(&header(2)), Some(2), "windowed");
+        // Not a program, a header pointing past the bytes read, or too short: none.
+        assert_eq!(subsystem(b"plain text"), None);
+        let mut far = header(3);
+        far[0x3C..0x40].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(subsystem(&far), None);
+        assert_eq!(subsystem(b"MZ"), None);
+        let mut not_pe = header(3);
+        not_pe[0x80..0x84].copy_from_slice(b"NE\0\0");
+        assert_eq!(subsystem(&not_pe), None);
+
+        let dir = crate::testutil::TempDir::new();
+        let tool = dir.path().join("uv.exe");
+        std::fs::write(&tool, header(3)).expect("written");
+        let app = dir.path().join("Slack.exe");
+        std::fs::write(&app, header(2)).expect("written");
+        assert!(console_program(&tool) && !console_program(&app));
+        assert_eq!(command_for(&tool).as_deref(), Some("uv"));
+        assert_eq!(command_for(&app), None);
+        // A shortcut, or a file that is not there, is never a command.
+        assert_eq!(command_for(&dir.path().join("uv.lnk")), None);
+        assert!(!console_program(&dir.path().join("missing.exe")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_own_programs_read_as_they_are() {
+        let system32 =
+            PathBuf::from(std::env::var("SystemRoot").expect("SystemRoot")).join("System32");
+        assert!(console_program(&system32.join("cmd.exe")));
+        assert!(!console_program(&system32.join("notepad.exe")));
+    }
 
     fn paths(list: &[&str]) -> Vec<PathBuf> {
         list.iter().map(PathBuf::from).collect()

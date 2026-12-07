@@ -9,6 +9,9 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ### Fixed
 
+- **Catalog: command-line tools** (uv, GitHub CLI, Claude Code, pnpm and the like) show Copy command
+  instead of Open, and their details say to type the command in a terminal. Started from the Catalog they
+  only flashed a console window that closed at once.
 - **Junk files: a row you select cleans what it found**: selecting a row that is off by default (Old
   installers in Downloads, Old downloads, Prefetch files, the npm cache and others) and pressing Clean removed
   nothing from it, and said nothing. A file Windows would not move to the Recycle Bin is no longer counted as
