@@ -95,7 +95,7 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
   (GitHub CLI, uv, Docker Desktop; Windows Terminal is part of Windows 11). New: Creative, Privacy and safety
   (passwords kept only on this PC with KeePassXC), and Power user. A set still only selects its programs.
 - **Eleven more ArtCraft apps in the Catalog**: PhotoCraft, FilmCraft, EffectCraft, TextureCraft,
-  MaterialCraft, ArtCraft, WordCraft, GridCraft, DeckCraft, CADCraft and Craft Anything. The ArtCraft set now
+  MaterialCraft, ArtCraft AI (images and video with online AI models), WordCraft, GridCraft, DeckCraft, CADCraft and Craft Anything. The ArtCraft set now
   holds the everyday ones (photos, drawing, layout, PDFs, sound, documents, spreadsheets, slides), and every
   ArtCraft app shows its own icon instead of the ArtCraft logo.
 - **Five programs in the Catalog**: WhatsApp (from the Microsoft Store), Blender, Zotero, Anki and the DirectX
