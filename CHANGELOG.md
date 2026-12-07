@@ -10,6 +10,10 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 - **Uninstalling a program installed for everyone** asks for administrator rights first, when FusionPC runs
   without them. Some uninstallers (Zotero's) need them but do not ask: they ended at once, reported success
   and removed nothing.
+- **An update says which programs are in its way**: when programs run from the folder an update replaces
+  (Git Bash for Git), FusionPC names them and asks to close them, instead of starting an installer that
+  cancels with "exit code 1". It can when the program's uninstall entry says where it is installed and
+  Windows tells which programs run from there; otherwise the installer starts as before.
 - **The taskbar shows FusionPC's icon** also when it runs as administrator, instead of a blank window.
 - **Full right-click menu** works again on Windows 11 26H2, which reads a second registry key. Switching it
   off leaves alone any key another program has filled.
