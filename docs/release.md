@@ -26,7 +26,8 @@ or updates a **draft** release. Nobody sees a draft until a maintainer publishes
 3. `docs/verification.md` has been filled in on a real PC for every rule and tool that changed since the last
    release, on Windows 11 (and the command line on Windows 10), standard user and administrator, including a
    virtual machine without a graphics card (the app then draws through Windows' software renderer).
-4. The Arm64 zip and MSI have been run on real Arm hardware.
+4. The Arm64 zip and MSI have been run on real Arm hardware, or the release notes and the README say plainly that
+   they have not (0.2.0 shipped them untried).
 5. No open security report is waiting for this release (`SECURITY.md`).
 
 ### Cutting one
