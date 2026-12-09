@@ -25,7 +25,7 @@ dbg_macro = "warn"
 undocumented_unsafe_blocks = "deny"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = [
+windows-sys = { version = "0.101.0", features = [
     "Wdk_Foundation",
     "Wdk_Storage_FileSystem",
     "Win32_Devices_DeviceAndDriverInstallation",
@@ -110,5 +110,5 @@ windows-time = { git = "https://github.com/microsoft/windows-rs", rev = "c0297e5
 windows-numerics = { git = "https://github.com/microsoft/windows-rs", rev = "c0297e588ce9754ad44f80787c918a45092d735a" }
 
 [dependencies]
-windows-link = "0.100.0"
+windows-link = "0.101.0"
 serde = { version = "1.0.229", features = ["derive"] }
