@@ -1367,6 +1367,9 @@ impl Shell {
                                 if self.apps.take_asked_updates() {
                                     self.self_update.check_now(ui.ctx());
                                 }
+                                if let Some(list) = self.apps.take_fresh_updates() {
+                                    self.overview.take_updates(list);
+                                }
                                 match shown {
                                     Some(crate::apps::Action::Ask(q)) => {
                                         self.question = Some(q);

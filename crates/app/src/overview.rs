@@ -304,6 +304,13 @@ impl Overview {
         page
     }
 
+    /// The program updates WinGet offers now, as the Updates tab just heard them, so Ignite never
+    /// offers an update made since the Overview last asked (in a terminal, or on that tab).
+    pub fn take_updates(&mut self, list: Result<Vec<fusionpc_core::updater::Update>, String>) {
+        self.programs = Some(list);
+        self.programs_arriving = None;
+    }
+
     /// Reads the PC again, as after a clean on another page.
     pub fn check(&mut self, ctx: &egui::Context) {
         let elevated = fusionpc_win::is_elevated() == Some(true);
@@ -2256,6 +2263,42 @@ mod tests {
         let question = page.put_back_question().unwrap();
         assert!(question.final_step);
         assert_eq!(question.notes, ["The junk it removed is gone for good."]);
+    }
+
+    #[test]
+    fn ignite_offers_only_the_updates_winget_offers_now() {
+        let update = |id: &str| fusionpc_core::updater::Update {
+            name: id.into(),
+            id: id.into(),
+            version: "1".into(),
+            available: "2".into(),
+            source: "winget".into(),
+        };
+        let mut page = quiet_page();
+        page.programs = Some(Ok(vec![update("Microsoft.WSL"), update("Git.Git")]));
+        let (_send, receive) = channel();
+        page.programs_arriving = Some(receive);
+        page.take_updates(Ok(vec![update("Git.Git")]));
+        let offered: Vec<_> = page
+            .ignite_steps()
+            .into_iter()
+            .filter_map(|fix| match fix {
+                ignite::Fix::Updates(list) => Some(list),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(offered, [vec![update("Git.Git")]]);
+        assert!(
+            page.programs_arriving.is_none(),
+            "an older reading is not waited for"
+        );
+        page.take_updates(Ok(Vec::new()));
+        assert!(
+            !page
+                .ignite_steps()
+                .iter()
+                .any(|fix| matches!(fix, ignite::Fix::Updates(_)))
+        );
     }
 
     #[test]
