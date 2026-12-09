@@ -1087,6 +1087,47 @@
       ]
     },
     {
+      "id": "no-edge-ai-model",
+      "name": "No AI model downloaded by Edge",
+      "group": "AI",
+      "risk": "safe",
+      "description": "Stop Microsoft Edge from downloading its AI model, which takes several gigabytes, and delete the one already downloaded. Edge's history search then finds exact words only.",
+      "note": "For everyone on this PC. Needs administrator rights, because Windows protects policy settings. Restart Edge to see a change.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "GenAILocalFoundationalModelSettings",
+          "dword": 1
+        },
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "EdgeHistoryAISearchEnabled",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "remove-recall",
+      "name": "Remove Recall",
+      "group": "AI",
+      "risk": "moderate",
+      "description": "Remove Recall from this PC for everyone, so it cannot be switched on. Its saved snapshots are deleted.",
+      "note": "Recall is only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. Takes effect after a restart. Switching this off allows Recall again, but Windows may need to install it again from Settings, System, Optional features.",
+      "needs_admin": true,
+      "min_build": 26100,
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+          "name": "AllowRecallEnablement",
+          "dword": 0
+        }
+      ]
+    },
+    {
       "id": "no-click-to-do",
       "name": "Turn off Click to Do",
       "group": "AI",
@@ -1150,7 +1191,7 @@
       "name": "Turn off Copilot in Edge",
       "group": "AI",
       "risk": "moderate",
-      "description": "Hide Copilot in Microsoft Edge and stop it from reading the page you are on.",
+      "description": "Hide Copilot in Microsoft Edge and stop it from reading the page you are on, also with a work or school account.",
       "note": "This hides Edge's whole sidebar, which holds Copilot. Restart Edge to see a change. Needs administrator rights, because Windows protects policy settings.",
       "needs_admin": true,
       "changes": [
@@ -1165,6 +1206,12 @@
           "key": "Software\\Policies\\Microsoft\\Edge",
           "name": "CopilotPageContext",
           "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\Microsoft\\Edge",
+          "name": "EdgeEntraCopilotPageContext",
+          "dword": 0
         }
       ]
     },
@@ -1173,7 +1220,7 @@
       "name": "Turn off AI in Paint",
       "group": "AI",
       "risk": "moderate",
-      "description": "Remove Cocreator, Image Creator and Generative fill from Paint. Drawing and editing stay as they are.",
+      "description": "Remove Cocreator, Image Creator, Generative fill, Generative erase and Remove background from Paint. Drawing and editing stay as they are.",
       "note": "For everyone on this PC. Needs administrator rights.",
       "needs_admin": true,
       "min_build": 22000,
@@ -1194,6 +1241,18 @@
           "hive": "local_machine",
           "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
           "name": "DisableGenerativeFill",
+          "dword": 1
+        },
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+          "name": "DisableGenerativeErase",
+          "dword": 1
+        },
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+          "name": "DisableRemoveBackground",
           "dword": 1
         }
       ]

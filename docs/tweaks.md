@@ -1199,6 +1199,31 @@ Stop Recall from taking and keeping pictures of your screen to search later.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Windows\WindowsAI` → `DisableAIDataAnalysis` = 1 (number)
 
+### No AI model downloaded by Edge
+
+Stop Microsoft Edge from downloading its AI model, which takes several gigabytes, and delete the one already downloaded. Edge's history search then finds exact words only.
+
+- **Id:** `no-edge-ai-model`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** For everyone on this PC. Needs administrator rights, because Windows protects policy settings. Restart Edge to see a change.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge` → `GenAILocalFoundationalModelSettings` = 1 (number)
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge` → `EdgeHistoryAISearchEnabled` = 0 (number)
+
+### Remove Recall
+
+Remove Recall from this PC for everyone, so it cannot be switched on. Its saved snapshots are deleted.
+
+- **Id:** `remove-recall`
+- **Risk:** Moderate
+- **Applies to:** Windows build 26100 and newer
+- **Needs administrator rights:** yes
+- **Good to know:** Recall is only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. Takes effect after a restart. Switching this off allows Recall again, but Windows may need to install it again from Settings, System, Optional features.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsAI` → `AllowRecallEnablement` = 0 (number)
+
 ### Turn off Click to Do
 
 Stop Click to Do from looking at what is on your screen to suggest actions.
@@ -1237,7 +1262,7 @@ Remove the Copilot button from the taskbar.
 
 ### Turn off Copilot in Edge
 
-Hide Copilot in Microsoft Edge and stop it from reading the page you are on.
+Hide Copilot in Microsoft Edge and stop it from reading the page you are on, also with a work or school account.
 
 - **Id:** `no-copilot-in-edge`
 - **Risk:** Moderate
@@ -1247,10 +1272,11 @@ Hide Copilot in Microsoft Edge and stop it from reading the page you are on.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `HubsSidebarEnabled` = 0 (number)
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `CopilotPageContext` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `EdgeEntraCopilotPageContext` = 0 (number)
 
 ### Turn off AI in Paint
 
-Remove Cocreator, Image Creator and Generative fill from Paint. Drawing and editing stay as they are.
+Remove Cocreator, Image Creator, Generative fill, Generative erase and Remove background from Paint. Drawing and editing stay as they are.
 
 - **Id:** `no-ai-in-paint`
 - **Risk:** Moderate
@@ -1261,6 +1287,8 @@ Remove Cocreator, Image Creator and Generative fill from Paint. Drawing and edit
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint` → `DisableCocreator` = 1 (number)
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint` → `DisableImageCreator` = 1 (number)
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint` → `DisableGenerativeFill` = 1 (number)
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint` → `DisableGenerativeErase` = 1 (number)
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint` → `DisableRemoveBackground` = 1 (number)
 
 ### Turn off AI in Notepad
 
