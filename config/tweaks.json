@@ -1846,6 +1846,162 @@
       ]
     },
     {
+      "id": "no-cloud-results-in-search",
+      "name": "No cloud results in search",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop Windows search from showing files, mail and other content from your Microsoft account and your work or school account online.",
+      "note": "Files on this PC are still found.",
+      "min_build": 22000,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings",
+          "name": "IsMSACloudSearchEnabled",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings",
+          "name": "IsAADCloudSearchEnabled",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-search-history",
+      "name": "No search history on this PC",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop Windows search from keeping what you searched for on this PC to suggest it again.",
+      "note": "Searches already kept stay until you clear them in Settings, Privacy & security, Search.",
+      "min_build": 22000,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings",
+          "name": "IsDeviceSearchHistoryEnabled",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-notifications-on-lock-screen",
+      "name": "No notifications on the lock screen",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Keep messages and other notifications off the lock screen, where anyone near the PC could read them.",
+      "note": "Needs administrator rights, because Windows protects policy settings. Alarms and calls are left to each app.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\Microsoft\\Windows\\CurrentVersion\\PushNotifications",
+          "name": "NoToastApplicationNotificationOnLockScreen",
+          "dword": 1
+        }
+      ]
+    },
+    {
+      "id": "no-recent-items",
+      "name": "No recent files in Start and jump lists",
+      "group": "Privacy",
+      "risk": "moderate",
+      "description": "Stop Windows from keeping a list of the files you opened for Start, jump lists and File Explorer.",
+      "note": "Right-clicking a taskbar button no longer lists the files you opened recently with that app.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "Start_TrackDocs",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-typing-insights",
+      "name": "No typing insights",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop Windows from keeping statistics on your typing, such as how many words it corrected or suggested.",
+      "min_build": 22000,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Input\\Settings",
+          "name": "InsightsEnabled",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-voice-activation",
+      "name": "Apps do not listen for a wake word",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop voice assistants such as Copilot from listening for their wake word (\"Hey Copilot\").",
+      "note": "You can still start them with a click or a key.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Speech_OneCore\\Settings\\VoiceActivation\\UserPreferenceForAllApps",
+          "name": "AgentActivationEnabled",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-error-reporting",
+      "name": "No error reports to Microsoft",
+      "group": "Privacy",
+      "risk": "moderate",
+      "description": "Stop Windows from sending reports about programs that crash or stop responding to Microsoft.",
+      "note": "Needs administrator rights, because Windows protects policy settings. Microsoft uses the reports to find and fix crashes, and some solutions are offered only through them.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Error Reporting",
+          "name": "Disabled",
+          "dword": 1
+        }
+      ]
+    },
+    {
+      "id": "no-remote-assistance",
+      "name": "No Remote Assistance invitations",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop this PC from accepting Windows Remote Assistance, where someone you invite can see and control your screen.",
+      "note": "Needs administrator rights, because Windows protects policy settings. Remote Desktop has its own switch on the Security page.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services",
+          "name": "fAllowToGetHelp",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-onedrive-folder-backup",
+      "name": "OneDrive does not take over your folders",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop OneDrive from offering to move your Desktop, Documents and Pictures into OneDrive.",
+      "note": "Needs administrator rights, because Windows protects policy settings. Folders OneDrive already backs up stay there; stop that in OneDrive's own settings, Sync and backup.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\OneDrive",
+          "name": "KFMBlockOptIn",
+          "dword": 1
+        }
+      ]
+    },
+    {
       "id": "no-website-suggestions-in-start",
       "name": "No suggested websites in Start",
       "group": "Privacy",
@@ -2067,7 +2223,11 @@
         "no-steps-recorder",
         "no-update-sharing",
         "no-settings-sync",
-        "no-personal-data-for-apps"
+        "no-personal-data-for-apps",
+        "no-cloud-results-in-search",
+        "no-search-history",
+        "no-typing-insights",
+        "no-voice-activation"
       ]
     },
     {
