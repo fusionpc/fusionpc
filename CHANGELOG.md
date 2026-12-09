@@ -5,6 +5,13 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ## Unreleased
 
+### New
+
+- **Six optimizations against ads and suggestions:** no promoted apps installed in your account (without
+  administrator rights, on every edition), no account reminders in Start and Settings, no Microsoft Store
+  suggestions in search, no suggested apps in the Share window, no OneDrive offers in File Explorer, and no
+  Microsoft 365 files in File Explorer's Home. Quieter Windows includes the first five.
+
 ## 0.2.0 (2026-12-06)
 
 ### Fixed

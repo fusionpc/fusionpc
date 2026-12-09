@@ -177,6 +177,28 @@ Take OneDrive out of File Explorer's side pane. OneDrive keeps syncing and its f
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Classes\CLSID\{018D5C66-4533-4307-9B53-224DE2ED1FE6}` → `System.IsPinnedToNameSpaceTree` = 0 (number)
 
+### No OneDrive offers in File Explorer
+
+Stop File Explorer from showing notices from OneDrive and other sync apps at the top of its window, such as offers of more storage.
+
+- **Id:** `no-sync-ads-in-explorer`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Good to know:** Their icon in the notification area still says when something does not sync.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `ShowSyncProviderNotifications` = 0 (number)
+
+### No Microsoft 365 files in File Explorer Home
+
+Show only files from this PC in File Explorer's Home, not recent and recommended files from your Microsoft 365 or work account online.
+
+- **Id:** `no-office-files-in-explorer-home`
+- **Risk:** Safe
+- **Applies to:** Windows build 22000 and newer
+- **Good to know:** The same switch as Include account-based insights, recent, favorite, and recommended files in Folder Options.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer` → `ShowCloudFilesInQuickAccess` = 0 (number)
+
 ### Compact spacing in File Explorer
 
 Put less space between files and folders in File Explorer, so more fit on screen, as in Windows 10.
@@ -732,6 +754,52 @@ Stop Windows from installing promoted apps and games (Candy Crush and the like) 
 - **Registry values it sets:**
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\CloudContent` → `DisableWindowsConsumerFeatures` = 1 (number)
 
+### No promoted apps installed for you
+
+Stop Windows from quietly installing promoted apps and games in your account, including the ones your PC's maker suggests.
+
+- **Id:** `no-promoted-apps-for-you`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Good to know:** Works without administrator rights and on every edition. Apps already installed stay; remove them on the Applications page.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager` → `SilentInstalledAppsEnabled` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager` → `PreInstalledAppsEnabled` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager` → `OemPreInstalledAppsEnabled` = 0 (number)
+
+### No account reminders in Start and Settings
+
+Stop Start and the Settings app from nudging you to sign in with a Microsoft account, back up or finish setting up.
+
+- **Id:** `no-account-notifications`
+- **Risk:** Safe
+- **Applies to:** Windows build 22621 and newer
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\SystemSettings\AccountNotifications` → `EnableAccountNotifications` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `Start_AccountNotifications` = 0 (number)
+
+### No Microsoft Store suggestions in search
+
+Stop Windows search from suggesting apps from the Microsoft Store for what you type.
+
+- **Id:** `no-store-suggestions-in-search`
+- **Risk:** Safe
+- **Applies to:** Windows build 26100 and newer
+- **Good to know:** The same switch as Microsoft Store under Show suggested search results in Settings, Privacy & security, Search.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\SearchSettings` → `IsStoreSuggestionsEnabled` = 0 (number)
+
+### No suggested apps when sharing
+
+Stop the Share window from suggesting apps you do not have, so it lists only the ones you can share to.
+
+- **Id:** `no-suggested-apps-in-share`
+- **Risk:** Safe
+- **Applies to:** Windows build 26100 and newer
+- **Good to know:** The same switch as Show me suggested apps in share experience in Settings, System, Share.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\CDP` → `EnablePromotionalAppsForShare` = 0 (number)
+
 ### No suggested websites in Start
 
 Stop the Recommended list in Start from suggesting websites based on what you browse.
@@ -1163,7 +1231,7 @@ A preset is only a named list of the optimizations above, previewed before it is
 Fewer tips, suggestions, ads and prompts. Nothing is turned off that you would miss.
 
 - **Id:** `quieter-windows`
-- **Contains:** No tips, suggestions and ads; Turn off the advertising ID; Search only your PC from Start; No tailored experiences; No feedback prompts; No Get even more out of Windows screens
+- **Contains:** No tips, suggestions and ads; Turn off the advertising ID; Search only your PC from Start; No tailored experiences; No feedback prompts; No Get even more out of Windows screens; No promoted apps installed for you; No account reminders in Start and Settings; No Microsoft Store suggestions in search; No suggested apps when sharing; No OneDrive offers in File Explorer
 
 ### Faster desktop
 

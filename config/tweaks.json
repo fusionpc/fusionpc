@@ -1450,6 +1450,39 @@
       ]
     },
     {
+      "id": "no-sync-ads-in-explorer",
+      "name": "No OneDrive offers in File Explorer",
+      "group": "Explorer",
+      "risk": "safe",
+      "description": "Stop File Explorer from showing notices from OneDrive and other sync apps at the top of its window, such as offers of more storage.",
+      "note": "Their icon in the notification area still says when something does not sync.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "ShowSyncProviderNotifications",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-office-files-in-explorer-home",
+      "name": "No Microsoft 365 files in File Explorer Home",
+      "group": "Explorer",
+      "risk": "safe",
+      "description": "Show only files from this PC in File Explorer's Home, not recent and recommended files from your Microsoft 365 or work account online.",
+      "note": "The same switch as Include account-based insights, recent, favorite, and recommended files in Folder Options.",
+      "min_build": 22000,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer",
+          "name": "ShowCloudFilesInQuickAccess",
+          "dword": 0
+        }
+      ]
+    },
+    {
       "id": "explorer-compact-view",
       "name": "Compact spacing in File Explorer",
       "group": "Explorer",
@@ -1729,6 +1762,90 @@
       ]
     },
     {
+      "id": "no-promoted-apps-for-you",
+      "name": "No promoted apps installed for you",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop Windows from quietly installing promoted apps and games in your account, including the ones your PC's maker suggests.",
+      "note": "Works without administrator rights and on every edition. Apps already installed stay; remove them on the Applications page.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SilentInstalledAppsEnabled",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "PreInstalledAppsEnabled",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "OemPreInstalledAppsEnabled",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-account-notifications",
+      "name": "No account reminders in Start and Settings",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop Start and the Settings app from nudging you to sign in with a Microsoft account, back up or finish setting up.",
+      "min_build": 22621,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\SystemSettings\\AccountNotifications",
+          "name": "EnableAccountNotifications",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "Start_AccountNotifications",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-store-suggestions-in-search",
+      "name": "No Microsoft Store suggestions in search",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop Windows search from suggesting apps from the Microsoft Store for what you type.",
+      "note": "The same switch as Microsoft Store under Show suggested search results in Settings, Privacy & security, Search.",
+      "min_build": 26100,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings",
+          "name": "IsStoreSuggestionsEnabled",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-suggested-apps-in-share",
+      "name": "No suggested apps when sharing",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop the Share window from suggesting apps you do not have, so it lists only the ones you can share to.",
+      "note": "The same switch as Show me suggested apps in share experience in Settings, System, Share.",
+      "min_build": 26100,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\CDP",
+          "name": "EnablePromotionalAppsForShare",
+          "dword": 0
+        }
+      ]
+    },
+    {
       "id": "no-website-suggestions-in-start",
       "name": "No suggested websites in Start",
       "group": "Privacy",
@@ -1909,7 +2026,12 @@
         "no-web-search-in-start",
         "no-tailored-experiences",
         "no-feedback-prompts",
-        "no-welcome-experience"
+        "no-welcome-experience",
+        "no-promoted-apps-for-you",
+        "no-account-notifications",
+        "no-store-suggestions-in-search",
+        "no-suggested-apps-in-share",
+        "no-sync-ads-in-explorer"
       ]
     },
     {
