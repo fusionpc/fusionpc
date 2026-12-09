@@ -175,6 +175,9 @@ jobs:
             case "$VERSION" in *-*) pre="--prerelease" ;; esac
             gh release create "$tag" --draft $pre --target "$GITHUB_SHA" \
               --title "FusionPC $tag" --generate-notes
+          else
+            # A rebuild of an existing draft moves it to the commit it was built from.
+            gh release edit "$tag" --draft --target "$GITHUB_SHA"
           fi
           gh release upload "$tag" out/* --clobber
           echo "Draft: $tag (publish it after the checks in docs/release.md)" >> "$GITHUB_STEP_SUMMARY"
