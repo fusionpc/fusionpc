@@ -46,7 +46,7 @@ or updates a **draft** release. Nobody sees a draft until a maintainer publishes
    `SHA256SUMS.txt`, install, start, uninstall. Edit the notes: what changed for people, in plain words.
 5. **Publish** the draft. A version with a suffix (`-rc.1`) is published as a pre-release.
 
-Pushing `release` again before publishing rebuilds the same draft and replaces its files. Once a version is
+Pushing `release` again before publishing rebuilds the same draft, replaces its files and points it at the new commit. Once a version is
 published the workflow refuses to touch it again, so set a new version first.
 
 **Test runs:** Actions > release > Run workflow builds everything by hand, with an optional version override
