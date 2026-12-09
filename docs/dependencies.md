@@ -36,7 +36,7 @@ Every crate linked into the shipped programs (the app and the command line) for 
 | clap_builder | 4.6.10 | MIT OR Apache-2.0 |
 | clap_derive | 4.6.9 | MIT OR Apache-2.0 |
 | clap_lex | 1.1.1 | MIT OR Apache-2.0 |
-| clipboard-win | 5.4.1 | BSL-1.0 |
+| clipboard-win | 5.5.0 | BSL-1.0 |
 | codespan-reporting | 0.13.1 | Apache-2.0 |
 | color | 0.3.3 | Apache-2.0 OR MIT |
 | color_quant | 1.1.0 | MIT |
@@ -116,7 +116,7 @@ Every crate linked into the shipped programs (the app and the command line) for 
 | parking_lot_core | 0.9.12 | MIT OR Apache-2.0 |
 | paste | 1.0.15 | MIT OR Apache-2.0 |
 | peniko | 0.6.1 | Apache-2.0 OR MIT |
-| pin-project-lite | 0.2.17 | Apache-2.0 OR MIT |
+| pin-project-lite | 0.2.19 | Apache-2.0 OR MIT |
 | png | 0.18.1 | MIT OR Apache-2.0 |
 | pollster | 1.0.1 | Apache-2.0/MIT |
 | polycool | 0.4.0 | MIT OR Apache-2.0 |
@@ -139,7 +139,7 @@ Every crate linked into the shipped programs (the app and the command line) for 
 | serde | 1.0.229 | MIT OR Apache-2.0 |
 | serde_core | 1.0.229 | MIT OR Apache-2.0 |
 | serde_derive | 1.0.229 | MIT OR Apache-2.0 |
-| serde_json | 1.0.154 | MIT OR Apache-2.0 |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 |
 | sha2 | 0.11.1 | MIT OR Apache-2.0 |
 | simd-adler32 | 0.3.10 | MIT |
 | skrifa | 0.44.0 | MIT OR Apache-2.0 |
