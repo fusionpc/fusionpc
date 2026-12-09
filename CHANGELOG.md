@@ -11,6 +11,10 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
   administrator rights, on every edition), no account reminders in Start and Settings, no Microsoft Store
   suggestions in search, no suggested apps in the Share window, no OneDrive offers in File Explorer, and no
   Microsoft 365 files in File Explorer's Home. Quieter Windows includes the first five.
+- **Nine privacy optimizations:** no cloud results and no search history in Windows search, no notifications on
+  the lock screen, no recent files in Start and jump lists, no typing insights, apps not listening for a wake
+  word, no error reports to Microsoft, no Remote Assistance invitations, and OneDrive not taking over your
+  Desktop, Documents and Pictures. Privacy first includes the search, typing and wake word ones.
 
 ## 0.2.0 (2026-12-06)
 

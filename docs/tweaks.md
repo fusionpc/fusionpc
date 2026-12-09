@@ -800,6 +800,109 @@ Stop the Share window from suggesting apps you do not have, so it lists only the
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\CDP` → `EnablePromotionalAppsForShare` = 0 (number)
 
+### No cloud results in search
+
+Stop Windows search from showing files, mail and other content from your Microsoft account and your work or school account online.
+
+- **Id:** `no-cloud-results-in-search`
+- **Risk:** Safe
+- **Applies to:** Windows build 22000 and newer
+- **Good to know:** Files on this PC are still found.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\SearchSettings` → `IsMSACloudSearchEnabled` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\SearchSettings` → `IsAADCloudSearchEnabled` = 0 (number)
+
+### No search history on this PC
+
+Stop Windows search from keeping what you searched for on this PC to suggest it again.
+
+- **Id:** `no-search-history`
+- **Risk:** Safe
+- **Applies to:** Windows build 22000 and newer
+- **Good to know:** Searches already kept stay until you clear them in Settings, Privacy & security, Search.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\SearchSettings` → `IsDeviceSearchHistoryEnabled` = 0 (number)
+
+### No notifications on the lock screen
+
+Keep messages and other notifications off the lock screen, where anyone near the PC could read them.
+
+- **Id:** `no-notifications-on-lock-screen`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** Needs administrator rights, because Windows protects policy settings. Alarms and calls are left to each app.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications` → `NoToastApplicationNotificationOnLockScreen` = 1 (number)
+
+### No recent files in Start and jump lists
+
+Stop Windows from keeping a list of the files you opened for Start, jump lists and File Explorer.
+
+- **Id:** `no-recent-items`
+- **Risk:** Moderate
+- **Applies to:** every supported version of Windows
+- **Good to know:** Right-clicking a taskbar button no longer lists the files you opened recently with that app.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `Start_TrackDocs` = 0 (number)
+
+### No typing insights
+
+Stop Windows from keeping statistics on your typing, such as how many words it corrected or suggested.
+
+- **Id:** `no-typing-insights`
+- **Risk:** Safe
+- **Applies to:** Windows build 22000 and newer
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Input\Settings` → `InsightsEnabled` = 0 (number)
+
+### Apps do not listen for a wake word
+
+Stop voice assistants such as Copilot from listening for their wake word ("Hey Copilot").
+
+- **Id:** `no-voice-activation`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Good to know:** You can still start them with a click or a key.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Speech_OneCore\Settings\VoiceActivation\UserPreferenceForAllApps` → `AgentActivationEnabled` = 0 (number)
+
+### No error reports to Microsoft
+
+Stop Windows from sending reports about programs that crash or stop responding to Microsoft.
+
+- **Id:** `no-error-reporting`
+- **Risk:** Moderate
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** Needs administrator rights, because Windows protects policy settings. Microsoft uses the reports to find and fix crashes, and some solutions are offered only through them.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\Windows Error Reporting` → `Disabled` = 1 (number)
+
+### No Remote Assistance invitations
+
+Stop this PC from accepting Windows Remote Assistance, where someone you invite can see and control your screen.
+
+- **Id:** `no-remote-assistance`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** Needs administrator rights, because Windows protects policy settings. Remote Desktop has its own switch on the Security page.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services` → `fAllowToGetHelp` = 0 (number)
+
+### OneDrive does not take over your folders
+
+Stop OneDrive from offering to move your Desktop, Documents and Pictures into OneDrive.
+
+- **Id:** `no-onedrive-folder-backup`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** Needs administrator rights, because Windows protects policy settings. Folders OneDrive already backs up stay there, and while this is on OneDrive cannot change its backup: to stop backing them up, switch this off first, then use Sync and backup in OneDrive's settings.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\OneDrive` → `KFMBlockOptIn` = 1 (number)
+
 ### No suggested websites in Start
 
 Stop the Recommended list in Start from suggesting websites based on what you browse.
@@ -1245,7 +1348,7 @@ Snappier menus, windows and shutdown, with fewer effects and no background game 
 Less tracking and fewer diagnostics sent to Microsoft, plus no web results in Start. Six of these need administrator rights.
 
 - **Id:** `privacy-first`
-- **Contains:** Turn off the advertising ID; No tailored experiences; No feedback prompts; Do not track the apps you open; Hide your language list from websites; Search only your PC from Start; No tips, suggestions and ads; No activity history; Send the least diagnostic data; No online speech recognition; No inking and typing personalization; Turn off Steps Recorder; No sharing of updates with other PCs; Turn off settings sync; Block account, calendar, contacts and messages for apps
+- **Contains:** Turn off the advertising ID; No tailored experiences; No feedback prompts; Do not track the apps you open; Hide your language list from websites; Search only your PC from Start; No tips, suggestions and ads; No activity history; Send the least diagnostic data; No online speech recognition; No inking and typing personalization; Turn off Steps Recorder; No sharing of updates with other PCs; Turn off settings sync; Block account, calendar, contacts and messages for apps; No cloud results in search; No search history on this PC; No typing insights; Apps do not listen for a wake word
 
 ### Tidy Explorer
 
