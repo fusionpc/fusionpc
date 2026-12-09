@@ -899,7 +899,7 @@ Stop OneDrive from offering to move your Desktop, Documents and Pictures into On
 - **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
-- **Good to know:** Needs administrator rights, because Windows protects policy settings. Folders OneDrive already backs up stay there; stop that in OneDrive's own settings, Sync and backup.
+- **Good to know:** Needs administrator rights, because Windows protects policy settings. Folders OneDrive already backs up stay there, and while this is on OneDrive cannot change its backup: to stop backing them up, switch this off first, then use Sync and backup in OneDrive's settings.
 - **Registry values it sets:**
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\OneDrive` → `KFMBlockOptIn` = 1 (number)
 
