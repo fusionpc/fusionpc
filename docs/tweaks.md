@@ -1204,7 +1204,7 @@ Stop Recall from taking and keeping pictures of your screen to search later.
 Stop Microsoft Edge from downloading its AI model, which takes several gigabytes, and delete the one already downloaded. Edge's history search then finds exact words only.
 
 - **Id:** `no-edge-ai-model`
-- **Risk:** Safe
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
 - **Good to know:** For everyone on this PC. Needs administrator rights, because Windows protects policy settings. Restart Edge to see a change.
@@ -1276,7 +1276,7 @@ Hide Copilot in Microsoft Edge and stop it from reading the page you are on, als
 
 ### Turn off AI in Paint
 
-Remove Cocreator, Image Creator, Generative fill, Generative erase and Remove background from Paint. Drawing and editing stay as they are.
+Remove Cocreator, Image Creator and Generative fill from Paint. Drawing and editing stay as they are.
 
 - **Id:** `no-ai-in-paint`
 - **Risk:** Moderate
@@ -1287,8 +1287,6 @@ Remove Cocreator, Image Creator, Generative fill, Generative erase and Remove ba
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint` → `DisableCocreator` = 1 (number)
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint` → `DisableImageCreator` = 1 (number)
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint` → `DisableGenerativeFill` = 1 (number)
-  - `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint` → `DisableGenerativeErase` = 1 (number)
-  - `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint` → `DisableRemoveBackground` = 1 (number)
 
 ### Turn off AI in Notepad
 

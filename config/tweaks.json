@@ -1090,7 +1090,7 @@
       "id": "no-edge-ai-model",
       "name": "No AI model downloaded by Edge",
       "group": "AI",
-      "risk": "safe",
+      "risk": "moderate",
       "description": "Stop Microsoft Edge from downloading its AI model, which takes several gigabytes, and delete the one already downloaded. Edge's history search then finds exact words only.",
       "note": "For everyone on this PC. Needs administrator rights, because Windows protects policy settings. Restart Edge to see a change.",
       "needs_admin": true,
@@ -1220,7 +1220,7 @@
       "name": "Turn off AI in Paint",
       "group": "AI",
       "risk": "moderate",
-      "description": "Remove Cocreator, Image Creator, Generative fill, Generative erase and Remove background from Paint. Drawing and editing stay as they are.",
+      "description": "Remove Cocreator, Image Creator and Generative fill from Paint. Drawing and editing stay as they are.",
       "note": "For everyone on this PC. Needs administrator rights.",
       "needs_admin": true,
       "min_build": 22000,
@@ -1241,18 +1241,6 @@
           "hive": "local_machine",
           "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
           "name": "DisableGenerativeFill",
-          "dword": 1
-        },
-        {
-          "hive": "local_machine",
-          "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
-          "name": "DisableGenerativeErase",
-          "dword": 1
-        },
-        {
-          "hive": "local_machine",
-          "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
-          "name": "DisableRemoveBackground",
           "dword": 1
         }
       ]
