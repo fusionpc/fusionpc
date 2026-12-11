@@ -15,6 +15,9 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
   the lock screen, no recent files in Start and jump lists, no typing insights, apps not listening for a wake
   word, no error reports to Microsoft, no Remote Assistance invitations, and OneDrive not taking over your
   Desktop, Documents and Pictures. Privacy first includes the search, typing and wake word ones.
+- **Windows AI:** Remove Recall (for everyone, so it cannot be switched on), and no AI model downloaded by Edge
+  (several gigabytes; the one already downloaded is deleted). Turn off Copilot in Edge also stops Copilot
+  reading pages for work and school accounts.
 
 ## 0.2.0 (2026-12-06)
 
