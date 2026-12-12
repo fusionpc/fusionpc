@@ -21,6 +21,7 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 - **Updates:** a notice when an update needs a restart, and no drivers with Windows' regular updates (so a
   driver from your PC's maker is not replaced by an older one; big updates and security fixes can still bring
   one).
+- **File Explorer:** show empty drives (card readers), and reopen folder windows at sign-in.
 
 ### Fixed
 

@@ -1576,6 +1576,36 @@
       ]
     },
     {
+      "id": "show-empty-drives",
+      "name": "Show empty drives",
+      "group": "Explorer",
+      "risk": "cosmetic",
+      "description": "Card readers and other drives with nothing in them show in This PC, so you can see the slot is there.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "HideDrivesWithNoMedia",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "reopen-folders-at-sign-in",
+      "name": "Reopen folder windows at sign-in",
+      "group": "Explorer",
+      "risk": "cosmetic",
+      "description": "The File Explorer windows you had open when you signed out or restarted open again when you sign in.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "PersistBrowsers",
+          "dword": 1
+        }
+      ]
+    },
+    {
       "id": "no-wpbt",
       "name": "Block programs planted by the firmware (WPBT)",
       "group": "Privacy",

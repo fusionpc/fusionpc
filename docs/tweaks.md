@@ -229,6 +229,26 @@ Show the desktop's folders in File Explorer's side pane too (Control Panel, Recy
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `NavPaneShowAllFolders` = 1 (number)
 
+### Show empty drives
+
+Card readers and other drives with nothing in them show in This PC, so you can see the slot is there.
+
+- **Id:** `show-empty-drives`
+- **Risk:** Cosmetic
+- **Applies to:** every supported version of Windows
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `HideDrivesWithNoMedia` = 0 (number)
+
+### Reopen folder windows at sign-in
+
+The File Explorer windows you had open when you signed out or restarted open again when you sign in.
+
+- **Id:** `reopen-folders-at-sign-in`
+- **Risk:** Cosmetic
+- **Applies to:** every supported version of Windows
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `PersistBrowsers` = 1 (number)
+
 ## Taskbar
 
 ### End task from the taskbar
