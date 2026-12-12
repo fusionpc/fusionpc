@@ -55,6 +55,7 @@ impl Bundle {
                 "privacy-first" => "\u{E72E}",
                 "tidy-explorer" => "\u{E8B7}",
                 "no-ai" => "\u{E99A}",
+                "gaming" => "\u{E7FC}",
                 _ => "\u{E713}",
             },
             Kind::Defaults => "\u{E777}",

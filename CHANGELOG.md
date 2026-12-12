@@ -27,6 +27,9 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
   windows at sign-in.
 - **Printer and controller:** Windows no longer changes your default printer, and the controller's Xbox button
   does not open Game Bar.
+- **Bundles:** a new Gaming bundle (Game Mode, GPU scheduling, no background game recording, controller button
+  without Game Bar). Quieter Windows also stops flashing taskbar buttons, and Tidy Explorer shows drive letters
+  first and empty drives.
 
 ### Fixed
 

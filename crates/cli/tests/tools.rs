@@ -1107,6 +1107,7 @@ fn tweak_presets_are_listed_and_unknown_ones_are_refused_before_anything_changes
         "privacy-first",
         "tidy-explorer",
         "no-ai",
+        "gaming",
     ] {
         assert!(text(&out).contains(id), "{id}: {}", text(&out));
     }

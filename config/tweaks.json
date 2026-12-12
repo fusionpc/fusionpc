@@ -2396,7 +2396,8 @@
         "no-account-notifications",
         "no-store-suggestions-in-search",
         "no-suggested-apps-in-share",
-        "no-sync-ads-in-explorer"
+        "no-sync-ads-in-explorer",
+        "taskbar-no-flashing"
       ]
     },
     {
@@ -2442,12 +2443,14 @@
     {
       "id": "tidy-explorer",
       "name": "Tidy Explorer",
-      "description": "File extensions shown, Explorer opens to This PC with the full path in the title, and no recent-files lists.",
+      "description": "File extensions shown, Explorer opens to This PC with the full path in the title, drive letters first, empty drives shown, and no recent-files lists.",
       "tweaks": [
         "show-file-extensions",
         "open-explorer-to-this-pc",
         "full-path-in-title",
-        "no-recent-in-quick-access"
+        "no-recent-in-quick-access",
+        "drive-letters-first",
+        "show-empty-drives"
       ]
     },
     {
@@ -2462,6 +2465,17 @@
         "no-copilot-in-edge",
         "no-ai-in-paint",
         "no-ai-in-notepad"
+      ]
+    },
+    {
+      "id": "gaming",
+      "name": "Gaming",
+      "description": "Game Mode and hardware-accelerated GPU scheduling on, no background game recording, and the controller's Xbox button does not open Game Bar.",
+      "tweaks": [
+        "game-mode-on",
+        "gpu-scheduling",
+        "no-game-recording",
+        "no-game-bar-on-controller-button"
       ]
     }
   ]
