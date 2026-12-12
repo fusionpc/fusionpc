@@ -1383,7 +1383,7 @@
       "id": "no-game-bar-on-controller-button",
       "name": "Controller button does not open Game Bar",
       "group": "Gaming",
-      "risk": "safe",
+      "risk": "moderate",
       "description": "Pressing the Xbox button on a controller no longer opens Game Bar, so it does not pop up over a game or another app.",
       "note": "Windows key + G still opens Game Bar.",
       "changes": [
@@ -1589,6 +1589,52 @@
           "hive": "current_user",
           "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
           "name": "NavPaneShowAllFolders",
+          "dword": 1
+        }
+      ]
+    },
+    {
+      "id": "drive-letters-first",
+      "name": "Drive letters before drive names",
+      "group": "Explorer",
+      "risk": "cosmetic",
+      "description": "File Explorer shows (C:) Local Disk instead of Local Disk (C:), so drives line up by letter.",
+      "note": "Shows in File Explorer windows opened after the change.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer",
+          "name": "ShowDriveLettersFirst",
+          "dword": 4
+        }
+      ]
+    },
+    {
+      "id": "show-empty-drives",
+      "name": "Show empty drives",
+      "group": "Explorer",
+      "risk": "cosmetic",
+      "description": "Card readers and other drives with nothing in them show in This PC, so you can see the slot is there.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "HideDrivesWithNoMedia",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "reopen-folders-at-sign-in",
+      "name": "Reopen folder windows at sign-in",
+      "group": "Explorer",
+      "risk": "cosmetic",
+      "description": "The File Explorer windows you had open when you signed out or restarted open again when you sign in.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "PersistBrowsers",
           "dword": 1
         }
       ]
@@ -1812,8 +1858,9 @@
       "id": "keep-my-default-printer",
       "name": "Windows does not change my default printer",
       "group": "Behaviour",
-      "risk": "safe",
+      "risk": "moderate",
       "description": "The printer you chose as default stays the default. Windows no longer switches it to the last printer you used.",
+      "note": "Windows no longer picks the printer for you when you move between places, such as home and office: choose the default yourself in Printers & scanners.",
       "changes": [
         {
           "hive": "current_user",

@@ -230,6 +230,37 @@ Show the desktop's folders in File Explorer's side pane too (Control Panel, Recy
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `NavPaneShowAllFolders` = 1 (number)
 
+### Drive letters before drive names
+
+File Explorer shows (C:) Local Disk instead of Local Disk (C:), so drives line up by letter.
+
+- **Id:** `drive-letters-first`
+- **Risk:** Cosmetic
+- **Applies to:** every supported version of Windows
+- **Good to know:** Shows in File Explorer windows opened after the change.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer` → `ShowDriveLettersFirst` = 4 (number)
+
+### Show empty drives
+
+Card readers and other drives with nothing in them show in This PC, so you can see the slot is there.
+
+- **Id:** `show-empty-drives`
+- **Risk:** Cosmetic
+- **Applies to:** every supported version of Windows
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `HideDrivesWithNoMedia` = 0 (number)
+
+### Reopen folder windows at sign-in
+
+The File Explorer windows you had open when you signed out or restarted open again when you sign in.
+
+- **Id:** `reopen-folders-at-sign-in`
+- **Risk:** Cosmetic
+- **Applies to:** every supported version of Windows
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `PersistBrowsers` = 1 (number)
+
 ## Taskbar
 
 ### End task from the taskbar
@@ -1173,8 +1204,9 @@ Windows keeps the last things you copied: press Windows key + V to paste one of 
 The printer you chose as default stays the default. Windows no longer switches it to the last printer you used.
 
 - **Id:** `keep-my-default-printer`
-- **Risk:** Safe
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
+- **Good to know:** Windows no longer picks the printer for you when you move between places, such as home and office: choose the default yourself in Printers & scanners.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\Windows` → `LegacyDefaultPrinterMode` = 1 (number)
 
@@ -1221,7 +1253,7 @@ Move the pointer the same distance however fast the mouse moves ("Enhance pointe
 Pressing the Xbox button on a controller no longer opens Game Bar, so it does not pop up over a game or another app.
 
 - **Id:** `no-game-bar-on-controller-button`
-- **Risk:** Safe
+- **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Good to know:** Windows key + G still opens Game Bar.
 - **Registry values it sets:**
