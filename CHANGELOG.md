@@ -23,6 +23,8 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
   one).
 - **Taskbar and clipboard:** no flashing taskbar buttons, smaller taskbar buttons, and clipboard history
   (Windows key + V).
+- **Printer and controller:** Windows no longer changes your default printer, and the controller's Xbox button
+  does not open Game Bar.
 
 ### Fixed
 

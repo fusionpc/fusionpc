@@ -1168,6 +1168,16 @@ Windows keeps the last things you copied: press Windows key + V to paste one of 
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Clipboard` → `EnableClipboardHistory` = 1 (number)
 
+### Windows does not change my default printer
+
+The printer you chose as default stays the default. Windows no longer switches it to the last printer you used.
+
+- **Id:** `keep-my-default-printer`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\Windows` → `LegacyDefaultPrinterMode` = 1 (number)
+
 ## Gaming
 
 ### Game Mode on
@@ -1205,6 +1215,17 @@ Move the pointer the same distance however fast the mouse moves ("Enhance pointe
   - `HKEY_CURRENT_USER\Control Panel\Mouse` → `MouseSpeed` = "0" (text)
   - `HKEY_CURRENT_USER\Control Panel\Mouse` → `MouseThreshold1` = "0" (text)
   - `HKEY_CURRENT_USER\Control Panel\Mouse` → `MouseThreshold2` = "0" (text)
+
+### Controller button does not open Game Bar
+
+Pressing the Xbox button on a controller no longer opens Game Bar, so it does not pop up over a game or another app.
+
+- **Id:** `no-game-bar-on-controller-button`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Good to know:** Windows key + G still opens Game Bar.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\GameBar` → `UseNexusForGameBarEnabled` = 0 (number)
 
 ## Notifications
 
