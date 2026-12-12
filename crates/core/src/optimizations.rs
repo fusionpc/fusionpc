@@ -138,6 +138,19 @@ pub fn subtitle(entries: &[Entry]) -> String {
     format!("{on} of {} are on.", entries.len())
 }
 
+/// Asks Windows again whether it is activated, for the settings it locks without activation, so
+/// a page left open sees an activation made meanwhile. Nothing else about an entry changes.
+pub fn refresh_locks(entries: &mut [Entry]) {
+    let locks = |entry: &Entry| tweaks::find(entry.id).is_some_and(|t| t.needs_activation);
+    if !entries.iter().any(locks) {
+        return;
+    }
+    let activated = tweaks::activated();
+    for entry in entries.iter_mut().filter(|entry| locks(entry)) {
+        entry.locked = !activated;
+    }
+}
+
 /// Whether the switch can work: some settings are machine-wide and need administrator rights, and
 /// FusionPC needs its data folder to keep what a switch replaces.
 pub fn can_change(entry: &Entry, elevated: bool, can_keep_undo: bool) -> bool {
@@ -495,6 +508,25 @@ mod tests {
         };
         assert!(!can_change(&mine, true, true));
         assert!(detail(&mine).starts_with("Your own setting"));
+    }
+
+    #[test]
+    fn locks_are_asked_again_and_nothing_else_changes() {
+        let mut entries = vec![
+            Entry {
+                id: "dark-mode",
+                locked: true,
+                restart_pending: true,
+                ..entry(State::Off, None, false)
+            },
+            entry(State::On, None, false),
+        ];
+        // Activated meanwhile (tests say activated).
+        refresh_locks(&mut entries);
+        assert!(!entries[0].locked);
+        assert!(entries[0].restart_pending, "kept");
+        assert_eq!(entries[0].started_as, State::Off);
+        assert!(!entries[1].locked);
     }
 
     #[test]

@@ -557,6 +557,12 @@ pub struct PresetPlan {
 }
 
 pub fn plan_preset(preset: &Preset, build: Option<u32>, elevated: bool) -> PresetPlan {
+    plan_for(preset, build, elevated, true)
+}
+
+/// What switching a preset on (`switching_on`) or off would do. Off is never stopped by
+/// Windows' activation: putting back what was there is always allowed.
+fn plan_for(preset: &Preset, build: Option<u32>, elevated: bool, switching_on: bool) -> PresetPlan {
     let mut plan = PresetPlan {
         apply: Vec::new(),
         skip: Vec::new(),
@@ -568,7 +574,7 @@ pub fn plan_preset(preset: &Preset, build: Option<u32>, elevated: bool) -> Prese
                 .push((tweak, "does not apply to this version of Windows"));
         } else if tweak.needs_admin && !elevated {
             plan.skip.push((tweak, "needs administrator rights"));
-        } else if tweak.needs_activation && !activated() {
+        } else if switching_on && tweak.needs_activation && !activated() {
             plan.skip.push((tweak, "needs an activated Windows"));
         } else {
             plan.apply.push(tweak);
@@ -615,7 +621,7 @@ pub fn revert_preset(
     build: Option<u32>,
     elevated: bool,
 ) -> PresetOutcome {
-    let plan = plan_preset(preset, build, elevated);
+    let plan = plan_for(preset, build, elevated, false);
     let mut outcome = PresetOutcome {
         skipped: plan.skip.iter().map(|(t, why)| (t.id, *why)).collect(),
         ..PresetOutcome::default()
@@ -1232,6 +1238,30 @@ mod tests {
         apply(&reg, tweak("faster-menus"), dir.path()).expect("not locked");
         ACTIVATED.with(|a| a.set(true));
         apply(&reg, t, dir.path()).expect("activated now, asked again");
+    }
+
+    #[test]
+    fn a_preset_puts_back_what_windows_locks_even_without_activation() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let preset = Preset {
+            id: "looks",
+            name: "Looks",
+            description: "Dark mode, for a test of switching a preset off.",
+            tweaks: &["dark-mode"],
+        };
+        let done = apply_preset(&reg, &preset, dir.path(), None, true);
+        assert_eq!(done.done, ["dark-mode"]);
+        ACTIVATED.with(|a| a.set(false));
+        let refused = apply_preset(&reg, &preset, dir.path(), None, true);
+        assert_eq!(
+            refused.skipped,
+            [("dark-mode", "needs an activated Windows")]
+        );
+        let back = revert_preset(&reg, &preset, dir.path(), None, true);
+        ACTIVATED.with(|a| a.set(true));
+        assert_eq!(back.done, ["dark-mode"], "switching off is never stopped");
+        assert_eq!(state(&reg, tweak("dark-mode")), State::Off);
     }
 
     #[test]
