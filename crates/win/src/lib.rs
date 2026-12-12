@@ -100,6 +100,12 @@ pub fn is_elevated() -> Option<bool> {
     imp::is_elevated()
 }
 
+/// Whether this copy of Windows is activated, asked of Windows' licensing on every call: it
+/// changes when the person activates Windows. `None` if Windows cannot say.
+pub fn is_activated() -> Option<bool> {
+    imp::is_activated()
+}
+
 /// Starts this program again with `arguments`, asking Windows for administrator rights (the UAC
 /// prompt). The new copy runs in its own window; this one is not closed. An error means it was not
 /// started, including when the person says no to the prompt.
@@ -719,6 +725,19 @@ mod imp {
             as usize;
         (len > 0 && len < buffer.len())
             .then(|| std::path::PathBuf::from(String::from_utf16_lossy(&buffer[..len])))
+    }
+
+    pub fn is_activated() -> Option<bool> {
+        use windows_sys::Win32::Security::Authentication::Identity::{
+            SL_GEN_STATE_IS_GENUINE, SL_GENUINE_STATE, SLIsGenuineLocal,
+        };
+        use windows_sys::core::GUID;
+        // Windows' own application id in the Software Licensing service.
+        const WINDOWS: GUID = GUID::from_u128(0x55c9_2734_d682_4d71_983e_d6ec_3f16_059f);
+        let mut state: SL_GENUINE_STATE = 0;
+        // SAFETY: the id and the state are valid for the call; the UI options may be null.
+        let result = unsafe { SLIsGenuineLocal(&WINDOWS, &raw mut state, std::ptr::null_mut()) };
+        (result >= 0).then_some(state == SL_GEN_STATE_IS_GENUINE)
     }
 
     pub fn is_elevated() -> Option<bool> {
@@ -2074,6 +2093,10 @@ mod imp {
     }
 
     pub fn windows_folder() -> Option<std::path::PathBuf> {
+        None
+    }
+
+    pub fn is_activated() -> Option<bool> {
         None
     }
 

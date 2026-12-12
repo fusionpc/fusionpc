@@ -31,6 +31,9 @@ pub struct Entry {
     /// (`crate::elevation`): what the registry holds is that account's, so it is neither
     /// shown nor changed.
     pub elsewhere: bool,
+    /// Windows locks it until it is activated, and it is not: it cannot be switched on (off still
+    /// works, putting back what was there). Asked of Windows each time the page reads the list.
+    pub locked: bool,
 }
 
 /// Why a setting of the person's own cannot be shown or changed in this window.
@@ -75,6 +78,7 @@ pub fn read() -> Vec<Entry> {
                 restart_pending: false,
                 started_as: state,
                 elsewhere,
+                locked: tweak.needs_activation && !tweaks::activated(),
             }
         })
         .collect()
@@ -134,10 +138,26 @@ pub fn subtitle(entries: &[Entry]) -> String {
     format!("{on} of {} are on.", entries.len())
 }
 
+/// Asks Windows again whether it is activated, for the settings it locks without activation, so
+/// a page left open sees an activation made meanwhile. Nothing else about an entry changes.
+pub fn refresh_locks(entries: &mut [Entry]) {
+    let locks = |entry: &Entry| tweaks::find(entry.id).is_some_and(|t| t.needs_activation);
+    if !entries.iter().any(locks) {
+        return;
+    }
+    let activated = tweaks::activated();
+    for entry in entries.iter_mut().filter(|entry| locks(entry)) {
+        entry.locked = !activated;
+    }
+}
+
 /// Whether the switch can work: some settings are machine-wide and need administrator rights, and
 /// FusionPC needs its data folder to keep what a switch replaces.
 pub fn can_change(entry: &Entry, elevated: bool, can_keep_undo: bool) -> bool {
-    can_keep_undo && !entry.elsewhere && (elevated || !entry.needs_admin)
+    can_keep_undo
+        && !entry.elsewhere
+        && (!entry.locked || entry.state != State::Off)
+        && (elevated || !entry.needs_admin)
 }
 
 /// Whether the page should offer to restart FusionPC as administrator: only when that would unlock a
@@ -182,6 +202,9 @@ pub fn detail(entry: &Entry) -> String {
     }
     if let Some(error) = &entry.error {
         return error.clone();
+    }
+    if entry.locked && entry.state == State::Off {
+        return tweaks::NEEDS_ACTIVATION.to_string();
     }
     // Why it is not recommended comes first, so a narrow row cannot cut it off.
     let mut line = match warning(entry) {
@@ -308,6 +331,7 @@ mod tests {
             restart_pending: false,
             started_as: State::Off,
             elsewhere: false,
+            locked: false,
         }
     }
 
@@ -479,10 +503,49 @@ mod tests {
         // Run as another account, a setting of the person's own is neither changed nor shown.
         let mine = Entry {
             elsewhere: true,
+            locked: false,
             ..entry(State::Off, None, false)
         };
         assert!(!can_change(&mine, true, true));
         assert!(detail(&mine).starts_with("Your own setting"));
+    }
+
+    #[test]
+    fn locks_are_asked_again_and_nothing_else_changes() {
+        let mut entries = vec![
+            Entry {
+                id: "dark-mode",
+                locked: true,
+                restart_pending: true,
+                ..entry(State::Off, None, false)
+            },
+            entry(State::On, None, false),
+        ];
+        // Activated meanwhile (tests say activated).
+        refresh_locks(&mut entries);
+        assert!(!entries[0].locked);
+        assert!(entries[0].restart_pending, "kept");
+        assert_eq!(entries[0].started_as, State::Off);
+        assert!(!entries[1].locked);
+    }
+
+    #[test]
+    fn a_setting_windows_locks_can_only_be_switched_off() {
+        let locked = Entry {
+            locked: true,
+            ..entry(State::Off, None, false)
+        };
+        assert!(!can_change(&locked, true, true));
+        assert_eq!(detail(&locked), tweaks::NEEDS_ACTIVATION);
+        let on = Entry {
+            state: State::On,
+            ..locked.clone()
+        };
+        assert!(
+            can_change(&on, true, true),
+            "switching off puts back what was there"
+        );
+        assert_ne!(detail(&on), tweaks::NEEDS_ACTIVATION);
     }
 
     fn entry(state: State, note: Option<&str>, needs_admin: bool) -> Entry {
@@ -499,6 +562,7 @@ mod tests {
             restart_pending: false,
             started_as: state,
             elsewhere: false,
+            locked: false,
         }
     }
 

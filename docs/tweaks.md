@@ -85,6 +85,7 @@ Use the dark theme for Windows and apps.
 - **Id:** `dark-mode`
 - **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
+- **Needs an activated Windows:** yes, Windows locks this setting until it is activated
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` → `AppsUseLightTheme` = 0 (number)
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` → `SystemUsesLightTheme` = 0 (number)
@@ -330,6 +331,7 @@ Colour the taskbar and Start with your accent colour.
 - **Id:** `accent-on-taskbar`
 - **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
+- **Needs an activated Windows:** yes, Windows locks this setting until it is activated
 - **Good to know:** Needs dark mode to show.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` → `ColorPrevalence` = 1 (number)
@@ -366,6 +368,26 @@ Stop apps from putting counters and dots on their taskbar buttons (unread mail a
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `TaskbarBadges` = 0 (number)
+
+### No flashing taskbar buttons
+
+Apps that want your attention no longer make their taskbar button flash.
+
+- **Id:** `taskbar-no-flashing`
+- **Risk:** Cosmetic
+- **Applies to:** Windows build 22621 and newer
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `TaskbarFlashing` = 0 (number)
+
+### Smaller taskbar buttons
+
+Taskbar buttons are always shown smaller, so more of them fit.
+
+- **Id:** `taskbar-smaller-buttons`
+- **Risk:** Cosmetic
+- **Applies to:** Windows build 26200 and newer
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `IconSizePreference` = 0 (number)
 
 ### Taskbar on every display
 
@@ -1154,6 +1176,17 @@ Stop Microsoft from switching classic Outlook to the new Outlook by itself, and 
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Office\16.0\Outlook\Options\General` → `DoNewOutlookAutoMigration` = 0 (number)
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Office\16.0\Outlook\Preferences` → `NewOutlookMigrationUserSetting` = 0 (number)
   - `HKEY_CURRENT_USER\Software\Microsoft\Office\16.0\Outlook\Options\General` → `HideNewOutlookToggle` = 1 (number)
+
+### Clipboard history
+
+Windows keeps the last things you copied: press Windows key + V to paste one of them.
+
+- **Id:** `clipboard-history`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Good to know:** The history is emptied when you restart the PC or clear it, except items you pinned, which stay until you delete them. With sync across devices switched on in Clipboard settings, what you copy is also sent to your other devices. Passwords copied from a password manager can be kept too.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Clipboard` → `EnableClipboardHistory` = 1 (number)
 
 ## Gaming
 

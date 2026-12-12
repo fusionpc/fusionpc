@@ -21,12 +21,17 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 - **Updates:** a notice when an update needs a restart, and no drivers with Windows' regular updates (so a
   driver from your PC's maker is not replaced by an older one; big updates and security fixes can still bring
   one).
+- **Taskbar and clipboard:** no flashing taskbar buttons, smaller taskbar buttons, and clipboard history
+  (Windows key + V).
 - **File Explorer:** show empty drives (card readers), and reopen folder windows at sign-in.
 
 ### Fixed
 
 - **Ignite offers only the updates WinGet offers now.** An update made in a terminal, or found gone with
   Check again on the Updates tab, stayed in Ignite's list until FusionPC was restarted.
+- **Dark mode and Accent colour on Start and taskbar respect Windows' activation.** On a Windows that is not
+  activated, Windows locks these settings, and FusionPC no longer switches them on there: it asks Windows
+  right before, and says why. Switching them off still works.
 
 ## 0.2.0 (2026-12-06)
 

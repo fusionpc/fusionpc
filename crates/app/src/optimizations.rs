@@ -50,6 +50,9 @@ pub struct OptimizationsPage {
     note: Option<String>,
     /// Which risks the list shows, as an index into [`Show::ALL`].
     show: usize,
+    /// Whether FusionPC's window had the focus last frame: coming back to it, Windows is asked
+    /// again whether it is activated (the person may have activated it meanwhile).
+    focused: bool,
 }
 
 impl Default for OptimizationsPage {
@@ -61,6 +64,7 @@ impl Default for OptimizationsPage {
             prompt: None,
             note: None,
             show: 0,
+            focused: true,
         }
     }
 }
@@ -154,6 +158,14 @@ impl OptimizationsPage {
             self.entries = Some(optimizations::read());
             self.elevated = fusionpc_win::is_elevated() == Some(true);
         }
+        let focused = ui.ctx().input(|i| i.focused);
+        if focused
+            && !self.focused
+            && let Some(entries) = &mut self.entries
+        {
+            optimizations::refresh_locks(entries);
+        }
+        self.focused = focused;
         let ground = t.window;
         let ink = Ink::new(t.text, ground);
         let quiet = Ink::new(t.secondary, ground);
@@ -457,6 +469,7 @@ mod tests {
             restart_pending: false,
             started_as: State::Off,
             elsewhere: false,
+            locked: false,
         };
         entry.risk = Risk::Safe;
         let warned = tweak.warning.is_some();
@@ -533,6 +546,7 @@ mod tests {
             restart_pending: false,
             started_as: State::Off,
             elsewhere: false,
+            locked: false,
         }
     }
 
