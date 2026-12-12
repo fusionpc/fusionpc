@@ -1775,6 +1775,22 @@
       ]
     },
     {
+      "id": "clipboard-history",
+      "name": "Clipboard history",
+      "group": "Behaviour",
+      "risk": "safe",
+      "description": "Windows keeps the last things you copied: press Windows key + V to paste one of them.",
+      "note": "What you copy stays on this PC until you restart it or clear the history. Passwords copied from a password manager can be kept too.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Clipboard",
+          "name": "EnableClipboardHistory",
+          "dword": 1
+        }
+      ]
+    },
+    {
       "id": "battery-percentage",
       "name": "Battery percentage on the taskbar",
       "group": "Taskbar",
@@ -2077,6 +2093,38 @@
           "hive": "current_user",
           "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
           "name": "TaskbarBadges",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "taskbar-no-flashing",
+      "name": "No flashing taskbar buttons",
+      "group": "Taskbar",
+      "risk": "cosmetic",
+      "description": "Apps that want your attention no longer make their taskbar button flash.",
+      "min_build": 22621,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "TaskbarFlashing",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "taskbar-smaller-buttons",
+      "name": "Smaller taskbar buttons",
+      "group": "Taskbar",
+      "risk": "cosmetic",
+      "description": "Taskbar buttons are always shown smaller, so more of them fit.",
+      "min_build": 26100,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "IconSizePreference",
           "dword": 0
         }
       ]
