@@ -1339,6 +1339,30 @@ Windows waits for you to restart after installing updates instead of restarting 
 - **Registry values it sets:**
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU` → `NoAutoRebootWithLoggedOnUsers` = 1 (number)
 
+### Tell me when a restart is needed
+
+Windows shows a notice when an update needs a restart to finish, so a restart never comes as a surprise.
+
+- **Id:** `restart-notice`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** For everyone on this PC. Needs administrator rights. The same switch as Notify me when a restart is required in Windows Update's advanced options.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings` → `RestartNotificationsAllowed2` = 1 (number)
+
+### No drivers from Windows Update
+
+Windows Update stops installing drivers, so a driver you installed from your PC's or graphics card's maker is not replaced by an older or generic one.
+
+- **Id:** `no-drivers-from-windows-update`
+- **Risk:** Moderate
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** For everyone on this PC. Needs administrator rights, because Windows protects policy settings. Get drivers from the maker's website or app instead, and switch this off if a new device does not work.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate` → `ExcludeWUDriversInQualityUpdate` = 1 (number)
+
 ### Stop automatic updates
 
 Windows no longer downloads or installs updates by itself. Check for updates in Settings still works.

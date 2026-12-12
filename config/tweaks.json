@@ -2201,6 +2201,40 @@
       ]
     },
     {
+      "id": "restart-notice",
+      "name": "Tell me when a restart is needed",
+      "group": "Updates",
+      "risk": "safe",
+      "description": "Windows shows a notice when an update needs a restart to finish, so a restart never comes as a surprise.",
+      "note": "For everyone on this PC. Needs administrator rights. The same switch as Notify me when a restart is required in Windows Update's advanced options.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings",
+          "name": "RestartNotificationsAllowed2",
+          "dword": 1
+        }
+      ]
+    },
+    {
+      "id": "no-drivers-from-windows-update",
+      "name": "No drivers from Windows Update",
+      "group": "Updates",
+      "risk": "moderate",
+      "description": "Windows Update stops installing drivers, so a driver you installed from your PC's or graphics card's maker is not replaced by an older or generic one.",
+      "note": "For everyone on this PC. Needs administrator rights, because Windows protects policy settings. Get drivers from the maker's website or app instead, and switch this off if a new device does not work.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate",
+          "name": "ExcludeWUDriversInQualityUpdate",
+          "dword": 1
+        }
+      ]
+    },
+    {
       "id": "no-automatic-updates",
       "name": "Stop automatic updates",
       "group": "Updates",
