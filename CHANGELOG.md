@@ -22,6 +22,12 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
   driver from your PC's maker is not replaced by an older one; big updates and security fixes can still bring
   one).
 
+### Fixed
+
+- **Dark mode and Accent colour on Start and taskbar respect Windows' activation.** On a Windows that is not
+  activated, Windows locks these settings, and FusionPC no longer switches them on there: it asks Windows
+  right before, and says why. Switching them off still works.
+
 ## 0.2.0 (2026-12-06)
 
 ### Fixed

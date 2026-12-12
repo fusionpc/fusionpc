@@ -85,6 +85,7 @@ Use the dark theme for Windows and apps.
 - **Id:** `dark-mode`
 - **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
+- **Needs an activated Windows:** yes, Windows locks this setting until it is activated
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` → `AppsUseLightTheme` = 0 (number)
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` → `SystemUsesLightTheme` = 0 (number)
@@ -310,6 +311,7 @@ Colour the taskbar and Start with your accent colour.
 - **Id:** `accent-on-taskbar`
 - **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
+- **Needs an activated Windows:** yes, Windows locks this setting until it is activated
 - **Good to know:** Needs dark mode to show.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` → `ColorPrevalence` = 1 (number)

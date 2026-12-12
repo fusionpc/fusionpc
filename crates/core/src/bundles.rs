@@ -161,6 +161,8 @@ pub fn plan(
         }
         if tweak.needs_admin && !elevated {
             plan.skip.push((tweak.name, "needs administrator rights"));
+        } else if action == Action::Apply && tweak.needs_activation && !tweaks::activated() {
+            plan.skip.push((tweak.name, "needs an activated Windows"));
         } else {
             plan.change.push(tweak.id);
             plan.names.push(tweak.name);

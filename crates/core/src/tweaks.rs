@@ -160,6 +160,9 @@ pub struct Tweak {
     pub group: &'static str,
     pub changes: &'static [Change],
     pub needs_admin: bool,
+    /// A setting Windows locks until it is activated (Personalization): FusionPC never changes it
+    /// on a Windows that is not, and asks Windows again each time it would.
+    pub needs_activation: bool,
     /// Needs at least this Windows build.
     pub min_build: Option<u32>,
     /// Does not apply to builds after this one.
@@ -208,6 +211,8 @@ struct FileTweak {
     warning: Option<String>,
     #[serde(default)]
     needs_admin: bool,
+    #[serde(default)]
+    needs_activation: bool,
     min_build: Option<u32>,
     max_build: Option<u32>,
     #[serde(default)]
@@ -358,6 +363,7 @@ pub fn from_json(text: &str) -> Result<TweakCatalog, String> {
             group: leak(t.group),
             changes: Box::leak(changes.into_boxed_slice()),
             needs_admin: t.needs_admin,
+            needs_activation: t.needs_activation,
             min_build: t.min_build,
             max_build: t.max_build,
             created_keys: Box::leak(created_keys.into_boxed_slice()),
@@ -499,6 +505,11 @@ pub fn markdown() -> String {
             if t.needs_admin {
                 out.push_str("- **Needs administrator rights:** yes\n");
             }
+            if t.needs_activation {
+                out.push_str(
+                    "- **Needs an activated Windows:** yes, Windows locks this setting until it is activated\n",
+                );
+            }
             if let Some(note) = t.note {
                 out.push_str(&format!("- **Good to know:** {note}\n"));
             }
@@ -557,6 +568,8 @@ pub fn plan_preset(preset: &Preset, build: Option<u32>, elevated: bool) -> Prese
                 .push((tweak, "does not apply to this version of Windows"));
         } else if tweak.needs_admin && !elevated {
             plan.skip.push((tweak, "needs administrator rights"));
+        } else if tweak.needs_activation && !activated() {
+            plan.skip.push((tweak, "needs an activated Windows"));
         } else {
             plan.apply.push(tweak);
         }
@@ -737,6 +750,41 @@ fn save_undo(dir: &Path, undo: &UndoFile) -> io::Result<()> {
 
 /// Refuses a tweak with a per-user setting while FusionPC runs as another account than the person
 /// at the desktop ([`crate::elevation`]): it would change that account's settings.
+/// Why a setting Windows locks until it is activated is not changed.
+pub const NEEDS_ACTIVATION: &str =
+    "Needs an activated Windows: Windows locks this setting until it is activated.";
+
+#[cfg(test)]
+thread_local! {
+    /// What [`activated`] says in tests, whatever the PC running them.
+    pub(crate) static ACTIVATED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Whether Windows says it is activated, asked now: it changes when the person activates it. A
+/// Windows that cannot say counts as not activated, so nothing it locks is changed.
+pub fn activated() -> bool {
+    #[cfg(test)]
+    {
+        ACTIVATED.with(std::cell::Cell::get)
+    }
+    #[cfg(not(test))]
+    {
+        fusionpc_win::is_activated() == Some(true)
+    }
+}
+
+/// Switching on what Windows locks without activation is refused, asked of Windows right before
+/// anything is written. Switching it off stays allowed: that only puts back what was there.
+fn refuse_without_activation(tweak: &Tweak) -> io::Result<()> {
+    if tweak.needs_activation && !activated() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            NEEDS_ACTIVATION,
+        ));
+    }
+    Ok(())
+}
+
 fn refuse_for_another_account(tweak: &Tweak) -> io::Result<()> {
     let per_user = tweak.changes.iter().any(|c| c.hive == Hive::CurrentUser);
     match crate::elevation::current().note() {
@@ -751,6 +799,7 @@ fn refuse_for_another_account(tweak: &Tweak) -> io::Result<()> {
 /// did not have when it was switched on), so switching off still puts back every value.
 pub fn apply(reg: &dyn Registry, tweak: &Tweak, undo_dir: &Path) -> io::Result<()> {
     refuse_for_another_account(tweak)?;
+    refuse_without_activation(tweak)?;
     let mut undo = load_undo(undo_dir)?;
     let index = match undo.tweaks.iter().position(|(id, _)| id == tweak.id) {
         Some(index) => index,
@@ -1164,6 +1213,35 @@ mod tests {
             note.contains("deletes the snapshots already saved"),
             "{note}"
         );
+    }
+
+    #[test]
+    fn what_windows_locks_without_activation_is_only_switched_off_there() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let t = tweak("dark-mode");
+        assert!(t.needs_activation);
+        // On before Windows lost its activation: switching off still puts back what was there.
+        apply(&reg, t, dir.path()).expect("applied while activated");
+        ACTIVATED.with(|a| a.set(false));
+        revert(&reg, t, dir.path()).expect("switching off is allowed");
+        let refused = apply(&reg, t, dir.path()).expect_err("refused");
+        assert_eq!(refused.to_string(), NEEDS_ACTIVATION);
+        assert_eq!(state(&reg, t), State::Off, "nothing was written");
+        // Not locked by Windows: changed as ever.
+        apply(&reg, tweak("faster-menus"), dir.path()).expect("not locked");
+        ACTIVATED.with(|a| a.set(true));
+        apply(&reg, t, dir.path()).expect("activated now, asked again");
+    }
+
+    #[test]
+    fn only_personalization_settings_need_activation() {
+        let locked: Vec<_> = all()
+            .iter()
+            .filter(|t| t.needs_activation)
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(locked, ["dark-mode", "accent-on-taskbar"]);
     }
 
     #[test]

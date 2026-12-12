@@ -457,6 +457,7 @@ mod tests {
             restart_pending: false,
             started_as: State::Off,
             elsewhere: false,
+            locked: false,
         };
         entry.risk = Risk::Safe;
         let warned = tweak.warning.is_some();
@@ -533,6 +534,7 @@ mod tests {
             restart_pending: false,
             started_as: State::Off,
             elsewhere: false,
+            locked: false,
         }
     }
 

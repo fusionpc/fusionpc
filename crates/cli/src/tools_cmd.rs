@@ -1733,6 +1733,8 @@ pub fn tweaks(command: &TweakCommand) -> Result<(), String> {
         TweakCommand::List { risk } => {
             let highest = risk.map_or(tweaks::Risk::Caution, RiskArg::level);
             let mut group = "";
+            // Asked once for the list; switching one on asks Windows again.
+            let activated = tweaks::activated();
             for tweak in tweaks::available(build)
                 .into_iter()
                 .filter(|t| t.risk <= highest)
@@ -1756,8 +1758,13 @@ pub fn tweaks(command: &TweakCommand) -> Result<(), String> {
                 } else {
                     ""
                 };
+                let locked = if tweak.needs_activation && !activated {
+                    " (needs an activated Windows)"
+                } else {
+                    ""
+                };
                 println!(
-                    "  {state} {:<8} {:<28} {}{admin}{warned}",
+                    "  {state} {:<8} {:<28} {}{admin}{warned}{locked}",
                     tweak.risk.label(),
                     tweak.id,
                     tweak.name
