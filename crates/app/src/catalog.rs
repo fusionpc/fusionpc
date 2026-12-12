@@ -1727,7 +1727,7 @@ mod tests {
         // Two by two: one opaque red pixel, three clear black ones.
         let rgba = [255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         let image = shrink(2, 2, &rgba, 1).expect("an image");
-        let pixel = image.pixels[0];
+        let pixel = image.pixels()[0];
         let back = pixel.to_srgba_unmultiplied();
         assert_eq!(back[0], 255, "red stays red: {back:?}");
         assert!((60..=68).contains(&back[3]), "a quarter covered: {back:?}");

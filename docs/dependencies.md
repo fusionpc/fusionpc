@@ -4,7 +4,7 @@
 
 Every crate linked into the shipped programs (the app and the command line) for Windows, with its licence. All are permissive (see `deny.toml`). Fonts, icons and artwork are listed in `THIRD-PARTY-NOTICES.md`.
 
-205 crates.
+213 crates.
 
 | Crate | Version | Licence |
 | --- | --- | --- |
@@ -53,33 +53,34 @@ Every crate linked into the shipped programs (the app and the command line) for 
 | digest | 0.11.3 | MIT OR Apache-2.0 |
 | document-features | 0.2.12 | MIT OR Apache-2.0 |
 | dpi | 0.1.2 | Apache-2.0 AND MIT |
-| ecolor | 0.37.0 | MIT OR Apache-2.0 |
-| eframe | 0.37.0 | MIT OR Apache-2.0 |
-| egui | 0.37.0 | MIT OR Apache-2.0 |
-| egui-wgpu | 0.37.0 | MIT OR Apache-2.0 |
-| egui-winit | 0.37.0 | MIT OR Apache-2.0 |
+| ecolor | 0.38.0 | MIT OR Apache-2.0 |
+| eframe | 0.38.0 | MIT OR Apache-2.0 |
+| egui | 0.38.0 | MIT OR Apache-2.0 |
+| egui-wgpu | 0.38.0 | MIT OR Apache-2.0 |
+| egui-winit | 0.38.0 | MIT OR Apache-2.0 |
 | either | 1.19.0 | MIT OR Apache-2.0 |
-| emath | 0.37.0 | MIT OR Apache-2.0 |
-| epaint | 0.37.0 | MIT OR Apache-2.0 |
+| emath | 0.38.0 | MIT OR Apache-2.0 |
+| epaint | 0.38.0 | MIT OR Apache-2.0 |
 | equivalent | 1.0.3 | Apache-2.0 OR MIT |
 | error-code | 3.4.0 | BSL-1.0 |
 | euclid | 0.22.14 | MIT OR Apache-2.0 |
 | fax | 0.2.7 | MIT |
 | fdeflate | 0.3.7 | MIT OR Apache-2.0 |
-| fearless_simd | 0.4.1 | Apache-2.0 OR MIT |
+| fearless_simd | 1.3.0 | Apache-2.0 OR MIT |
+| fearless_simd_macros | 0.1.0 | Apache-2.0 OR MIT |
 | flate2 | 1.1.11 | MIT OR Apache-2.0 |
 | foldhash | 0.2.0 | Zlib |
 | font-types | 0.12.7 | MIT OR Apache-2.0 |
-| fs4 | 1.1.0 | MIT OR Apache-2.0 |
+| fs4 | 1.1.1 | MIT OR Apache-2.0 |
 | getrandom | 0.3.4 | MIT OR Apache-2.0 |
 | gif | 0.14.2 | MIT OR Apache-2.0 |
-| glifo | 0.3.0 | Apache-2.0 OR MIT |
+| glifo | 0.5.0 | Apache-2.0 OR MIT |
 | glow | 0.17.0 | MIT OR Apache-2.0 OR Zlib |
 | glutin_wgl_sys | 0.6.1 | Apache-2.0 |
 | gpu-allocator | 0.28.0 | MIT OR Apache-2.0 |
 | guillotiere | 0.7.0 | MIT/Apache-2.0 |
 | half | 2.7.1 | MIT OR Apache-2.0 |
-| harfrust | 0.12.0 | MIT |
+| harfrust | 0.15.0 | MIT |
 | hashbrown | 0.16.1 | MIT OR Apache-2.0 |
 | hashbrown | 0.17.1 | MIT OR Apache-2.0 |
 | heck | 0.5.0 | MIT OR Apache-2.0 |
@@ -130,26 +131,28 @@ Every crate linked into the shipped programs (the app and the command line) for 
 | raw-window-handle | 0.6.2 | MIT OR Apache-2.0 OR Zlib |
 | rayon | 1.12.0 | MIT OR Apache-2.0 |
 | rayon-core | 1.13.0 | MIT OR Apache-2.0 |
-| read-fonts | 0.41.0 | MIT OR Apache-2.0 |
+| read-fonts | 0.46.0 | MIT OR Apache-2.0 |
 | renderdoc-sys | 1.1.0 | MIT OR Apache-2.0 |
 | rustc-hash | 1.1.0 | Apache-2.0/MIT |
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT |
 | scopeguard | 1.2.0 | MIT OR Apache-2.0 |
 | self_cell | 1.3.0 | Apache-2.0 OR GPL-2.0-only |
-| serde | 1.0.229 | MIT OR Apache-2.0 |
-| serde_core | 1.0.229 | MIT OR Apache-2.0 |
-| serde_derive | 1.0.229 | MIT OR Apache-2.0 |
+| serde | 1.0.230 | MIT OR Apache-2.0 |
+| serde_core | 1.0.230 | MIT OR Apache-2.0 |
+| serde_derive | 1.0.230 | MIT OR Apache-2.0 |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 |
-| sha2 | 0.11.1 | MIT OR Apache-2.0 |
+| sha2 | 0.11.3 | MIT OR Apache-2.0 |
 | simd-adler32 | 0.3.10 | MIT |
-| skrifa | 0.44.0 | MIT OR Apache-2.0 |
+| skrifa | 0.49.0 | MIT OR Apache-2.0 |
 | smallvec | 1.16.5 | MIT OR Apache-2.0 |
 | smol_str | 0.2.2 | MIT OR Apache-2.0 |
 | spirv | 0.4.0+sdk-1.4.341.0 | Apache-2.0 |
+| stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 |
 | static_assertions | 1.1.0 | MIT OR Apache-2.0 |
 | strsim | 0.11.1 | MIT |
 | syn | 2.0.119 | MIT OR Apache-2.0 |
 | syn | 3.0.10 | MIT OR Apache-2.0 |
+| synstructure | 0.14.0 | MIT |
 | termcolor | 1.4.1 | Unlicense OR MIT |
 | thiserror | 2.0.21 | MIT OR Apache-2.0 |
 | thiserror-impl | 2.0.21 | MIT OR Apache-2.0 |
@@ -166,8 +169,8 @@ Every crate linked into the shipped programs (the app and the command line) for 
 | unicode-width | 0.2.3 | MIT OR Apache-2.0 |
 | utf8parse | 0.2.2 | Apache-2.0 OR MIT |
 | uuid | 1.29.2 | Apache-2.0 OR MIT |
-| vello_common | 0.2.0 | Apache-2.0 OR MIT |
-| vello_cpu | 0.2.0 | Apache-2.0 OR MIT |
+| vello_common | 0.4.0 | Apache-2.0 OR MIT |
+| vello_cpu | 0.4.0 | Apache-2.0 OR MIT |
 | web-time | 1.1.0 | MIT OR Apache-2.0 |
 | weezl | 0.1.12 | MIT OR Apache-2.0 |
 | wgpu | 30.0.2 | MIT OR Apache-2.0 |
@@ -189,8 +192,8 @@ Every crate linked into the shipped programs (the app and the command line) for 
 | windows-implement | 0.60.2 | MIT OR Apache-2.0 |
 | windows-interface | 0.100.1 | MIT OR Apache-2.0 |
 | windows-interface | 0.59.3 | MIT OR Apache-2.0 |
-| windows-link | 0.100.0 | MIT OR Apache-2.0 |
 | windows-link | 0.100.1 | MIT OR Apache-2.0 |
+| windows-link | 0.101.0 | MIT OR Apache-2.0 |
 | windows-link | 0.2.1 | MIT OR Apache-2.0 |
 | windows-numerics | 0.101.0 | MIT OR Apache-2.0 |
 | windows-numerics | 0.3.1 | MIT OR Apache-2.0 |
@@ -199,6 +202,7 @@ Every crate linked into the shipped programs (the app and the command line) for 
 | windows-result | 0.4.1 | MIT OR Apache-2.0 |
 | windows-strings | 0.100.1 | MIT OR Apache-2.0 |
 | windows-strings | 0.5.1 | MIT OR Apache-2.0 |
+| windows-sys | 0.101.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.52.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 |
 | windows-targets | 0.52.6 | MIT OR Apache-2.0 |
@@ -207,8 +211,12 @@ Every crate linked into the shipped programs (the app and the command line) for 
 | windows-time | 0.101.0 | MIT OR Apache-2.0 |
 | windows_x86_64_msvc | 0.52.6 | MIT OR Apache-2.0 |
 | winit | 0.30.13 | Apache-2.0 |
+| yoke | 0.8.4 | Unicode-3.0 |
+| yoke-derive | 0.8.4 | Unicode-3.0 |
 | zerocopy | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT |
 | zerocopy-derive | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT |
+| zerofrom | 0.1.8 | Unicode-3.0 |
+| zerofrom-derive | 0.1.8 | Unicode-3.0 |
 | zlib-rs | 0.6.8 | Zlib |
 | zmij | 1.0.23 | MIT |
 | zune-core | 0.5.3 | MIT OR Apache-2.0 OR Zlib |
