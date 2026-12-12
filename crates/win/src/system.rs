@@ -513,10 +513,10 @@ mod imp {
         // SAFETY: all-zero is a valid value of this plain struct.
         let mut caps: SYSTEM_POWER_CAPABILITIES = unsafe { std::mem::zeroed() };
         // SAFETY: `caps` is writable and the size the call expects.
-        if !unsafe { GetPwrCapabilities(&raw mut caps) } {
+        if unsafe { GetPwrCapabilities(&raw mut caps) } == 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(caps.HiberFilePresent)
+        Ok(caps.HiberFilePresent != 0)
     }
 }
 

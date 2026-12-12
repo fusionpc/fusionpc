@@ -177,6 +177,28 @@ Take OneDrive out of File Explorer's side pane. OneDrive keeps syncing and its f
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Classes\CLSID\{018D5C66-4533-4307-9B53-224DE2ED1FE6}` → `System.IsPinnedToNameSpaceTree` = 0 (number)
 
+### No OneDrive offers in File Explorer
+
+Stop File Explorer from showing notices from OneDrive and other sync apps at the top of its window, such as offers of more storage.
+
+- **Id:** `no-sync-ads-in-explorer`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Good to know:** Their icon in the notification area still says when something does not sync.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `ShowSyncProviderNotifications` = 0 (number)
+
+### No Microsoft 365 files in File Explorer Home
+
+Show only files from this PC in File Explorer's Home, not recent and recommended files from your Microsoft 365 or work account online.
+
+- **Id:** `no-office-files-in-explorer-home`
+- **Risk:** Safe
+- **Applies to:** Windows build 22000 and newer
+- **Good to know:** The same switch as Include account-based insights, recent, favorite, and recommended files in Folder Options.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer` → `ShowCloudFilesInQuickAccess` = 0 (number)
+
 ### Compact spacing in File Explorer
 
 Put less space between files and folders in File Explorer, so more fit on screen, as in Windows 10.
@@ -732,6 +754,155 @@ Stop Windows from installing promoted apps and games (Candy Crush and the like) 
 - **Registry values it sets:**
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\CloudContent` → `DisableWindowsConsumerFeatures` = 1 (number)
 
+### No promoted apps installed for you
+
+Stop Windows from quietly installing promoted apps and games in your account, including the ones your PC's maker suggests.
+
+- **Id:** `no-promoted-apps-for-you`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Good to know:** Works without administrator rights and on every edition. Apps already installed stay; remove them on the Applications page.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager` → `SilentInstalledAppsEnabled` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager` → `PreInstalledAppsEnabled` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager` → `OemPreInstalledAppsEnabled` = 0 (number)
+
+### No account reminders in Start and Settings
+
+Stop Start and the Settings app from nudging you to sign in with a Microsoft account, back up or finish setting up.
+
+- **Id:** `no-account-notifications`
+- **Risk:** Safe
+- **Applies to:** Windows build 22621 and newer
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\SystemSettings\AccountNotifications` → `EnableAccountNotifications` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `Start_AccountNotifications` = 0 (number)
+
+### No Microsoft Store suggestions in search
+
+Stop Windows search from suggesting apps from the Microsoft Store for what you type.
+
+- **Id:** `no-store-suggestions-in-search`
+- **Risk:** Safe
+- **Applies to:** Windows build 26100 and newer
+- **Good to know:** The same switch as Microsoft Store under Show suggested search results in Settings, Privacy & security, Search.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\SearchSettings` → `IsStoreSuggestionsEnabled` = 0 (number)
+
+### No suggested apps when sharing
+
+Stop the Share window from suggesting apps you do not have, so it lists only the ones you can share to.
+
+- **Id:** `no-suggested-apps-in-share`
+- **Risk:** Safe
+- **Applies to:** Windows build 26100 and newer
+- **Good to know:** The same switch as Show me suggested apps in share experience in Settings, System, Share.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\CDP` → `EnablePromotionalAppsForShare` = 0 (number)
+
+### No cloud results in search
+
+Stop Windows search from showing files, mail and other content from your Microsoft account and your work or school account online.
+
+- **Id:** `no-cloud-results-in-search`
+- **Risk:** Safe
+- **Applies to:** Windows build 22000 and newer
+- **Good to know:** Files on this PC are still found.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\SearchSettings` → `IsMSACloudSearchEnabled` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\SearchSettings` → `IsAADCloudSearchEnabled` = 0 (number)
+
+### No search history on this PC
+
+Stop Windows search from keeping what you searched for on this PC to suggest it again.
+
+- **Id:** `no-search-history`
+- **Risk:** Safe
+- **Applies to:** Windows build 22000 and newer
+- **Good to know:** Searches already kept stay until you clear them in Settings, Privacy & security, Search.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\SearchSettings` → `IsDeviceSearchHistoryEnabled` = 0 (number)
+
+### No notifications on the lock screen
+
+Keep messages and other notifications off the lock screen, where anyone near the PC could read them.
+
+- **Id:** `no-notifications-on-lock-screen`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** Needs administrator rights, because Windows protects policy settings. Alarms and calls are left to each app.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications` → `NoToastApplicationNotificationOnLockScreen` = 1 (number)
+
+### No recent files in Start and jump lists
+
+Stop Windows from keeping a list of the files you opened for Start, jump lists and File Explorer.
+
+- **Id:** `no-recent-items`
+- **Risk:** Moderate
+- **Applies to:** every supported version of Windows
+- **Good to know:** Right-clicking a taskbar button no longer lists the files you opened recently with that app.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `Start_TrackDocs` = 0 (number)
+
+### No typing insights
+
+Stop Windows from keeping statistics on your typing, such as how many words it corrected or suggested.
+
+- **Id:** `no-typing-insights`
+- **Risk:** Safe
+- **Applies to:** Windows build 22000 and newer
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Input\Settings` → `InsightsEnabled` = 0 (number)
+
+### Apps do not listen for a wake word
+
+Stop voice assistants such as Copilot from listening for their wake word ("Hey Copilot").
+
+- **Id:** `no-voice-activation`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Good to know:** You can still start them with a click or a key.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Speech_OneCore\Settings\VoiceActivation\UserPreferenceForAllApps` → `AgentActivationEnabled` = 0 (number)
+
+### No error reports to Microsoft
+
+Stop Windows from sending reports about programs that crash or stop responding to Microsoft.
+
+- **Id:** `no-error-reporting`
+- **Risk:** Moderate
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** Needs administrator rights, because Windows protects policy settings. Microsoft uses the reports to find and fix crashes, and some solutions are offered only through them.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\Windows Error Reporting` → `Disabled` = 1 (number)
+
+### No Remote Assistance invitations
+
+Stop this PC from accepting Windows Remote Assistance, where someone you invite can see and control your screen.
+
+- **Id:** `no-remote-assistance`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** Needs administrator rights, because Windows protects policy settings. Remote Desktop has its own switch on the Security page.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services` → `fAllowToGetHelp` = 0 (number)
+
+### OneDrive does not take over your folders
+
+Stop OneDrive from offering to move your Desktop, Documents and Pictures into OneDrive.
+
+- **Id:** `no-onedrive-folder-backup`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** Needs administrator rights, because Windows protects policy settings. Folders OneDrive already backs up stay there, and while this is on OneDrive cannot change its backup: to stop backing them up, switch this off first, then use Sync and backup in OneDrive's settings.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\OneDrive` → `KFMBlockOptIn` = 1 (number)
+
 ### No suggested websites in Start
 
 Stop the Recommended list in Start from suggesting websites based on what you browse.
@@ -1028,6 +1199,31 @@ Stop Recall from taking and keeping pictures of your screen to search later.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Windows\WindowsAI` → `DisableAIDataAnalysis` = 1 (number)
 
+### No AI model downloaded by Edge
+
+Stop Microsoft Edge from downloading its AI model, which takes several gigabytes, and delete the one already downloaded. Edge's history search then finds exact words only.
+
+- **Id:** `no-edge-ai-model`
+- **Risk:** Moderate
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** For everyone on this PC. Needs administrator rights, because Windows protects policy settings. Restart Edge to see a change.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge` → `GenAILocalFoundationalModelSettings` = 1 (number)
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge` → `EdgeHistoryAISearchEnabled` = 0 (number)
+
+### Remove Recall
+
+Remove Recall from this PC for everyone, so it cannot be switched on. Its saved snapshots are deleted.
+
+- **Id:** `remove-recall`
+- **Risk:** Moderate
+- **Applies to:** Windows build 26100 and newer
+- **Needs administrator rights:** yes
+- **Good to know:** Recall is only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. Takes effect after a restart. Switching this off allows Recall again, but Windows may need to install it again from Settings, System, Optional features.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsAI` → `AllowRecallEnablement` = 0 (number)
+
 ### Turn off Click to Do
 
 Stop Click to Do from looking at what is on your screen to suggest actions.
@@ -1066,7 +1262,7 @@ Remove the Copilot button from the taskbar.
 
 ### Turn off Copilot in Edge
 
-Hide Copilot in Microsoft Edge and stop it from reading the page you are on.
+Hide Copilot in Microsoft Edge and stop it from reading the page you are on, also with a work or school account.
 
 - **Id:** `no-copilot-in-edge`
 - **Risk:** Moderate
@@ -1076,6 +1272,7 @@ Hide Copilot in Microsoft Edge and stop it from reading the page you are on.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `HubsSidebarEnabled` = 0 (number)
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `CopilotPageContext` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `EdgeEntraCopilotPageContext` = 0 (number)
 
 ### Turn off AI in Paint
 
@@ -1163,7 +1360,7 @@ A preset is only a named list of the optimizations above, previewed before it is
 Fewer tips, suggestions, ads and prompts. Nothing is turned off that you would miss.
 
 - **Id:** `quieter-windows`
-- **Contains:** No tips, suggestions and ads; Turn off the advertising ID; Search only your PC from Start; No tailored experiences; No feedback prompts; No Get even more out of Windows screens
+- **Contains:** No tips, suggestions and ads; Turn off the advertising ID; Search only your PC from Start; No tailored experiences; No feedback prompts; No Get even more out of Windows screens; No promoted apps installed for you; No account reminders in Start and Settings; No Microsoft Store suggestions in search; No suggested apps when sharing; No OneDrive offers in File Explorer
 
 ### Faster desktop
 
@@ -1177,7 +1374,7 @@ Snappier menus, windows and shutdown, with fewer effects and no background game 
 Less tracking and fewer diagnostics sent to Microsoft, plus no web results in Start. Six of these need administrator rights.
 
 - **Id:** `privacy-first`
-- **Contains:** Turn off the advertising ID; No tailored experiences; No feedback prompts; Do not track the apps you open; Hide your language list from websites; Search only your PC from Start; No tips, suggestions and ads; No activity history; Send the least diagnostic data; No online speech recognition; No inking and typing personalization; Turn off Steps Recorder; No sharing of updates with other PCs; Turn off settings sync; Block account, calendar, contacts and messages for apps
+- **Contains:** Turn off the advertising ID; No tailored experiences; No feedback prompts; Do not track the apps you open; Hide your language list from websites; Search only your PC from Start; No tips, suggestions and ads; No activity history; Send the least diagnostic data; No online speech recognition; No inking and typing personalization; Turn off Steps Recorder; No sharing of updates with other PCs; Turn off settings sync; Block account, calendar, contacts and messages for apps; No cloud results in search; No search history on this PC; No typing insights; Apps do not listen for a wake word
 
 ### Tidy Explorer
 
