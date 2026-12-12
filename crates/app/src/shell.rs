@@ -1219,6 +1219,11 @@ impl Shell {
             self.menu_over_page(ui.ctx(), &t, &mut go_back, can_go_back);
         }
         self.self_update.poll();
+        // WinGet's answer reaches Ignite even when Applications was left before it came.
+        self.apps.take_in_answer();
+        if let Some((asked, list)) = self.apps.take_fresh_updates() {
+            self.overview.take_updates(list, asked);
+        }
         // Keys and the mouse's back button go back too, but never from an open question.
         let asked = self.question.is_none() && crate::back::Back::asked(ui.ctx());
         // On Space the keys and the mouse go back a folder first, as in File Explorer.
@@ -1366,9 +1371,6 @@ impl Shell {
                                 let shown = self.apps.show(ui, &mut self.text, &t);
                                 if self.apps.take_asked_updates() {
                                     self.self_update.check_now(ui.ctx());
-                                }
-                                if let Some(list) = self.apps.take_fresh_updates() {
-                                    self.overview.take_updates(list);
                                 }
                                 match shown {
                                     Some(crate::apps::Action::Ask(q)) => {

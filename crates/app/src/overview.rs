@@ -153,6 +153,9 @@ pub struct Overview {
     /// WinGet's newer versions; `None` while it is asked.
     programs: Option<Result<Vec<fusionpc_core::updater::Update>, String>>,
     programs_arriving: Option<Receiver<Result<Vec<fusionpc_core::updater::Update>, String>>>,
+    /// When the reading `programs` holds, or the one arriving, was asked: an answer asked
+    /// earlier is older and never replaces it.
+    programs_since: Option<Instant>,
 }
 
 /// What arrives from the jobs' thread.
@@ -291,6 +294,7 @@ impl Overview {
             measured_arriving: None,
             programs: None,
             programs_arriving: None,
+            programs_since: None,
         };
         page.check(ctx);
         // Slow and still while the PC is used, so once per start.
@@ -306,9 +310,18 @@ impl Overview {
 
     /// The program updates WinGet offers now, as the Updates tab just heard them, so Ignite never
     /// offers an update made since the Overview last asked (in a terminal, or on that tab).
-    pub fn take_updates(&mut self, list: Result<Vec<fusionpc_core::updater::Update>, String>) {
+    /// An answer asked before the Overview's own reading is older and is left out.
+    pub fn take_updates(
+        &mut self,
+        list: Result<Vec<fusionpc_core::updater::Update>, String>,
+        asked: Instant,
+    ) {
+        if self.programs_since.is_some_and(|since| asked < since) {
+            return;
+        }
         self.programs = Some(list);
         self.programs_arriving = None;
+        self.programs_since = Some(asked);
     }
 
     /// Reads the PC again, as after a clean on another page.
@@ -387,6 +400,7 @@ impl Overview {
         });
         self.programs = None;
         self.programs_arriving = Some(programs_receive);
+        self.programs_since = Some(Instant::now());
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let (plans, battery) = ignite::read_power();
@@ -2179,6 +2193,7 @@ mod tests {
             measured_arriving: None,
             programs: None,
             programs_arriving: None,
+            programs_since: None,
         }
     }
 
@@ -2266,6 +2281,38 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_asked_before_the_overview_s_own_reading_is_left_out() {
+        let update = |id: &str| fusionpc_core::updater::Update {
+            name: id.into(),
+            id: id.into(),
+            version: "1".into(),
+            available: "2".into(),
+            source: "winget".into(),
+        };
+        let older = Instant::now();
+        let mut page = quiet_page();
+        // Rescan asked after the Updates tab did, and Rescan's answer came first.
+        page.programs = Some(Ok(vec![update("Git.Git")]));
+        page.programs_since = Some(Instant::now());
+        page.take_updates(Ok(vec![update("Microsoft.WSL"), update("Git.Git")]), older);
+        assert_eq!(
+            page.programs,
+            Some(Ok(vec![update("Git.Git")])),
+            "WSL stays out"
+        );
+        // Rescan still reading: its answer is still waited for.
+        let (_send, receive) = channel();
+        page.programs = None;
+        page.programs_arriving = Some(receive);
+        page.take_updates(Ok(Vec::new()), older);
+        assert!(
+            page.programs_arriving.is_some(),
+            "the newer reading is kept"
+        );
+        assert_eq!(page.programs, None);
+    }
+
+    #[test]
     fn ignite_offers_only_the_updates_winget_offers_now() {
         let update = |id: &str| fusionpc_core::updater::Update {
             name: id.into(),
@@ -2278,7 +2325,7 @@ mod tests {
         page.programs = Some(Ok(vec![update("Microsoft.WSL"), update("Git.Git")]));
         let (_send, receive) = channel();
         page.programs_arriving = Some(receive);
-        page.take_updates(Ok(vec![update("Git.Git")]));
+        page.take_updates(Ok(vec![update("Git.Git")]), Instant::now());
         let offered: Vec<_> = page
             .ignite_steps()
             .into_iter()
@@ -2292,7 +2339,7 @@ mod tests {
             page.programs_arriving.is_none(),
             "an older reading is not waited for"
         );
-        page.take_updates(Ok(Vec::new()));
+        page.take_updates(Ok(Vec::new()), Instant::now());
         assert!(
             !page
                 .ignite_steps()
