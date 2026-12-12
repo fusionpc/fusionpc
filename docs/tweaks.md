@@ -230,6 +230,17 @@ Show the desktop's folders in File Explorer's side pane too (Control Panel, Recy
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `NavPaneShowAllFolders` = 1 (number)
 
+### Drive letters before drive names
+
+File Explorer shows (C:) Local Disk instead of Local Disk (C:), so drives line up by letter.
+
+- **Id:** `drive-letters-first`
+- **Risk:** Cosmetic
+- **Applies to:** every supported version of Windows
+- **Good to know:** Shows in File Explorer windows opened after the change.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer` → `ShowDriveLettersFirst` = 4 (number)
+
 ### Show empty drives
 
 Card readers and other drives with nothing in them show in This PC, so you can see the slot is there.

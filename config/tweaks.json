@@ -1578,6 +1578,22 @@
       ]
     },
     {
+      "id": "drive-letters-first",
+      "name": "Drive letters before drive names",
+      "group": "Explorer",
+      "risk": "cosmetic",
+      "description": "File Explorer shows (C:) Local Disk instead of Local Disk (C:), so drives line up by letter.",
+      "note": "Shows in File Explorer windows opened after the change.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer",
+          "name": "ShowDriveLettersFirst",
+          "dword": 4
+        }
+      ]
+    },
+    {
       "id": "show-empty-drives",
       "name": "Show empty drives",
       "group": "Explorer",
