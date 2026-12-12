@@ -1353,13 +1353,13 @@ Windows shows a notice when an update needs a restart to finish, so a restart ne
 
 ### No drivers from Windows Update
 
-Windows Update stops installing drivers, so a driver you installed from your PC's or graphics card's maker is not replaced by an older or generic one.
+Windows Update stops sending drivers with its regular updates, so a driver you installed from your PC's or graphics card's maker is not replaced by an older or generic one.
 
 - **Id:** `no-drivers-from-windows-update`
 - **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
-- **Good to know:** For everyone on this PC. Needs administrator rights, because Windows protects policy settings. Get drivers from the maker's website or app instead, and switch this off if a new device does not work.
+- **Good to know:** For everyone on this PC. Needs administrator rights, because Windows protects policy settings. Drivers that come inside a big Windows update or a security fix still install. Get drivers from the maker's website or app instead, and switch this off if a new device does not work.
 - **Registry values it sets:**
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate` → `ExcludeWUDriversInQualityUpdate` = 1 (number)
 

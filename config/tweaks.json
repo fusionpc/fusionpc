@@ -2222,8 +2222,8 @@
       "name": "No drivers from Windows Update",
       "group": "Updates",
       "risk": "moderate",
-      "description": "Windows Update stops installing drivers, so a driver you installed from your PC's or graphics card's maker is not replaced by an older or generic one.",
-      "note": "For everyone on this PC. Needs administrator rights, because Windows protects policy settings. Get drivers from the maker's website or app instead, and switch this off if a new device does not work.",
+      "description": "Windows Update stops sending drivers with its regular updates, so a driver you installed from your PC's or graphics card's maker is not replaced by an older or generic one.",
+      "note": "For everyone on this PC. Needs administrator rights, because Windows protects policy settings. Drivers that come inside a big Windows update or a security fix still install. Get drivers from the maker's website or app instead, and switch this off if a new device does not work.",
       "needs_admin": true,
       "changes": [
         {
