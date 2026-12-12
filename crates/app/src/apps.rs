@@ -21,7 +21,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions, Ui};
 use fusionpc_core::apps::App;
@@ -158,7 +158,12 @@ pub struct AppsPage {
     cleared: Vec<Result<String, String>>,
     /// What WinGet said has a newer version; `None` while it is asked.
     updates: Option<Result<Vec<Update>, String>>,
+    /// WinGet's newest answer, for the Overview, whose Ignite offers the same updates. Taken by
+    /// [`AppsPage::take_fresh_updates`], with when it was asked.
+    fresh_updates: Option<(Instant, Result<Vec<Update>, String>)>,
     asking: Option<Receiver<Result<Vec<Update>, String>>>,
+    /// When the question `asking` waits on was asked.
+    asked_at: Option<Instant>,
     /// Repair WinGet, offered when WinGet did not answer.
     winget_fix: crate::wingetfix::WingetFix,
     picked: BTreeSet<String>,
@@ -261,6 +266,7 @@ impl AppsPage {
         });
         self.updates = None;
         self.asking = Some(receive);
+        self.asked_at = Some(Instant::now());
     }
 
     /// Whether the person asked for updates since the last call: FusionPC's own feed is asked
@@ -342,7 +348,16 @@ impl AppsPage {
         self.run.is_none() && (!self.done.is_empty() || self.planned > 0)
     }
 
-    fn take_in_updates(&mut self, ctx: &egui::Context) {
+    /// WinGet's answer that arrived since the last call, once, so the Overview offers what the
+    /// Updates tab shows (an update made outside FusionPC drops out of both after Check again).
+    /// Comes with when it was asked, so an older answer never replaces a newer reading.
+    pub fn take_fresh_updates(&mut self) -> Option<(Instant, Result<Vec<Update>, String>)> {
+        self.fresh_updates.take()
+    }
+
+    /// Takes in WinGet's answer, if it came: every frame, so it reaches the Overview even when
+    /// the person left the Applications page before WinGet answered.
+    pub fn take_in_answer(&mut self) {
         if let Some(asking) = &self.asking
             && let Ok(answer) = asking.try_recv()
         {
@@ -350,9 +365,15 @@ impl AppsPage {
             if let Ok(list) = &answer {
                 self.picked.retain(|id| list.iter().any(|u| &u.id == id));
             }
+            let asked = self.asked_at.take().unwrap_or_else(Instant::now);
+            self.fresh_updates = Some((asked, answer.clone()));
             self.updates = Some(answer);
             self.asking = None;
         }
+    }
+
+    fn take_in_updates(&mut self, ctx: &egui::Context) {
+        self.take_in_answer();
         let mut finished = false;
         if let Some((run, _)) = &self.run {
             while let Ok(said) = run.try_recv() {
@@ -1425,6 +1446,48 @@ mod tests {
         let ten = check_again_after(10);
         let forty = check_again_after(40);
         assert!((ten - forty).abs() < 0.5, "{ten} then {forty}");
+    }
+
+    #[test]
+    fn winget_s_answer_is_handed_to_the_overview_once() {
+        let update = Update {
+            name: "Windows Subsystem for Linux".into(),
+            id: "Microsoft.WSL".into(),
+            version: "2.6".into(),
+            available: "3.0.5".into(),
+            source: "winget".into(),
+        };
+        let (send, receive) = channel();
+        let mut page = AppsPage {
+            asking: Some(receive),
+            ..AppsPage::default()
+        };
+        let ctx = egui::Context::default();
+        page.take_in_updates(&ctx);
+        assert_eq!(page.take_fresh_updates(), None, "WinGet has not answered");
+        send.send(Ok(vec![update.clone()])).unwrap();
+        page.take_in_updates(&ctx);
+        assert_eq!(
+            page.take_fresh_updates().map(|(_, list)| list),
+            Some(Ok(vec![update]))
+        );
+        assert_eq!(page.take_fresh_updates(), None, "handed on once");
+    }
+
+    #[test]
+    fn winget_s_answer_is_taken_in_while_the_page_is_hidden() {
+        let (send, receive) = channel();
+        let asked = Instant::now();
+        let mut page = AppsPage {
+            asking: Some(receive),
+            asked_at: Some(asked),
+            ..AppsPage::default()
+        };
+        send.send(Ok(Vec::new())).unwrap();
+        // The shell calls this every frame, whichever page shows.
+        page.take_in_answer();
+        assert_eq!(page.take_fresh_updates(), Some((asked, Ok(Vec::new()))));
+        assert!(page.asking.is_none());
     }
 
     #[test]
