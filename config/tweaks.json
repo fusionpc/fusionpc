@@ -1780,7 +1780,7 @@
       "group": "Behaviour",
       "risk": "safe",
       "description": "Windows keeps the last things you copied: press Windows key + V to paste one of them.",
-      "note": "What you copy stays on this PC until you restart it or clear the history. Passwords copied from a password manager can be kept too.",
+      "note": "The history is emptied when you restart the PC or clear it, except items you pinned, which stay until you delete them. With sync across devices switched on in Clipboard settings, what you copy is also sent to your other devices. Passwords copied from a password manager can be kept too.",
       "changes": [
         {
           "hive": "current_user",
@@ -2119,7 +2119,7 @@
       "group": "Taskbar",
       "risk": "cosmetic",
       "description": "Taskbar buttons are always shown smaller, so more of them fit.",
-      "min_build": 26100,
+      "min_build": 26200,
       "changes": [
         {
           "hive": "current_user",

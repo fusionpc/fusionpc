@@ -363,7 +363,7 @@ Taskbar buttons are always shown smaller, so more of them fit.
 
 - **Id:** `taskbar-smaller-buttons`
 - **Risk:** Cosmetic
-- **Applies to:** Windows build 26100 and newer
+- **Applies to:** Windows build 26200 and newer
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `IconSizePreference` = 0 (number)
 
@@ -1162,7 +1162,7 @@ Windows keeps the last things you copied: press Windows key + V to paste one of 
 - **Id:** `clipboard-history`
 - **Risk:** Safe
 - **Applies to:** every supported version of Windows
-- **Good to know:** What you copy stays on this PC until you restart it or clear the history. Passwords copied from a password manager can be kept too.
+- **Good to know:** The history is emptied when you restart the PC or clear it, except items you pinned, which stay until you delete them. With sync across devices switched on in Clipboard settings, what you copy is also sent to your other devices. Passwords copied from a password manager can be kept too.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Clipboard` → `EnableClipboardHistory` = 1 (number)
 
