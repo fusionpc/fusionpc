@@ -10,6 +10,7 @@
 //! XML; when they are not (or are damaged) the folder is still listed, with what is known.
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -39,15 +40,52 @@ pub fn roots(env: &dyn Fn(&str) -> Option<String>) -> Vec<PathBuf> {
     roots
 }
 
-/// Every backup in `roots`, largest first. Links are not followed; `size_of` measures a folder.
-pub fn find(roots: &[PathBuf], size_of: &dyn Fn(&Path) -> u64) -> Vec<DeviceBackup> {
+/// What [`find`] saw: the backups, largest first, and what could not be read (a folder that is not
+/// there is not a problem: most PCs have none).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Found {
+    pub backups: Vec<DeviceBackup>,
+    pub problems: Vec<String>,
+}
+
+/// Every backup in `roots`. Links are not followed, the roots included; `size_of` measures a
+/// folder.
+pub fn find(roots: &[PathBuf], size_of: &dyn Fn(&Path) -> u64) -> Found {
     let mut found = Vec::new();
+    let mut problems = Vec::new();
     for root in roots {
-        let Ok(read) = fs::read_dir(root) else {
-            continue;
+        match fs::symlink_metadata(root) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                problems.push(format!("{} could not be read: {e}", root.display()));
+                continue;
+            }
+            Ok(meta) if crate::paths::is_link(&meta) => {
+                problems.push(format!(
+                    "{} is a link, which FusionPC does not follow.",
+                    root.display()
+                ));
+                continue;
+            }
+            Ok(_) => {}
+        }
+        let read = match fs::read_dir(root) {
+            Ok(read) => read,
+            Err(e) => {
+                problems.push(format!("{} could not be read: {e}", root.display()));
+                continue;
+            }
         };
-        for entry in read.flatten() {
+        for entry in read {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(e) => {
+                    problems.push(format!("Part of {} could not be read: {e}", root.display()));
+                    continue;
+                }
+            };
             let Ok(kind) = entry.file_type() else {
+                problems.push(format!("{} could not be read.", entry.path().display()));
                 continue;
             };
             if !kind.is_dir() || kind.is_symlink() {
@@ -76,19 +114,28 @@ pub fn find(roots: &[PathBuf], size_of: &dyn Fn(&Path) -> u64) -> Vec<DeviceBack
         }
     }
     found.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.folder.cmp(&b.folder)));
-    found
+    Found {
+        backups: found,
+        problems,
+    }
 }
 
 /// The backups on this PC, measured as the Space page measures folders.
-pub fn on_this_pc() -> Vec<DeviceBackup> {
+pub fn on_this_pc() -> Found {
     let size = |folder: &Path| crate::space::analyze(folder, &AtomicBool::new(false), None).total;
     find(&roots(&crate::scan::system_env), &size)
 }
 
-/// A plist file's text, if it is a small XML file (a binary plist or anything huge is skipped).
+/// A plist file's text, if it is a small XML file. A binary plist, anything huge, a link and a
+/// file kept only online (reading it would download it) are skipped.
 fn read_text(path: &Path) -> Option<String> {
     const MOST: u64 = 4 * 1024 * 1024;
-    if fs::metadata(path).ok()?.len() > MOST {
+    let meta = fs::symlink_metadata(path).ok()?;
+    if !meta.is_file()
+        || crate::paths::is_link(&meta)
+        || crate::paths::is_cloud_placeholder(&meta)
+        || meta.len() > MOST
+    {
         return None;
     }
     let text = String::from_utf8(fs::read(path).ok()?).ok()?;
@@ -152,9 +199,14 @@ pub fn detail(backup: &DeviceBackup) -> String {
         Some(day) => format!("last backed up {day}"),
         None => "date unknown".to_string(),
     });
-    if backup.encrypted == Some(true) {
-        parts.push("encrypted".to_string());
-    }
+    parts.push(
+        match backup.encrypted {
+            Some(true) => "encrypted",
+            Some(false) => "not encrypted",
+            None => "encryption unknown",
+        }
+        .to_string(),
+    );
     parts.join(" \u{b7} ")
 }
 
@@ -210,6 +262,11 @@ mod tests {
         let size =
             |folder: &Path| crate::space::analyze(folder, &AtomicBool::new(false), None).total;
         let found = find(&roots, &size);
+        assert!(
+            found.problems.is_empty(),
+            "a missing folder is not a problem"
+        );
+        let found = found.backups;
         assert_eq!(found.len(), 2, "{found:?}");
         assert_eq!(found[0].device, None);
         assert!(found[0].folder.ends_with("old-ipad"));
@@ -224,6 +281,37 @@ mod tests {
             detail(&found[1])
         );
         assert!(detail(&found[0]).contains("date unknown"));
+        assert!(detail(&found[0]).ends_with("encryption unknown"));
+    }
+
+    #[test]
+    fn a_backup_that_says_it_is_not_encrypted_says_so() {
+        let backup = DeviceBackup {
+            folder: PathBuf::from(r"C:"),
+            device: None,
+            last: None,
+            bytes: 1,
+            encrypted: Some(false),
+        };
+        assert!(detail(&backup).ends_with("\u{b7} not encrypted"));
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_listed_is_reported_and_a_linked_one_is_not_followed() {
+        let dir = TempDir::new();
+        // Not a folder: listing it fails, which is said rather than taken for "no backups".
+        dir.write("Backup-file", 1);
+        write(
+            &dir,
+            r"elsewhere\phone\Info.plist",
+            &info("Hidden", "2026-01-01T00:00:00Z"),
+        );
+        crate::testutil::make_junction(&dir.path().join("linked"), &dir.path().join("elsewhere"));
+        let roots = [dir.path().join("Backup-file"), dir.path().join("linked")];
+        let found = find(&roots, &|_: &Path| 0);
+        assert!(found.backups.is_empty(), "{:?}", found.backups);
+        assert_eq!(found.problems.len(), 2, "{:?}", found.problems);
+        assert!(found.problems[1].contains("link"));
     }
 
     #[test]

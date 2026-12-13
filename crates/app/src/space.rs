@@ -24,7 +24,7 @@ use eframe::egui::{
 };
 use fusionpc_core::dates::Date;
 use fusionpc_core::describe::human;
-use fusionpc_core::devicebackups::{self, DeviceBackup};
+use fusionpc_core::devicebackups;
 use fusionpc_core::space::{self, BigFile, Kind, SpaceReport};
 use fusionpc_core::spacepage::{self, Reserve, Reserves, SIZE_FILTERS, SpaceState};
 
@@ -81,8 +81,8 @@ pub struct SpacePage {
     filling: Option<(PathBuf, Receiver<SpaceReport>, Arc<AtomicBool>)>,
     reserves: Option<Receiver<Reserves>>,
     /// iPhone and iPad backups: being looked for, then what was found (shown only when any).
-    device_job: Option<Receiver<Vec<DeviceBackup>>>,
-    device_backups: Option<Vec<DeviceBackup>>,
+    device_job: Option<Receiver<devicebackups::Found>>,
+    device_backups: Option<devicebackups::Found>,
     switching: Option<Receiver<Result<String, String>>>,
     elevated: bool,
     /// Windows' folder picker, behind Browse.
@@ -165,7 +165,23 @@ impl SpacePage {
         self.switching.as_ref().map(|_| "changing reserved storage")
     }
 
+    /// Looks for iPhone and iPad backups again (the first time, and with every Analyze), showing
+    /// what was found before until the answer comes.
+    fn look_for_device_backups(&mut self, ctx: &egui::Context) {
+        if self.device_job.is_some() {
+            return;
+        }
+        let (send, receive) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = send.send(devicebackups::on_this_pc());
+            ctx.request_repaint();
+        });
+        self.device_job = Some(receive);
+    }
+
     fn analyze(&mut self, ctx: &egui::Context) {
+        self.look_for_device_backups(ctx);
         let Some((folder, cancel)) = spacepage::begin(&mut self.state) else {
             return;
         };
@@ -278,14 +294,8 @@ impl SpacePage {
         if !self.state.reserves_loaded {
             self.read_reserves(ui.ctx());
         }
-        if self.device_backups.is_none() && self.device_job.is_none() {
-            let (send, receive) = channel();
-            let ctx = ui.ctx().clone();
-            std::thread::spawn(move || {
-                let _ = send.send(devicebackups::on_this_pc());
-                ctx.request_repaint();
-            });
-            self.device_job = Some(receive);
+        if self.device_backups.is_none() {
+            self.look_for_device_backups(ui.ctx());
         }
         if let Some(job) = &self.device_job
             && let Ok(found) = job.try_recv()
@@ -446,8 +456,6 @@ impl SpacePage {
             if let Some(asked) = self.reserves_section(ui, text, t) {
                 action = Some(asked);
             }
-            self.device_backups_section(ui, text, t);
-
             let report = self.state.report.clone();
             match &report {
                 None => {
@@ -642,6 +650,8 @@ impl SpacePage {
                     self.below = self.below.max(under.response.rect.height());
                 }
             }
+            // Below the report, so a list that arrives later never moves what is already there.
+            self.device_backups_section(ui, text, t);
             if let Some(folder) = go {
                 self.open(ui.ctx(), &folder);
             }
@@ -768,14 +778,18 @@ impl SpacePage {
     /// iPhone and iPad backups on this PC, each with a way to open its folder, and Apple's way to
     /// delete one. Nothing is shown when there are none.
     fn device_backups_section(&mut self, ui: &mut Ui, text: &mut Text, t: &Theme) {
-        let Some(found) = self.device_backups.as_ref().filter(|f| !f.is_empty()) else {
+        let Some(found) = self
+            .device_backups
+            .as_ref()
+            .filter(|f| !f.backups.is_empty() || !f.problems.is_empty())
+        else {
             return;
         };
         ui.add_space(20.0);
         heading(ui, text, t, "iPhone and iPad backups");
         let quiet = Ink::new(t.secondary, t.window);
         let mut problem = None;
-        for backup in found {
+        for backup in &found.backups {
             let title = devicebackups::title(backup);
             let detail = devicebackups::detail(backup);
             Row::new("\u{E8EA}", &title, &detail).show(ui, text, t, |ui, text| {
@@ -790,14 +804,26 @@ impl SpacePage {
             });
         }
         let wrap = ui.available_width();
-        ui.add_space(6.0);
-        text.label(
-            ui,
-            devicebackups::HOW_TO_DELETE,
-            Role::Body,
-            quiet,
-            Some(wrap),
-        );
+        for said in &found.problems {
+            ui.add_space(6.0);
+            text.label(
+                ui,
+                said,
+                Role::Body,
+                Ink::new(t.caution, t.window),
+                Some(wrap),
+            );
+        }
+        if !found.backups.is_empty() {
+            ui.add_space(6.0);
+            text.label(
+                ui,
+                devicebackups::HOW_TO_DELETE,
+                Role::Body,
+                quiet,
+                Some(wrap),
+            );
+        }
         if let Some(problem) = problem {
             self.state.problem = Some(problem);
         }
@@ -1113,7 +1139,7 @@ mod tests {
             ..SpacePage::default()
         };
         page.state.reserves_loaded = true;
-        page.device_backups = Some(Vec::new());
+        page.device_backups = Some(devicebackups::Found::default());
         page.state.folder = root.to_string_lossy().into_owned();
         let report = spacepage::analyze(root, &AtomicBool::new(false));
         spacepage::arrived(&mut page.state, report);
@@ -1197,6 +1223,35 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         frame(page, ctx)
+    }
+
+    #[test]
+    fn device_backups_that_arrive_late_do_not_move_the_report() {
+        let dir = Scratch::new("phones");
+        for i in 0..4 {
+            dir.write(&format!("big/f{i}.bin"), 1000 + i);
+        }
+        let root = dir.0.clone();
+        let ctx = egui::Context::default();
+        let mut page = page_at(&root);
+        let _ = frame(&mut page, &ctx);
+        let before = top_of(&mut page, &ctx, "Biggest here");
+        page.device_backups = Some(devicebackups::Found {
+            backups: vec![devicebackups::DeviceBackup {
+                folder: root.join("phone"),
+                device: Some("Test iPhone".to_string()),
+                last: None,
+                bytes: 5,
+                encrypted: None,
+            }],
+            problems: Vec::new(),
+        });
+        let said = frame(&mut page, &ctx);
+        assert!(
+            said.iter().any(|l| l.starts_with("Test iPhone")),
+            "{said:?}"
+        );
+        assert_eq!(top_of(&mut page, &ctx, "Biggest here"), before);
     }
 
     #[test]
