@@ -621,14 +621,26 @@
       "name": "Send the least diagnostic data",
       "group": "Privacy",
       "risk": "safe",
-      "description": "Ask Windows to send only the required diagnostic data to Microsoft.",
-      "note": "Needs administrator rights. Home and Pro editions still send the basic required level; this asks for the least Windows allows.",
+      "description": "Ask Windows to send only the required diagnostic data to Microsoft, stop recording how apps use parts of Windows, and stop feedback questions from Microsoft for everyone on this PC.",
+      "note": "Needs administrator rights. Home and Pro editions still send the basic required level; this asks for the least Windows allows. Microsoft documents the app usage and feedback parts for Pro, Education and Enterprise. Restart so every app stops recording.",
       "needs_admin": true,
       "changes": [
         {
           "hive": "local_machine",
           "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection",
           "name": "AllowTelemetry",
+          "dword": 0
+        },
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection",
+          "name": "DoNotShowFeedbackNotifications",
+          "dword": 1
+        },
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\AppCompat",
+          "name": "AITEnable",
           "dword": 0
         }
       ]

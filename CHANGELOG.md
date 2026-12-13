@@ -32,6 +32,8 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 - **Bundles:** a new Gaming bundle (Game Mode, GPU scheduling, no background game recording, controller button
   without Game Bar). Quieter Windows also stops flashing taskbar buttons, and Tidy Explorer shows drive letters
   first and empty drives.
+- **Send the least diagnostic data** also stops Windows recording how apps use parts of Windows (Application
+  Telemetry) and stops feedback questions from Microsoft for everyone on the PC.
 
 ### Fixed
 

@@ -1293,6 +1293,42 @@ mod tests {
     }
 
     #[test]
+    fn least_diagnostics_also_stops_app_telemetry_and_feedback_questions() {
+        // Microsoft's Policy CSP: "Turn off Application Telemetry" is AppCompat\AITEnable = 0;
+        // "Do not show feedback notifications" is DataCollection\DoNotShowFeedbackNotifications = 1.
+        let t = tweak("minimal-diagnostics");
+        for (key, name, want) in [
+            (
+                r"SOFTWARE\Policies\Microsoft\Windows\DataCollection",
+                "AllowTelemetry",
+                0,
+            ),
+            (
+                r"SOFTWARE\Policies\Microsoft\Windows\DataCollection",
+                "DoNotShowFeedbackNotifications",
+                1,
+            ),
+            (
+                r"SOFTWARE\Policies\Microsoft\Windows\AppCompat",
+                "AITEnable",
+                0,
+            ),
+        ] {
+            let c = t
+                .changes
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("minimal-diagnostics sets {name}"));
+            assert_eq!((c.hive, c.key), (Hive::LocalMachine, key), "{name}");
+            assert!(
+                matches!(c.setting, Setting::Dword(n) if n == want),
+                "{name}"
+            );
+        }
+        assert!(t.needs_admin);
+    }
+
+    #[test]
     fn no_two_tweaks_change_the_same_value() {
         // Registry names ignore case. Two owners of one value undo each other: switching both
         // off in turn could leave the first one's value behind.
