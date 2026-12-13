@@ -24,6 +24,7 @@ use eframe::egui::{
 };
 use fusionpc_core::dates::Date;
 use fusionpc_core::describe::human;
+use fusionpc_core::devicebackups::{self, DeviceBackup};
 use fusionpc_core::space::{self, BigFile, Kind, SpaceReport};
 use fusionpc_core::spacepage::{self, Reserve, Reserves, SIZE_FILTERS, SpaceState};
 
@@ -79,6 +80,9 @@ pub struct SpacePage {
     /// A folder shown from inside another, being measured for its kinds and largest files.
     filling: Option<(PathBuf, Receiver<SpaceReport>, Arc<AtomicBool>)>,
     reserves: Option<Receiver<Reserves>>,
+    /// iPhone and iPad backups: being looked for, then what was found (shown only when any).
+    device_job: Option<Receiver<Vec<DeviceBackup>>>,
+    device_backups: Option<Vec<DeviceBackup>>,
     switching: Option<Receiver<Result<String, String>>>,
     elevated: bool,
     /// Windows' folder picker, behind Browse.
@@ -115,6 +119,8 @@ impl Default for SpacePage {
             measuring: None,
             filling: None,
             reserves: None,
+            device_job: None,
+            device_backups: None,
             switching: None,
             elevated: fusionpc_win::is_elevated() == Some(true),
             picker: Default::default(),
@@ -272,6 +278,21 @@ impl SpacePage {
         if !self.state.reserves_loaded {
             self.read_reserves(ui.ctx());
         }
+        if self.device_backups.is_none() && self.device_job.is_none() {
+            let (send, receive) = channel();
+            let ctx = ui.ctx().clone();
+            std::thread::spawn(move || {
+                let _ = send.send(devicebackups::on_this_pc());
+                ctx.request_repaint();
+            });
+            self.device_job = Some(receive);
+        }
+        if let Some(job) = &self.device_job
+            && let Ok(found) = job.try_recv()
+        {
+            self.device_job = None;
+            self.device_backups = Some(found);
+        }
         // The first visit looks at the folder at once: the person's own, or the last one looked at.
         if !self.started {
             self.started = true;
@@ -425,6 +446,7 @@ impl SpacePage {
             if let Some(asked) = self.reserves_section(ui, text, t) {
                 action = Some(asked);
             }
+            self.device_backups_section(ui, text, t);
 
             let report = self.state.report.clone();
             match &report {
@@ -742,6 +764,46 @@ impl SpacePage {
     }
 }
 
+impl SpacePage {
+    /// iPhone and iPad backups on this PC, each with a way to open its folder, and Apple's way to
+    /// delete one. Nothing is shown when there are none.
+    fn device_backups_section(&mut self, ui: &mut Ui, text: &mut Text, t: &Theme) {
+        let Some(found) = self.device_backups.as_ref().filter(|f| !f.is_empty()) else {
+            return;
+        };
+        ui.add_space(20.0);
+        heading(ui, text, t, "iPhone and iPad backups");
+        let quiet = Ink::new(t.secondary, t.window);
+        let mut problem = None;
+        for backup in found {
+            let title = devicebackups::title(backup);
+            let detail = devicebackups::detail(backup);
+            Row::new("\u{E8EA}", &title, &detail).show(ui, text, t, |ui, text| {
+                if Button::new("Open in File Explorer")
+                    .show(ui, text, t)
+                    .clicked()
+                    && let Err(e) =
+                        fusionpc_win::shell_open(&backup.folder.display().to_string(), "")
+                {
+                    problem = Some(format!("The folder could not be opened: {e}"));
+                }
+            });
+        }
+        let wrap = ui.available_width();
+        ui.add_space(6.0);
+        text.label(
+            ui,
+            devicebackups::HOW_TO_DELETE,
+            Role::Body,
+            quiet,
+            Some(wrap),
+        );
+        if let Some(problem) = problem {
+            self.state.problem = Some(problem);
+        }
+    }
+}
+
 fn heading(ui: &mut Ui, text: &mut Text, t: &Theme, title: &str) {
     ui.add_space(20.0);
     text.label(
@@ -1051,6 +1113,7 @@ mod tests {
             ..SpacePage::default()
         };
         page.state.reserves_loaded = true;
+        page.device_backups = Some(Vec::new());
         page.state.folder = root.to_string_lossy().into_owned();
         let report = spacepage::analyze(root, &AtomicBool::new(false));
         spacepage::arrived(&mut page.state, report);

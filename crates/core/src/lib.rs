@@ -27,6 +27,7 @@ pub mod deadentries;
 pub mod defender;
 pub mod delete;
 pub mod describe;
+pub mod devicebackups;
 pub mod disk;
 pub mod diskpage;
 pub mod dns;

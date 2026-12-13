@@ -3349,6 +3349,26 @@ pub fn defender_scan(kind: &str) -> Result<(), String> {
     }
 }
 
+pub fn device_backups() -> Result<(), String> {
+    use fusionpc_core::devicebackups;
+    let found = devicebackups::on_this_pc();
+    if found.is_empty() {
+        println!("No iPhone or iPad backups on this PC.");
+        return Ok(());
+    }
+    for backup in &found {
+        println!(
+            "{}: {}\n  {}",
+            devicebackups::title(backup),
+            devicebackups::detail(backup),
+            backup.folder.display()
+        );
+    }
+    println!();
+    println!("{}", devicebackups::HOW_TO_DELETE);
+    Ok(())
+}
+
 pub fn reserves(words: &[String]) -> Result<(), String> {
     use fusionpc_core::reserves;
     let words: Vec<&str> = words.iter().map(String::as_str).collect();

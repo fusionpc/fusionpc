@@ -331,6 +331,9 @@ enum Command {
     /// Space Windows keeps for itself: show the hibernation file and reserved storage, or switch one
     /// (`hibernation on|off`, `reserved-storage on|off`). Switching needs administrator rights.
     Reserves { words: Vec<String> },
+    /// iPhone and iPad backups kept on this PC: the device, the last backup's day, the size and
+    /// the folder. Read-only; FusionPC never deletes them.
+    DeviceBackups,
     /// The entries programs add to the right-click menu: list them (no words), or
     /// `hide NAME` / `show NAME` (the name or id the list shows). Machine-wide entries need
     /// administrator rights.
@@ -548,6 +551,7 @@ fn main() -> ExitCode {
         Command::Features { words, json } => report(tools_cmd::features(&words, json)),
         Command::Security { words, yes } => report(tools_cmd::security(&words, yes)),
         Command::Reserves { words } => report(tools_cmd::reserves(&words)),
+        Command::DeviceBackups => report(tools_cmd::device_backups()),
         Command::ContextMenu { words } => report(tools_cmd::context_menu(&words)),
         Command::DefenderScan { kind } => report(tools_cmd::defender_scan(&kind)),
         Command::WingetCall {

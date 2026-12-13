@@ -1791,3 +1791,36 @@ fn features_refuse_what_is_not_listed_and_never_reach_windows_in_the_sandbox() {
     // A listed one is allowed, and still never reaches Windows from a sandbox.
     assert_ne!(code(&sb.sandboxed(&["features", "on", "dotnet35"])), 0);
 }
+
+#[test]
+fn device_backups_are_listed_from_apples_folders_and_never_deleted() {
+    let sb = Sandbox::new();
+    let none = sb.sandboxed(&["device-backups"]);
+    assert_eq!(code(&none), 0, "{}", errors(&none));
+    assert!(text(&none).contains("No iPhone or iPad backups"));
+
+    let info = sb.write(
+        r"profile\Apple\MobileSync\Backup\00008110-0001\Info.plist",
+        br#"<?xml version="1.0"?><plist><dict><key>Device Name</key><string>Test iPhone</string><key>Last Backup Date</key><date>2026-10-01T08:00:00Z</date></dict></plist>"#,
+    );
+    sb.write(
+        r"profile\Apple\MobileSync\Backup\00008110-0001\ab\data",
+        &[7; 3000],
+    );
+    sb.write(
+        r"appdata\Apple Computer\MobileSync\Backup\old\ff\data",
+        &[7; 10],
+    );
+    let out = sb.sandboxed(&["device-backups"]);
+    assert_eq!(code(&out), 0, "{}", errors(&out));
+    let said = text(&out);
+    assert!(said.contains("Test iPhone: "), "{said}");
+    assert!(said.contains("last backed up 2026-10-01"), "{said}");
+    assert!(said.contains("A device backup: "), "{said}");
+    assert!(said.contains("Manage Backups"), "{said}");
+    assert!(
+        said.find("Test iPhone").unwrap_or(usize::MAX) < said.find("A device backup").unwrap_or(0),
+        "largest first: {said}"
+    );
+    assert!(info.exists(), "nothing is deleted");
+}
