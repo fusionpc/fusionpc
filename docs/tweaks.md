@@ -1359,15 +1359,15 @@ Remove the Copilot button from the taskbar.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `ShowCopilotButton` = 0 (number)
 
-### Turn off Copilot in Edge
+### Copilot in Edge stops reading your pages
 
-Hide Copilot in Microsoft Edge and stop it from reading the page you are on, also with a work or school account.
+Copilot in Microsoft Edge can no longer read the page you are on, also with a work or school account, and Edge's sidebar is hidden.
 
 - **Id:** `no-copilot-in-edge`
 - **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
-- **Good to know:** This hides Edge's whole sidebar, which holds Copilot. Restart Edge to see a change. Needs administrator rights, because Windows protects policy settings.
+- **Good to know:** Edge still shows its Copilot button: Windows offers no setting to hide it for a personal account, but Edge's own settings can (search them for Copilot). Restart Edge to see a change. Needs administrator rights, because Windows protects policy settings.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `HubsSidebarEnabled` = 0 (number)
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `CopilotPageContext` = 0 (number)
@@ -1508,10 +1508,10 @@ File extensions shown, Explorer opens to This PC with the full path in the title
 
 ### No AI
 
-Recall, Click to Do, Copilot (in Windows and Edge), Edge's AI-made themes, and the AI in Paint and Notepad, all off.
+Recall, Click to Do, Copilot in Windows, Copilot reading pages in Edge, Edge's AI-made themes, and the AI in Paint and Notepad, all off.
 
 - **Id:** `no-ai`
-- **Contains:** Recall does not save snapshots; Turn off Click to Do; Turn off Copilot in Windows; Hide the Copilot button; Turn off Copilot in Edge; No AI-made themes in Edge; Turn off AI in Paint; Turn off AI in Notepad
+- **Contains:** Recall does not save snapshots; Turn off Click to Do; Turn off Copilot in Windows; Hide the Copilot button; Copilot in Edge stops reading your pages; No AI-made themes in Edge; Turn off AI in Paint; Turn off AI in Notepad
 
 ### Gaming
 
