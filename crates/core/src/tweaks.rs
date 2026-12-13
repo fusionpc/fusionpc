@@ -1144,6 +1144,57 @@ mod tests {
     }
 
     #[test]
+    fn edge_ai_policies_are_switched_off_for_the_whole_pc() {
+        // Microsoft's Edge policy pages: disabling BuiltInAIAPIsEnabled blocks websites from the
+        // built-in AI APIs; disabling AIGenThemesEnabled takes away AI-made themes.
+        for (id, name) in [
+            ("no-edge-ai-model", "BuiltInAIAPIsEnabled"),
+            ("no-ai-themes-in-edge", "AIGenThemesEnabled"),
+        ] {
+            let t = tweak(id);
+            let c = t
+                .changes
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("{id} sets {name}"));
+            assert_eq!(c.hive, Hive::LocalMachine, "{id}");
+            assert_eq!(c.key, r"SOFTWARE\Policies\Microsoft\Edge", "{id}");
+            assert!(matches!(c.setting, Setting::Dword(0)), "{id}");
+            assert!(t.needs_admin, "{id}");
+        }
+        assert!(
+            presets()
+                .iter()
+                .any(|p| p.id == "no-ai" && p.tweaks.contains(&"no-ai-themes-in-edge"))
+        );
+    }
+
+    #[test]
+    fn an_edge_policy_that_skips_personal_accounts_says_so() {
+        // Microsoft's policy pages: "Applies to a profile that is signed in with a Microsoft
+        // account: No". Such a switch can read On while that profile still has the feature.
+        const SKIP_PERSONAL: [&str; 5] = [
+            "AIGenThemesEnabled",
+            "BuiltInAIAPIsEnabled",
+            "EdgeHistoryAISearchEnabled",
+            "HubsSidebarEnabled",
+            "CopilotPageContext",
+        ];
+        for t in all() {
+            if t.changes.iter().any(|c| SKIP_PERSONAL.contains(&c.name)) {
+                assert!(
+                    t.note
+                        .is_some_and(|n| n.contains("personal Microsoft account")),
+                    "{}: the note must say Edge ignores it there",
+                    t.id
+                );
+            }
+        }
+        let no_ai = presets().iter().find(|p| p.id == "no-ai").expect("preset");
+        assert!(no_ai.description.contains("personal Microsoft account"));
+    }
+
+    #[test]
     fn no_two_tweaks_change_the_same_value() {
         // Registry names ignore case. Two owners of one value undo each other: switching both
         // off in turn could leave the first one's value behind.

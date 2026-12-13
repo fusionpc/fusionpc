@@ -18,6 +18,8 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 - **Windows AI:** Remove Recall (for everyone, so it cannot be switched on), and no AI model downloaded by Edge
   (several gigabytes; the one already downloaded is deleted). Turn off Copilot in Edge also stops Copilot
   reading pages for work and school accounts.
+- **More Edge AI off:** No AI model downloaded by Edge also stops websites using Edge's built-in AI, and a new
+  optimization takes away AI-made themes (in the No AI bundle).
 - **Updates:** a notice when an update needs a restart, and no drivers with Windows' regular updates (so a
   driver from your PC's maker is not replaced by an older one; big updates and security fixes can still bring
   one).
@@ -38,6 +40,12 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 - **Dark mode and Accent colour on Start and taskbar respect Windows' activation.** On a Windows that is not
   activated, Windows locks these settings, and FusionPC no longer switches them on there: it asks Windows
   right before, and says why. Switching them off still works.
+- **Copilot in Edge says what it does.** Since Edge 141, Windows has no setting that hides Edge's Copilot button
+  for a personal account, so the optimization is now called Copilot in Edge stops reading your pages, and its
+  note says how to hide the button in Edge's own settings.
+- **Edge's AI settings say where they work.** Microsoft documents that Edge ignores the theme, website AI,
+  history search, sidebar and page-reading settings in a profile signed in with a personal Microsoft account;
+  their notes and the No AI bundle now say so. The AI model download stops for every profile.
 
 ## 0.2.0 (2026-12-06)
 
