@@ -25,6 +25,8 @@ pub struct DeviceBackup {
     /// The day of the last backup.
     pub last: Option<Date>,
     pub bytes: u64,
+    /// Part of the folder could not be read, so `bytes` is the least it takes.
+    pub partial: bool,
     pub encrypted: Option<bool>,
 }
 
@@ -49,8 +51,8 @@ pub struct Found {
 }
 
 /// Every backup in `roots`. Links are not followed, the roots included; `size_of` measures a
-/// folder.
-pub fn find(roots: &[PathBuf], size_of: &dyn Fn(&Path) -> u64) -> Found {
+/// folder: its bytes, and how many things in it could not be read.
+pub fn find(roots: &[PathBuf], size_of: &dyn Fn(&Path) -> (u64, u64)) -> Found {
     let mut found = Vec::new();
     let mut problems = Vec::new();
     for root in roots {
@@ -104,8 +106,17 @@ pub fn find(roots: &[PathBuf], size_of: &dyn Fn(&Path) -> u64) -> Found {
             let encrypted = manifest
                 .as_deref()
                 .and_then(|text| plist_bool(text, "IsEncrypted"));
+            let (bytes, unreadable) = size_of(&folder);
+            if unreadable > 0 {
+                problems.push(format!(
+                    "Part of {} could not be read, so it takes at least {}.",
+                    folder.display(),
+                    crate::describe::human(bytes)
+                ));
+            }
             found.push(DeviceBackup {
-                bytes: size_of(&folder),
+                bytes,
+                partial: unreadable > 0,
                 folder,
                 device,
                 last,
@@ -122,7 +133,10 @@ pub fn find(roots: &[PathBuf], size_of: &dyn Fn(&Path) -> u64) -> Found {
 
 /// The backups on this PC, measured as the Space page measures folders.
 pub fn on_this_pc() -> Found {
-    let size = |folder: &Path| crate::space::analyze(folder, &AtomicBool::new(false), None).total;
+    let size = |folder: &Path| {
+        let measured = crate::space::analyze(folder, &AtomicBool::new(false), None);
+        (measured.total, measured.unreadable)
+    };
     find(&roots(&crate::scan::system_env), &size)
 }
 
@@ -194,7 +208,12 @@ pub fn title(backup: &DeviceBackup) -> String {
 
 /// The row's second line: the size, the last backup's day and whether it is encrypted.
 pub fn detail(backup: &DeviceBackup) -> String {
-    let mut parts = vec![crate::describe::human(backup.bytes)];
+    let size = crate::describe::human(backup.bytes);
+    let mut parts = vec![if backup.partial {
+        format!("at least {size}")
+    } else {
+        size
+    }];
     parts.push(match backup.last {
         Some(day) => format!("last backed up {day}"),
         None => "date unknown".to_string(),
@@ -259,8 +278,10 @@ mod tests {
             dir.path().join("b"),
             dir.path().join("missing"),
         ];
-        let size =
-            |folder: &Path| crate::space::analyze(folder, &AtomicBool::new(false), None).total;
+        let size = |folder: &Path| {
+            let measured = crate::space::analyze(folder, &AtomicBool::new(false), None);
+            (measured.total, measured.unreadable)
+        };
         let found = find(&roots, &size);
         assert!(
             found.problems.is_empty(),
@@ -291,6 +312,7 @@ mod tests {
             device: None,
             last: None,
             bytes: 1,
+            partial: false,
             encrypted: Some(false),
         };
         assert!(detail(&backup).ends_with("\u{b7} not encrypted"));
@@ -308,10 +330,54 @@ mod tests {
         );
         crate::testutil::make_junction(&dir.path().join("linked"), &dir.path().join("elsewhere"));
         let roots = [dir.path().join("Backup-file"), dir.path().join("linked")];
-        let found = find(&roots, &|_: &Path| 0);
+        let found = find(&roots, &|_: &Path| (0, 0));
         assert!(found.backups.is_empty(), "{:?}", found.backups);
         assert_eq!(found.problems.len(), 2, "{:?}", found.problems);
         assert!(found.problems[1].contains("link"));
+    }
+
+    #[test]
+    fn a_backup_not_wholly_measured_says_so_and_stays_listed() {
+        let dir = TempDir::new();
+        write(
+            &dir,
+            r"root\phone\Info.plist",
+            &info("Phone", "2026-01-01T00:00:00Z"),
+        );
+        let found = find(&[dir.path().join("root")], &|_: &Path| (2048, 1));
+        assert_eq!(found.backups.len(), 1);
+        assert!(
+            detail(&found.backups[0]).starts_with("at least 2.0 KB"),
+            "{}",
+            detail(&found.backups[0])
+        );
+        assert_eq!(found.problems.len(), 1, "{:?}", found.problems);
+        assert!(found.problems[0].contains("at least"));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_plist_kept_only_online_is_not_read() {
+        let dir = TempDir::new();
+        write(
+            &dir,
+            r"root\online\Info.plist",
+            &info("Online", "2026-01-01T00:00:00Z"),
+        );
+        write(
+            &dir,
+            r"root\here\Info.plist",
+            &info("Here", "2026-01-01T00:00:00Z"),
+        );
+        crate::testutil::mark_offline(&dir.path().join(r"root\online\Info.plist"));
+        let found = find(&[dir.path().join("root")], &|_: &Path| (0, 0));
+        let names: Vec<Option<&str>> = found.backups.iter().map(|b| b.device.as_deref()).collect();
+        assert_eq!(found.backups.len(), 2, "both stay listed");
+        assert!(names.contains(&Some("Here")));
+        assert!(
+            names.contains(&None),
+            "the online one is listed without its name"
+        );
     }
 
     #[test]

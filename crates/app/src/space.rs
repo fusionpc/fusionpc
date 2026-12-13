@@ -1242,6 +1242,7 @@ mod tests {
                 device: Some("Test iPhone".to_string()),
                 last: None,
                 bytes: 5,
+                partial: false,
                 encrypted: None,
             }],
             problems: Vec::new(),
