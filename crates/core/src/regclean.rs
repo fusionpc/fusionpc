@@ -31,7 +31,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::registry::{Hive, Registry, Value, View, expanded_string};
+use crate::registry::{Hive, REG_EXPAND_SZ, Registry, Value, View, expanded_string};
 use crate::uninstall::split_command_line;
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -725,7 +725,11 @@ fn path_folder(entry: &str) -> Option<String> {
         .unwrap_or(entry)
         .trim();
     let folder = entry.trim_end_matches(['\\', '/']);
-    (is_absolute_local(folder) && !folder.contains('"')).then(|| folder.to_string())
+    // A folder spelled with `.` or `..`, forward slashes or a short (8.3) name could be the
+    // Windows folder in disguise; such an entry is never judged.
+    let plain = !folder.contains(['"', '/', '~'])
+        && !folder.split('\\').any(|part| part == "." || part == "..");
+    (is_absolute_local(folder) && plain).then(|| folder.to_string())
 }
 
 /// Whether a PATH entry names `folder` (ignoring case, quotes and a closing backslash).
@@ -818,6 +822,16 @@ fn remove_path_folder(reg: &dyn Registry, issue: &Issue) -> io::Result<()> {
         PATH_NAME,
         &path_value(&kept, kind),
     )
+    .map(|()| announce_path_change())
+}
+
+/// Tells running programs the PATH changed, so programs started from now on see it. Best effort:
+/// the change is made either way, and shows after signing out at the latest. Tests leave the
+/// running desktop alone.
+fn announce_path_change() {
+    if !cfg!(test) {
+        let _ = fusionpc_win::system::announce_environment_change();
+    }
 }
 
 /// The PATH as it should be after putting back `saved` (the whole value when it was backed up):
@@ -831,7 +845,13 @@ fn merged_path(saved: &[String], now: &[String]) -> Vec<String> {
     let mut out: Vec<String> = now.to_vec();
     let mut at = 0;
     for entry in saved.iter().filter(|e| !e.trim().is_empty()) {
-        match out.iter().position(|e| same(e, entry)) {
+        // An entry written twice anchors at its next copy, so what follows it stays after it.
+        let found = out
+            .get(at..)
+            .and_then(|rest| rest.iter().position(|e| same(e, entry)))
+            .map(|i| i + at)
+            .or_else(|| out.iter().position(|e| same(e, entry)));
+        match found {
             Some(i) => at = i + 1,
             None => {
                 out.insert(at.min(out.len()), entry.clone());
@@ -880,6 +900,17 @@ fn restore_path(reg: &dyn Registry, entry: &BackupEntry) -> Vec<(String, io::Res
                 if merged == now {
                     return Ok(());
                 }
+                // A %VARIABLE% put back into a plain-text PATH would no longer expand.
+                let kind = if value.kind == REG_EXPAND_SZ
+                    && merged
+                        .iter()
+                        .filter(|e| !now.contains(e))
+                        .any(|e| e.contains('%'))
+                {
+                    REG_EXPAND_SZ
+                } else {
+                    kind
+                };
                 reg.set(
                     entry.hive,
                     View::Native,
@@ -887,6 +918,7 @@ fn restore_path(reg: &dyn Registry, entry: &BackupEntry) -> Vec<(String, io::Res
                     PATH_NAME,
                     &path_value(&merged, kind),
                 )
+                .map(|()| announce_path_change())
             });
             results.push((target, result));
         }
@@ -1558,7 +1590,17 @@ pub fn restored_note(backup: &Path) -> PathBuf {
 /// Notes that `backup` was put back at `now`, replacing an earlier note.
 pub fn mark_restored(backup: &Path, now: SystemTime) -> io::Result<()> {
     let seconds = now.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    fs::write(restored_note(backup), seconds.to_string())
+    let note = restored_note(backup);
+    // The backup folder can be written by the signed-in user: whatever is at the note's place,
+    // a link included, is removed without being followed, and the note is made new.
+    if fs::symlink_metadata(&note).is_ok() {
+        crate::delete::delete_path(&note, &std::sync::atomic::AtomicBool::new(false))?;
+    }
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&note)?;
+    io::Write::write_all(&mut file, seconds.to_string().as_bytes())
 }
 
 /// When `backup` was last put back, if it was and the note can be read.
@@ -2779,7 +2821,7 @@ mod tests {
 
     fn put_path(reg: &FakeRegistry, hive: Hive, key: &str, text: &str) {
         let mut value = Value::string(text);
-        value.kind = crate::registry::REG_EXPAND_SZ;
+        value.kind = REG_EXPAND_SZ;
         reg.put(hive, View::Native, key, PATH_NAME, value);
     }
 
@@ -2963,5 +3005,87 @@ mod tests {
         );
         assert_eq!(merged_path(&v("C:\\a\\"), &v("c:\\A")), v("c:\\A"));
         assert_eq!(merged_path(&v("C:\\a;C:\\b"), &[]), v("C:\\a;C:\\b"));
+        // An entry written twice: what followed each copy is put back after that copy.
+        assert_eq!(
+            merged_path(&v("C:\\a;C:\\b;C:\\a;C:\\c"), &v("C:\\a;C:\\a")),
+            v("C:\\a;C:\\b;C:\\a;C:\\c")
+        );
+    }
+
+    #[test]
+    fn a_folder_spelled_round_the_windows_folder_is_never_judged() {
+        let reg = FakeRegistry::default();
+        put_path(
+            &reg,
+            Hive::CurrentUser,
+            ENV_USER,
+            r"C:\Temp\..\Windows\Gone;C:\Temp\.\Gone;C:/Windows/Gone;C:\WINDOW~1\Gone;C:\Gone",
+        );
+        let found: Vec<String> = scan(&reg, &windows_env, &present(&[]))
+            .into_iter()
+            .filter(|i| i.kind == Kind::DeadPathFolder)
+            .map(|i| i.missing)
+            .collect();
+        assert_eq!(found, [r"C:\Gone"]);
+    }
+
+    #[test]
+    fn a_variable_put_back_into_a_plain_text_path_keeps_expanding() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        put_path(
+            &reg,
+            Hive::CurrentUser,
+            ENV_USER,
+            r"C:\Here\bin;%USERPROFILE%\bin;C:\Gone",
+        );
+        let issues = scan(&reg, &windows_env, &present(FOLDERS));
+        let report = fix(
+            &reg,
+            &issues,
+            &present(FOLDERS),
+            dir.path(),
+            SystemTime::now(),
+        );
+        let backup = load_backup(&report.backup.expect("backup")).expect("load");
+        // Since then, another tool rewrote the PATH as plain text without the variable.
+        reg.put(
+            Hive::CurrentUser,
+            View::Native,
+            ENV_USER,
+            PATH_NAME,
+            Value::string(r"C:\Here\bin"),
+        );
+        restore(&reg, &backup, true);
+        let (text, kind) = path_text(&reg, Hive::CurrentUser, ENV_USER);
+        assert_eq!(text, r"C:\Here\bin;%USERPROFILE%\bin;C:\Gone");
+        assert_eq!(kind, REG_EXPAND_SZ);
+        // Without a variable to put back, the type stays as it is now.
+        reg.put(
+            Hive::CurrentUser,
+            View::Native,
+            ENV_USER,
+            PATH_NAME,
+            Value::string(r"C:\Here\bin;%USERPROFILE%\bin"),
+        );
+        restore(&reg, &backup, true);
+        assert_eq!(
+            path_text(&reg, Hive::CurrentUser, ENV_USER).1,
+            crate::registry::REG_SZ
+        );
+    }
+
+    #[test]
+    fn the_put_back_note_never_writes_through_a_link() {
+        // A hard link needs no special rights and shares the file's contents, as a file link
+        // (Developer Mode) points at them: writing through either changes the other file.
+        let dir = TempDir::new();
+        let backup = dir.path().join("registry-1.json");
+        let target = dir.path().join("precious.txt");
+        fs::write(&target, "keep me").expect("write");
+        fs::hard_link(&target, restored_note(&backup)).expect("link");
+        mark_restored(&backup, UNIX_EPOCH + Duration::from_secs(5)).expect("noted");
+        assert_eq!(fs::read_to_string(&target).expect("read"), "keep me");
+        assert_eq!(restored_at(&backup), Some(5));
     }
 }
