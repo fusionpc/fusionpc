@@ -647,15 +647,17 @@ Stop Windows from recording and uploading the apps and files you used (Timeline)
 
 ### Send the least diagnostic data
 
-Ask Windows to send only the required diagnostic data to Microsoft.
+Ask Windows to send only the required diagnostic data to Microsoft, stop recording how apps use parts of Windows, and stop feedback questions from Microsoft for everyone on this PC.
 
 - **Id:** `minimal-diagnostics`
 - **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
-- **Good to know:** Needs administrator rights. Home and Pro editions still send the basic required level; this asks for the least Windows allows.
+- **Good to know:** Needs administrator rights. Home and Pro editions still send the basic required level; this asks for the least Windows allows. Microsoft documents the app usage and feedback parts for Pro, Education and Enterprise. Restart so every app stops recording.
 - **Registry values it sets:**
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\DataCollection` → `AllowTelemetry` = 0 (number)
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\DataCollection` → `DoNotShowFeedbackNotifications` = 1 (number)
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\AppCompat` → `AITEnable` = 0 (number)
 
 ### No online speech recognition
 
