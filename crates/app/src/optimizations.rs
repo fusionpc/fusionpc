@@ -385,7 +385,9 @@ fn status(entry: &Entry) -> String {
         optimizations::risk_status(entry.risk)
     };
     let now = if entry.restart_pending {
-        "Sign out or restart Explorer to apply"
+        optimizations::finish_words(
+            optimizations::finish(entry.id).unwrap_or(fusionpc_core::tweaks::Finish::SignOut),
+        )
     } else if entry.state == State::Partly {
         "Partly on"
     } else {
@@ -480,10 +482,10 @@ mod tests {
         };
         assert_eq!(status(&entry), format!("{before}Partly on"));
         entry.restart_pending = true;
-        assert_eq!(
-            status(&entry),
-            format!("{before}Sign out or restart Explorer to apply")
+        let words = optimizations::finish_words(
+            optimizations::finish(entry.id).unwrap_or(fusionpc_core::tweaks::Finish::SignOut),
         );
+        assert_eq!(status(&entry), format!("{before}{words}"));
         entry.restart_pending = false;
         entry.risk = tweak.risk;
         entry.state = State::On;
@@ -521,10 +523,10 @@ mod tests {
         };
         entry.state = State::On;
         entry.restart_pending = true;
-        assert_eq!(
-            status(&entry),
-            format!("{risk} \u{b7} Sign out or restart Explorer to apply")
+        let words = optimizations::finish_words(
+            optimizations::finish(entry.id).unwrap_or(fusionpc_core::tweaks::Finish::SignOut),
         );
+        assert_eq!(status(&entry), format!("{risk} \u{b7} {words}"));
         assert!(warns(&entry));
         entry.restart_pending = false;
         entry.state = State::Partly;

@@ -40,12 +40,17 @@ pub struct Entry {
 const ELSEWHERE: &str =
     "Your own setting: FusionPC runs as another account here. Start it normally to change it.";
 
-/// Whether a note says the change only shows after Explorer restarts, a restart or a sign-out.
-pub fn needs_restart(note: Option<&str>) -> bool {
-    note.is_some_and(|note| {
-        let note = note.to_lowercase();
-        note.contains("restart") || note.contains("sign out")
-    })
+/// What switching optimization `id` needs before it shows, if anything.
+pub fn finish(id: &str) -> Option<tweaks::Finish> {
+    tweaks::find(id).and_then(|tweak| tweak.finish)
+}
+
+/// What to do to see a change, said next to its switch or after a bundle.
+pub fn finish_words(finish: tweaks::Finish) -> &'static str {
+    match finish {
+        tweaks::Finish::SignOut => "Sign out or restart Explorer to apply",
+        tweaks::Finish::Restart => "Restart the PC to apply",
+    }
 }
 
 /// The optimizations that fit this Windows build, in the catalog's order, with their current state.
@@ -190,9 +195,8 @@ pub fn set(reg: &dyn Registry, undo_dir: &Path, entries: &mut [Entry], index: us
         .map(|error| format!("Could not change it: {error}"));
     // Said next to the switch, where the note under the name may be cut off.
     // Back where it started means Windows already shows it that way, so there is nothing to restart.
-    entry.restart_pending = entry.error.is_none()
-        && entry.state != entry.started_as
-        && needs_restart(entry.note.as_deref());
+    entry.restart_pending =
+        entry.error.is_none() && entry.state != entry.started_as && finish(entry.id).is_some();
 }
 
 /// The line under a name: what it does, what it costs, and whether it needs administrator rights.
@@ -402,16 +406,19 @@ mod tests {
     }
 
     #[test]
-    fn notes_that_mention_a_restart_or_a_sign_out_are_found() {
-        assert!(needs_restart(Some(
-            "Takes effect after Explorer restarts or you sign out."
-        )));
-        assert!(needs_restart(Some(
-            "Sign out and back in to see all of it."
-        )));
-        assert!(needs_restart(Some("Needs a driver. Restart to apply.")));
-        assert!(!needs_restart(Some("Uses more power.")));
-        assert!(!needs_restart(None));
+    fn what_a_change_needs_comes_from_the_catalog() {
+        assert_eq!(finish("gpu-scheduling"), Some(tweaks::Finish::Restart));
+        assert_eq!(finish("faster-menus"), Some(tweaks::Finish::SignOut));
+        assert_eq!(
+            finish("clipboard-history"),
+            None,
+            "its note mentions a restart, but it shows at once"
+        );
+        assert_eq!(
+            finish("quiet-edge-start"),
+            None,
+            "Edge, not Windows, restarts"
+        );
     }
 
     #[test]

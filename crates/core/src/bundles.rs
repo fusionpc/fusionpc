@@ -2,10 +2,11 @@
 //! "Windows defaults", which switches every optimization off. Nothing changes until a plan has
 //! been shown and confirmed; each change saves what it replaces first (see [`crate::tweaks`]).
 
+use std::borrow::Cow;
 use std::path::Path;
 
 use crate::registry::Registry;
-use crate::tweaks::{self, Preset, State, Tweak};
+use crate::tweaks::{self, Finish, Preset, State, Tweak};
 
 /// What a bundle does when it is pressed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,7 +126,7 @@ pub struct Plan {
     /// Names that would change, for the person to read.
     pub names: Vec<&'static str>,
     /// Name and why it is left alone.
-    pub skip: Vec<(&'static str, &'static str)>,
+    pub skip: Vec<(&'static str, Cow<'static, str>)>,
 }
 
 pub fn plan(
@@ -147,7 +148,7 @@ pub fn plan(
         {
             plan.skip.push((
                 tweak.name,
-                "a setting of your own, and FusionPC runs as another account",
+                "a setting of your own, and FusionPC runs as another account".into(),
             ));
             continue;
         }
@@ -160,10 +161,16 @@ pub fn plan(
         if already {
             continue;
         }
-        if tweak.needs_admin && !elevated {
-            plan.skip.push((tweak.name, "needs administrator rights"));
+        if action == Action::Undo
+            && let Some(other) = also_on_in(bundle, tweak, reg, build)
+        {
+            plan.skip.push((tweak.name, other));
+        } else if tweak.needs_admin && !elevated {
+            plan.skip
+                .push((tweak.name, "needs administrator rights".into()));
         } else if action == Action::Apply && tweak.needs_activation && !tweaks::activated() {
-            plan.skip.push((tweak.name, "needs an activated Windows"));
+            plan.skip
+                .push((tweak.name, "needs an activated Windows".into()));
         } else {
             plan.change.push(tweak.id);
             plan.names.push(tweak.name);
@@ -172,13 +179,41 @@ pub fn plan(
     plan
 }
 
+/// Undoing one bundle leaves alone what another bundle, wholly on, also holds: that one was
+/// applied too, and stays as it is. Says why, as the preview shows it. Windows defaults switches
+/// everything off, so it leaves nothing alone.
+fn also_on_in(
+    bundle: &Bundle,
+    tweak: &Tweak,
+    reg: &dyn Registry,
+    build: Option<u32>,
+) -> Option<Cow<'static, str>> {
+    let Kind::Preset(own) = bundle.kind else {
+        return None;
+    };
+    tweaks::presets()
+        .iter()
+        .filter(|other| other.id != own.id && other.tweaks.contains(&tweak.id))
+        .find(|other| {
+            Bundle {
+                kind: Kind::Preset(other),
+            }
+            .members(build)
+            .iter()
+            .all(|member| tweaks::state(reg, member) == State::On)
+        })
+        .map(|other| format!("also in {}, which is on", other.name).into())
+}
+
 /// What happened when a plan was carried out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Outcome {
     pub changed: usize,
     /// Name and what went wrong.
     pub failed: Vec<(&'static str, String)>,
-    /// Names of the changed optimizations that only show after a sign-out or restart.
+    /// Names of the changed optimizations that only show after a sign-out.
+    pub sign_out: Vec<&'static str>,
+    /// Names of the changed optimizations that only show after the PC restarts.
     pub restart: Vec<&'static str>,
 }
 
@@ -196,8 +231,10 @@ pub fn run(plan: &Plan, action: Action, reg: &dyn Registry, undo_dir: &Path) -> 
         match result {
             Ok(()) => {
                 outcome.changed += 1;
-                if crate::optimizations::needs_restart(tweak.note) {
-                    outcome.restart.push(tweak.name);
+                match tweak.finish {
+                    Some(Finish::SignOut) => outcome.sign_out.push(tweak.name),
+                    Some(Finish::Restart) => outcome.restart.push(tweak.name),
+                    None => {}
                 }
             }
             Err(error) => outcome.failed.push((tweak.name, error.to_string())),
@@ -215,8 +252,14 @@ pub fn summary(bundle: &Bundle, outcome: &Outcome) -> String {
     line.push('.');
     if !outcome.restart.is_empty() {
         line.push_str(&format!(
+            " Restart the PC to finish: {}.",
+            outcome.restart.join(", ")
+        ));
+    }
+    if !outcome.sign_out.is_empty() {
+        line.push_str(&format!(
             " Sign out and back in to finish: {}.",
-            names_line(&outcome.restart)
+            outcome.sign_out.join(", ")
         ));
     }
     line
@@ -264,27 +307,42 @@ pub fn prompt_lines(bundle: &Bundle, prompt: &Prompt) -> (String, Vec<String>) {
             Action::Apply => "switched on",
             Action::Undo => "switched off",
         };
+        // A bundle's own list is short enough to name every change; Windows defaults can
+        // touch every optimization, so it names the first few.
+        let names = match bundle.kind {
+            Kind::Preset(_) => prompt.plan.names.join(", "),
+            Kind::Defaults => names_line(&prompt.plan.names),
+        };
         lines.push(format!(
-            "{} will be {what}: {}.",
-            prompt.plan.names.len(),
-            names_line(&prompt.plan.names)
+            "{} will be {what}: {names}.",
+            prompt.plan.names.len()
         ));
         lines.push(
             "FusionPC keeps what each one replaces, so you can switch them back.".to_string(),
         );
     }
-    let restart: Vec<&str> = prompt
-        .plan
-        .change
-        .iter()
-        .filter_map(|id| tweaks::find(id))
-        .filter(|tweak| crate::optimizations::needs_restart(tweak.note))
-        .map(|tweak| tweak.name)
-        .collect();
+    let needing = |finish: Finish| -> Vec<&str> {
+        prompt
+            .plan
+            .change
+            .iter()
+            .filter_map(|id| tweaks::find(id))
+            .filter(|tweak| tweak.finish == Some(finish))
+            .map(|tweak| tweak.name)
+            .collect()
+    };
+    let restart = needing(Finish::Restart);
     if !restart.is_empty() {
         lines.push(format!(
+            "You will need to restart the PC to see: {}.",
+            restart.join(", ")
+        ));
+    }
+    let sign_out = needing(Finish::SignOut);
+    if !sign_out.is_empty() {
+        lines.push(format!(
             "You will need to sign out and back in to see: {}.",
-            names_line(&restart)
+            sign_out.join(", ")
         ));
     }
     if !prompt.plan.skip.is_empty() {
@@ -536,6 +594,50 @@ mod tests {
     }
 
     #[test]
+    fn a_bundle_names_every_change_and_says_which_need_a_restart() {
+        let reg = Memory::default();
+        let gaming = bundle("gaming");
+        let plan = plan(&gaming, Action::Apply, &reg, Some(26_200), true);
+        let prompt = Prompt {
+            bundle: 0,
+            action: Action::Apply,
+            plan,
+        };
+        let (_, lines) = prompt_lines(&gaming, &prompt);
+        assert!(!lines[0].contains("more"), "{}", lines[0]);
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("You will need to restart the PC") && l.contains("GPU")),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn undoing_a_bundle_leaves_alone_what_another_bundle_that_is_on_holds() {
+        let reg = Memory::default();
+        let dir = undo_dir("shared");
+        let faster = bundle("faster-desktop");
+        let gaming = bundle("gaming");
+        for b in [&faster, &gaming] {
+            let p = plan(b, Action::Apply, &reg, Some(26_200), true);
+            run(&p, Action::Apply, &reg, &dir);
+        }
+        let undo = plan(&gaming, Action::Undo, &reg, Some(26_200), true);
+        assert!(!undo.change.contains(&"no-game-recording"), "{undo:?}");
+        assert!(
+            undo.skip
+                .iter()
+                .any(|(_, why)| why == "also in Faster desktop, which is on"),
+            "{undo:?}"
+        );
+        assert!(undo.change.contains(&"game-mode-on"));
+        // Windows defaults still switches everything off.
+        let all = plan(&bundle("defaults"), Action::Undo, &reg, Some(26_200), true);
+        assert!(all.change.contains(&"no-game-recording"));
+    }
+
+    #[test]
     fn a_long_list_of_names_is_cut_after_ten() {
         let names: Vec<&str> = (0..13).map(|_| "x").collect();
         assert!(names_line(&names).ends_with("and 3 more"));
@@ -548,11 +650,13 @@ mod tests {
         let outcome = Outcome {
             changed: 5,
             failed: Vec::new(),
-            restart: vec!["Visual effects for speed"],
+            sign_out: vec!["Visual effects for speed"],
+            restart: vec!["Hardware-accelerated GPU scheduling"],
         };
         assert_eq!(
             summary(&faster, &outcome),
-            "Faster desktop: 5 changed. Sign out and back in to finish: Visual effects for speed."
+            "Faster desktop: 5 changed. Restart the PC to finish: Hardware-accelerated GPU scheduling. \
+             Sign out and back in to finish: Visual effects for speed."
         );
         let plain = Outcome {
             changed: 2,
