@@ -1380,6 +1380,22 @@
       ]
     },
     {
+      "id": "no-game-bar-on-controller-button",
+      "name": "Controller button does not open Game Bar",
+      "group": "Gaming",
+      "risk": "moderate",
+      "description": "Pressing the Xbox button on a controller no longer opens Game Bar, so it does not pop up over a game or another app.",
+      "note": "Windows key + G still opens Game Bar.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\GameBar",
+          "name": "UseNexusForGameBarEnabled",
+          "dword": 0
+        }
+      ]
+    },
+    {
       "id": "no-window-snapping",
       "name": "No window snapping",
       "group": "Behaviour",
@@ -1834,6 +1850,22 @@
           "hive": "current_user",
           "key": "Software\\Microsoft\\Clipboard",
           "name": "EnableClipboardHistory",
+          "dword": 1
+        }
+      ]
+    },
+    {
+      "id": "keep-my-default-printer",
+      "name": "Windows does not change my default printer",
+      "group": "Behaviour",
+      "risk": "moderate",
+      "description": "The printer you chose as default stays the default. Windows no longer switches it to the last printer you used.",
+      "note": "Windows no longer picks the printer for you when you move between places, such as home and office: choose the default yourself in Printers & scanners.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows NT\\CurrentVersion\\Windows",
+          "name": "LegacyDefaultPrinterMode",
           "dword": 1
         }
       ]
