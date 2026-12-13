@@ -1019,6 +1019,8 @@ pub fn what_changes(reg: &dyn Registry, tweak: &Tweak, undo_dir: Option<&Path>) 
                         PutBack::Saved(s.previous.as_ref().map(crate::registry::describe))
                     }),
                 (Ok(_), None) if off => PutBack::SavedWhenOn,
+                // As `revert` does: without a record, a shared value stays.
+                (Ok(_), None) if c.shared => PutBack::Left,
                 (Ok(_), None) => PutBack::Removed,
             };
             ValueChange {
@@ -1254,6 +1256,34 @@ mod tests {
         assert_eq!(state(&reg, t), State::Off);
         revert(&reg, t, dir.path()).expect("nothing to switch off");
         assert_eq!(schedule(), Some(4));
+        // Both set by someone else: the preview says what switching off does, which leaves the
+        // schedule and removes the other.
+        let reboot = "NoAutoRebootWithLoggedOnUsers";
+        reg.set(
+            Hive::LocalMachine,
+            View::Native,
+            au,
+            reboot,
+            &Value::dword(1),
+        )
+        .expect("set");
+        let shown = what_changes(&reg, t, Some(dir.path()));
+        let put_back = |name: &str| {
+            shown
+                .values
+                .iter()
+                .find(|v| v.name == name)
+                .map(|v| v.put_back.clone())
+        };
+        assert_eq!(put_back("AUOptions"), Some(PutBack::Left));
+        assert_eq!(put_back(reboot), Some(PutBack::Removed));
+        revert(&reg, t, dir.path()).expect("switched off");
+        assert_eq!(schedule(), Some(4));
+        assert_eq!(
+            reg.get(Hive::LocalMachine, View::Native, au, reboot)
+                .expect("get"),
+            None
+        );
         // Switched on and off by FusionPC, the record puts back what was there.
         apply(&reg, t, dir.path()).expect("applied");
         assert_eq!(state(&reg, t), State::On);
