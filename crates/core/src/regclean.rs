@@ -847,7 +847,14 @@ fn merged_path(saved: &[String], now: &[String]) -> Vec<String> {
             .and_then(|e| e.strip_suffix('"'))
             .unwrap_or(entry)
             .trim();
-        entry.trim_end_matches(['\\', '/']).to_lowercase()
+        // A drive's root keeps its backslash: `C:` alone means that drive's current folder.
+        let trimmed = entry.trim_end_matches(['\\', '/']);
+        let kept = if trimmed.len() == 2 && trimmed.ends_with(':') && entry.len() > 2 {
+            entry.get(..3).unwrap_or(trimmed)
+        } else {
+            trimmed
+        };
+        kept.replace('/', "\\").to_lowercase()
     };
     let same = |a: &str, b: &str| plain(a) == plain(b);
     let mut out: Vec<String> = now.to_vec();
@@ -1642,8 +1649,11 @@ pub fn delete_backup(dir: &Path, backup: &Path) -> io::Result<()> {
     let outcome = crate::delete::delete_path(backup, &std::sync::atomic::AtomicBool::new(false))?;
     if outcome.root_removed {
         // The note only says when the backup was put back; without the backup it means nothing.
+        // A real folder with the note's name is someone else's and stays (see `mark_restored`).
         let note = restored_note(backup);
-        if note.exists() {
+        if let Ok(meta) = fs::symlink_metadata(&note)
+            && !(meta.is_dir() && !crate::paths::is_link(&meta))
+        {
             let _ = crate::delete::delete_path(&note, &std::sync::atomic::AtomicBool::new(false));
         }
         Ok(())
@@ -3005,6 +3015,23 @@ mod tests {
         );
         delete_backup(dir.path(), &path).expect("deleted");
         assert!(!restored_note(&path).exists());
+
+        // A real folder with the note's name is not the note, and stays with what it holds.
+        let other = save_backup(
+            dir.path(),
+            &Backup {
+                created: 600,
+                entries: Vec::new(),
+                files: Vec::new(),
+            },
+        )
+        .expect("saved");
+        let folder = restored_note(&other);
+        fs::create_dir(&folder).expect("mkdir");
+        fs::write(folder.join("kept.txt"), "kept").expect("write");
+        delete_backup(dir.path(), &other).expect("deleted");
+        assert!(!other.exists());
+        assert!(folder.join("kept.txt").exists());
     }
 
     #[test]
@@ -3020,6 +3047,11 @@ mod tests {
         );
         assert_eq!(merged_path(&v("C:\\a\\"), &v("c:\\A")), v("c:\\A"));
         assert_eq!(merged_path(&v("C:\\a;C:\\b"), &[]), v("C:\\a;C:\\b"));
+        // A drive's root is not the drive's current folder.
+        assert_eq!(
+            merged_path(&v(r"C:\;C:\Gone;C:\Keep"), &v(r"C:;C:\Keep")),
+            v(r"C:\;C:\Gone;C:;C:\Keep")
+        );
         // Spellings the scan never judges still match themselves.
         assert_eq!(
             merged_path(
