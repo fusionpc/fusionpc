@@ -36,6 +36,9 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
   Telemetry) and stops feedback questions from Microsoft for everyone on the PC.
 - **Safer DNS: Test speed** times each resolver, and what the PC asks now, from this PC before you switch
   (`fusionpc-cli dns speed`). A few plain lookups each; nothing changes.
+- **Registry: folders on the PATH that no longer exist,** often left by a program that was removed, yours and
+  the one for everyone. Only that folder is taken out of the list, and putting a backup back puts it where it
+  was while keeping anything added since.
 
 ### Fixed
 

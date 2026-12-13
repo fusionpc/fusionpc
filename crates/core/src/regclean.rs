@@ -13,6 +13,9 @@
 //! - **Shell extensions** (the approved list and the right-click menu handlers) whose server is
 //!   gone.
 //! - **Empty keys** directly under `HKCU\Software`.
+//! - **Folders on the PATH** (yours and the one for everyone) that no longer exist, often left by
+//!   a program that was removed. Only that folder is taken out of the list; the rest stays as it
+//!   is, and putting it back inserts it where it was, keeping anything added since.
 //!
 //! Files under the Windows folder are never judged, paths on a drive that is not connected right
 //! now are never judged, and relative or unclear paths are skipped. Each finding has a risk:
@@ -42,6 +45,9 @@ const CLASSES_MACHINE: &str = r"SOFTWARE\Classes";
 const CLASSES_USER: &str = r"Software\Classes";
 const APPROVED: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved";
 const USER_SOFTWARE: &str = "Software";
+const ENV_USER: &str = "Environment";
+const ENV_MACHINE: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
+const PATH_NAME: &str = "Path";
 /// Kinds of thing that sit directly under `Classes` but are not file types.
 const NOT_FILE_TYPES: &[&str] = &[
     "clsid",
@@ -89,9 +95,11 @@ pub enum Kind {
     EmptyKey,
     /// Settings a removed program left (found by the leftover review after an uninstall).
     LeftoverKey,
+    /// A folder on the PATH that no longer exists (`missing` is the folder).
+    DeadPathFolder,
 }
 
-const ALL_KINDS: [Kind; 11] = [
+const ALL_KINDS: [Kind; 12] = [
     Kind::MissingStartupProgram,
     Kind::MissingAppPath,
     Kind::MissingSharedDll,
@@ -103,6 +111,7 @@ const ALL_KINDS: [Kind; 11] = [
     Kind::MissingShellExtension,
     Kind::EmptyKey,
     Kind::LeftoverKey,
+    Kind::DeadPathFolder,
 ];
 
 /// How much care a finding needs.
@@ -138,6 +147,7 @@ impl Kind {
             Kind::MissingShellExtension => "Right-click or shell extension whose file is gone",
             Kind::EmptyKey => "Empty settings key",
             Kind::LeftoverKey => "Settings left by a program that was removed",
+            Kind::DeadPathFolder => "Folder on the PATH that no longer exists",
         }
     }
 
@@ -693,7 +703,195 @@ pub fn scan(
         }
     }
     scan_classes(reg, env, exists, &mut issues);
+    scan_path(reg, env, exists, &mut issues);
     issues
+}
+
+/// Where each PATH lives: yours, and the one for everyone on this PC.
+fn path_places() -> [(Hive, &'static str); 2] {
+    [
+        (Hive::CurrentUser, ENV_USER),
+        (Hive::LocalMachine, ENV_MACHINE),
+    ]
+}
+
+/// The folder one PATH entry names, when it can be judged: a full local path written out (no
+/// `%VARIABLES%`), without quotes or a closing backslash. Anything else is never judged.
+fn path_folder(entry: &str) -> Option<String> {
+    let entry = entry.trim();
+    let entry = entry
+        .strip_prefix('"')
+        .and_then(|e| e.strip_suffix('"'))
+        .unwrap_or(entry)
+        .trim();
+    let folder = entry.trim_end_matches(['\\', '/']);
+    (is_absolute_local(folder) && !folder.contains('"')).then(|| folder.to_string())
+}
+
+/// Whether a PATH entry names `folder` (ignoring case, quotes and a closing backslash).
+fn names_folder(entry: &str, folder: &str) -> bool {
+    path_folder(entry).is_some_and(|f| f.eq_ignore_ascii_case(folder))
+}
+
+/// The PATH value at `key`, its entries and its registry type, when it is text.
+fn path_entries(
+    reg: &dyn Registry,
+    hive: Hive,
+    key: &str,
+) -> io::Result<Option<(Vec<String>, u32)>> {
+    Ok(reg
+        .get(hive, View::Native, key, PATH_NAME)?
+        .and_then(|value| {
+            let text = value.as_string()?;
+            Some((text.split(';').map(str::to_string).collect(), value.kind))
+        }))
+}
+
+/// The PATH value made from `entries`, of the registry type `kind` (text or expandable text).
+fn path_value(entries: &[String], kind: u32) -> Value {
+    let mut value = Value::string(&entries.join(";"));
+    value.kind = kind;
+    value
+}
+
+fn scan_path(
+    reg: &dyn Registry,
+    env: &dyn Fn(&str) -> Option<String>,
+    exists: &dyn Fn(&Path) -> Exists,
+    issues: &mut Vec<Issue>,
+) {
+    let windows = env("SystemRoot").unwrap_or_default();
+    for (hive, key) in path_places() {
+        let Ok(Some((entries, _))) = path_entries(reg, hive, key) else {
+            continue;
+        };
+        let mut seen: Vec<String> = Vec::new();
+        for folder in entries.iter().filter_map(|e| path_folder(e)) {
+            if seen.iter().any(|s| s.eq_ignore_ascii_case(&folder))
+                || (!windows.is_empty()
+                    && (under(&folder, &windows)
+                        || folder.eq_ignore_ascii_case(windows.trim_end_matches('\\'))))
+                || exists(Path::new(&folder)) != Exists::No
+            {
+                continue;
+            }
+            seen.push(folder.clone());
+            issues.push(Issue {
+                kind: Kind::DeadPathFolder,
+                hive,
+                view: View::Native,
+                key: key.to_string(),
+                name: Some(PATH_NAME.to_string()),
+                missing: folder,
+            });
+        }
+    }
+}
+
+/// Takes `issue`'s folder out of the PATH, leaving every other entry as it is. A PATH that would
+/// be left empty is not written.
+fn remove_path_folder(reg: &dyn Registry, issue: &Issue) -> io::Result<()> {
+    let Some((entries, kind)) = path_entries(reg, issue.hive, &issue.key)? else {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "the PATH is no longer there",
+        ));
+    };
+    let kept: Vec<String> = entries
+        .iter()
+        .filter(|e| !names_folder(e, &issue.missing))
+        .cloned()
+        .collect();
+    if kept.len() == entries.len() {
+        return Ok(());
+    }
+    if kept.iter().all(|e| e.trim().is_empty()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the PATH would be left empty",
+        ));
+    }
+    reg.set(
+        issue.hive,
+        View::Native,
+        &issue.key,
+        PATH_NAME,
+        &path_value(&kept, kind),
+    )
+}
+
+/// The PATH as it should be after putting back `saved` (the whole value when it was backed up):
+/// today's entries, with each saved entry that is missing now inserted after the saved entry
+/// before it, so entries added since stay and nothing is written twice.
+fn merged_path(saved: &[String], now: &[String]) -> Vec<String> {
+    let same = |a: &str, b: &str| match (path_folder(a), path_folder(b)) {
+        (Some(x), Some(y)) => x.eq_ignore_ascii_case(&y),
+        _ => a.trim().eq_ignore_ascii_case(b.trim()),
+    };
+    let mut out: Vec<String> = now.to_vec();
+    let mut at = 0;
+    for entry in saved.iter().filter(|e| !e.trim().is_empty()) {
+        match out.iter().position(|e| same(e, entry)) {
+            Some(i) => at = i + 1,
+            None => {
+                out.insert(at.min(out.len()), entry.clone());
+                at = at.min(out.len() - 1) + 1;
+            }
+        }
+    }
+    out
+}
+
+/// Whether a saved entry is a PATH value, put back by [`merged_path`] rather than as it was.
+fn is_path_entry(entry: &BackupEntry) -> bool {
+    entry.view == View::Native
+        && path_places()
+            .iter()
+            .any(|(hive, key)| entry.hive == *hive && entry.key.eq_ignore_ascii_case(key))
+}
+
+/// Puts a saved PATH back by merging it into today's (see [`merged_path`]).
+fn restore_path(reg: &dyn Registry, entry: &BackupEntry) -> Vec<(String, io::Result<()>)> {
+    let mut results = Vec::new();
+    for (relative, values) in &entry.keys {
+        for (name, value) in values {
+            let target = format!("{}\\{name}", entry.key);
+            if !relative.is_empty() || !name.eq_ignore_ascii_case(PATH_NAME) {
+                results.push((
+                    target,
+                    Err(io::Error::new(io::ErrorKind::InvalidInput, "not the PATH")),
+                ));
+                continue;
+            }
+            let Some(text) = value.as_string() else {
+                results.push((
+                    target,
+                    Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "the saved PATH is not text",
+                    )),
+                ));
+                continue;
+            };
+            let saved: Vec<String> = text.split(';').map(str::to_string).collect();
+            let result = path_entries(reg, entry.hive, &entry.key).and_then(|now| {
+                let (now, kind) = now.unwrap_or((Vec::new(), value.kind));
+                let merged = merged_path(&saved, &now);
+                if merged == now {
+                    return Ok(());
+                }
+                reg.set(
+                    entry.hive,
+                    View::Native,
+                    &entry.key,
+                    PATH_NAME,
+                    &path_value(&merged, kind),
+                )
+            });
+            results.push((target, result));
+        }
+    }
+    results
 }
 
 /// Whether `issue` is in one of the four places this tool is allowed to change.
@@ -778,6 +976,14 @@ fn is_allowed(issue: &Issue) -> bool {
                             && !name.contains('\\')
                             && !KEEP_EMPTY.contains(&name.to_lowercase().as_str())
                     })
+        }
+        (Kind::DeadPathFolder, Some(name)) => {
+            name.eq_ignore_ascii_case(PATH_NAME)
+                && issue.view == View::Native
+                && path_places()
+                    .iter()
+                    .any(|(hive, key)| issue.hive == *hive && issue.key == *key)
+                && path_folder(&issue.missing).as_deref() == Some(issue.missing.as_str())
         }
         _ => false,
     }
@@ -955,24 +1161,25 @@ pub fn restore(
             continue;
         }
         // A saved entry may be put back if this tool could have removed something at that place.
-        let allowed = ALL_KINDS.iter().any(|kind| {
-            [
-                None,
-                Some("{00000000-0000-0000-0000-000000000000}".to_string()),
-            ]
-            .into_iter()
-            .chain([Some("value".to_string())])
-            .any(|name| {
-                is_allowed(&Issue {
-                    kind: *kind,
-                    hive: entry.hive,
-                    view: entry.view,
-                    key: entry.key.clone(),
-                    name,
-                    missing: "(restore)".to_string(),
+        let allowed = is_path_entry(entry)
+            || ALL_KINDS.iter().any(|kind| {
+                [
+                    None,
+                    Some("{00000000-0000-0000-0000-000000000000}".to_string()),
+                ]
+                .into_iter()
+                .chain([Some("value".to_string())])
+                .any(|name| {
+                    is_allowed(&Issue {
+                        kind: *kind,
+                        hive: entry.hive,
+                        view: entry.view,
+                        key: entry.key.clone(),
+                        name,
+                        missing: "(restore)".to_string(),
+                    })
                 })
-            })
-        });
+            });
         if !allowed {
             results.push((
                 entry.key.clone(),
@@ -983,7 +1190,11 @@ pub fn restore(
             ));
             continue;
         }
-        results.extend(write_back(reg, entry));
+        if is_path_entry(entry) {
+            results.extend(restore_path(reg, entry));
+        } else {
+            results.extend(write_back(reg, entry));
+        }
     }
     results
 }
@@ -1270,6 +1481,7 @@ pub fn fix(
         .map(|(issue, check)| {
             check?;
             let outcome = match &issue.name {
+                Some(_) if issue.kind == Kind::DeadPathFolder => remove_path_folder(reg, issue),
                 Some(name) => reg.delete_value(issue.hive, issue.view, &issue.key, name),
                 None => reg.delete_key(issue.hive, issue.view, &issue.key),
             };
@@ -2537,5 +2749,172 @@ mod tests {
         let again = fix(&reg, &[good], &present(&[]), dir.path(), SystemTime::now());
         assert!(again.results[0].is_err());
         assert!(reg.has_key(cu, View::Native, r"Software\Acme\Widget Pro"));
+    }
+
+    fn put_path(reg: &FakeRegistry, hive: Hive, key: &str, text: &str) {
+        let mut value = Value::string(text);
+        value.kind = crate::registry::REG_EXPAND_SZ;
+        reg.put(hive, View::Native, key, PATH_NAME, value);
+    }
+
+    fn path_text(reg: &FakeRegistry, hive: Hive, key: &str) -> (String, u32) {
+        let value = reg
+            .get(hive, View::Native, key, PATH_NAME)
+            .expect("get")
+            .expect("a PATH");
+        (value.as_string().expect("text"), value.kind)
+    }
+
+    /// Folders that exist; `Z:` is a drive that is not connected.
+    const FOLDERS: &[&str] = &[r"C:\Here\bin", r"C:\Tools"];
+
+    fn with_paths() -> FakeRegistry {
+        let reg = FakeRegistry::default();
+        put_path(
+            &reg,
+            Hive::CurrentUser,
+            ENV_USER,
+            r#"C:\Here\bin;C:\Gone\bin\;%USERPROFILE%\Gone;"C:\Old Tool";Z:\Usb;relative\bin;;C:\Gone\bin;C:\Windows\Gone"#,
+        );
+        put_path(
+            &reg,
+            Hive::LocalMachine,
+            ENV_MACHINE,
+            r"C:\Tools;C:\Removed\Program",
+        );
+        reg
+    }
+
+    #[test]
+    fn dead_path_folders_are_found_once_and_unclear_entries_are_never_judged() {
+        let issues = scan(&with_paths(), &windows_env, &present(FOLDERS));
+        let found: Vec<(Hive, &str)> = issues
+            .iter()
+            .filter(|i| i.kind == Kind::DeadPathFolder)
+            .map(|i| (i.hive, i.missing.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            vec![
+                (Hive::CurrentUser, r"C:\Gone\bin"),
+                (Hive::CurrentUser, r"C:\Old Tool"),
+                (Hive::LocalMachine, r"C:\Removed\Program"),
+            ]
+        );
+        assert!(issues.iter().all(|i| i.kind != Kind::DeadPathFolder
+            || (i.name.as_deref() == Some(PATH_NAME) && i.risk() == Risk::Low)));
+    }
+
+    #[test]
+    fn removing_a_dead_path_folder_keeps_the_rest_and_putting_it_back_keeps_what_came_since() {
+        let reg = with_paths();
+        let dir = TempDir::new();
+        let issues = scan(&reg, &windows_env, &present(FOLDERS));
+        let report = fix(
+            &reg,
+            &issues,
+            &present(FOLDERS),
+            dir.path(),
+            UNIX_EPOCH + Duration::from_secs(77),
+        );
+        assert!(
+            report.results.iter().all(Result::is_ok),
+            "{:?}",
+            report.results
+        );
+        let (user, kind) = path_text(&reg, Hive::CurrentUser, ENV_USER);
+        assert_eq!(
+            user,
+            r"C:\Here\bin;%USERPROFILE%\Gone;Z:\Usb;relative\bin;;C:\Windows\Gone"
+        );
+        assert_eq!(kind, crate::registry::REG_EXPAND_SZ, "the type is kept");
+        assert_eq!(
+            path_text(&reg, Hive::LocalMachine, ENV_MACHINE).0,
+            r"C:\Tools"
+        );
+        assert!(
+            scan(&reg, &windows_env, &present(FOLDERS))
+                .iter()
+                .all(|i| i.kind != Kind::DeadPathFolder)
+        );
+
+        // A program adds itself to the PATH afterwards; putting the backup back keeps it.
+        put_path(
+            &reg,
+            Hive::CurrentUser,
+            ENV_USER,
+            &format!(r"{user};C:\New"),
+        );
+        let backup = load_backup(&report.backup.expect("backup")).expect("load");
+        let results = restore(&reg, &backup, true);
+        assert!(results.iter().all(|(_, r)| r.is_ok()), "{results:?}");
+        assert_eq!(
+            path_text(&reg, Hive::CurrentUser, ENV_USER).0,
+            r#"C:\Here\bin;C:\Gone\bin\;%USERPROFILE%\Gone;"C:\Old Tool";Z:\Usb;relative\bin;;C:\Windows\Gone;C:\New"#
+        );
+        assert_eq!(
+            path_text(&reg, Hive::LocalMachine, ENV_MACHINE).0,
+            r"C:\Tools;C:\Removed\Program"
+        );
+        // Putting it back again writes nothing twice.
+        let before = path_text(&reg, Hive::CurrentUser, ENV_USER);
+        restore(&reg, &backup, true);
+        assert_eq!(path_text(&reg, Hive::CurrentUser, ENV_USER), before);
+    }
+
+    #[test]
+    fn forged_path_issues_a_folder_that_came_back_and_an_emptied_path_are_refused() {
+        let reg = with_paths();
+        let dir = TempDir::new();
+        let forged = |key: &str, name: &str, missing: &str| Issue {
+            kind: Kind::DeadPathFolder,
+            hive: Hive::CurrentUser,
+            view: View::Native,
+            key: key.to_string(),
+            name: Some(name.to_string()),
+            missing: missing.to_string(),
+        };
+        let issues = [
+            forged(RUN, PATH_NAME, r"C:\Gone\bin"),
+            forged(ENV_USER, "TEMP", r"C:\Gone\bin"),
+            forged(ENV_USER, PATH_NAME, r"%USERPROFILE%\Gone"),
+            forged(ENV_USER, PATH_NAME, r"C:\Here\bin"),
+        ];
+        let report = fix(&reg, &issues, &present(FOLDERS), dir.path(), UNIX_EPOCH);
+        assert!(
+            report.results.iter().all(Result::is_err),
+            "{:?}",
+            report.results
+        );
+        assert!(report.backup.is_none());
+
+        let only = FakeRegistry::default();
+        put_path(&only, Hive::CurrentUser, ENV_USER, r"C:\Gone\bin;");
+        let issues = scan(&only, &windows_env, &present(FOLDERS));
+        let report = fix(&only, &issues, &present(FOLDERS), dir.path(), UNIX_EPOCH);
+        assert!(
+            report.results.iter().all(Result::is_err),
+            "{:?}",
+            report.results
+        );
+        assert_eq!(
+            path_text(&only, Hive::CurrentUser, ENV_USER).0,
+            r"C:\Gone\bin;"
+        );
+    }
+
+    #[test]
+    fn a_saved_path_is_merged_in_order_without_duplicates() {
+        let v = |s: &str| -> Vec<String> { s.split(';').map(str::to_string).collect() };
+        assert_eq!(
+            merged_path(&v("A:\\a;C:\\b;C:\\c"), &v("A:\\a;C:\\c")),
+            v("A:\\a;C:\\b;C:\\c")
+        );
+        assert_eq!(
+            merged_path(&v("C:\\b;C:\\a"), &v("C:\\a;C:\\n")),
+            v("C:\\b;C:\\a;C:\\n")
+        );
+        assert_eq!(merged_path(&v("C:\\a\\"), &v("c:\\A")), v("c:\\A"));
+        assert_eq!(merged_path(&v("C:\\a;C:\\b"), &[]), v("C:\\a;C:\\b"));
     }
 }
