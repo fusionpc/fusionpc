@@ -99,6 +99,10 @@ pub struct Change {
     pub key: &'static str,
     pub name: &'static str,
     pub setting: Setting,
+    /// A value other settings and tools also set (`shared` in the file), like Windows Update's
+    /// install schedule: it alone never makes the tweak count as on, and switching off without
+    /// FusionPC's record of what was there leaves it in place.
+    pub shared: bool,
 }
 
 /// How much a tweak can cost the person, from least to most. Every tweak has one, chosen by a
@@ -250,6 +254,8 @@ struct FileChange {
     string: Option<String>,
     #[serde(default)]
     blank_icon: bool,
+    #[serde(default)]
+    shared: bool,
 }
 
 #[derive(Deserialize)]
@@ -347,6 +353,7 @@ pub fn from_json(text: &str) -> Result<TweakCatalog, String> {
                 key: leak(c.key.clone()),
                 name: leak(c.name.clone()),
                 setting,
+                shared: c.shared,
             });
         }
         let mut created_keys = Vec::new();
@@ -662,19 +669,24 @@ pub enum State {
 }
 
 pub fn state(reg: &dyn Registry, tweak: &Tweak) -> State {
-    let on = tweak
+    let set = |c: &&Change| {
+        reg.get(c.hive, View::Native, c.key, c.name)
+            .ok()
+            .flatten()
+            .is_some_and(|found| c.setting.matches(&found))
+    };
+    // A shared value may have been set by someone else, so only the tweak's own values say
+    // whether it is on at all.
+    let own = tweak
         .changes
         .iter()
-        .filter(|c| {
-            reg.get(c.hive, View::Native, c.key, c.name)
-                .ok()
-                .flatten()
-                .is_some_and(|found| c.setting.matches(&found))
-        })
+        .filter(|c| !c.shared)
+        .filter(set)
         .count();
-    match on {
-        0 => State::Off,
-        n if n == tweak.changes.len() => State::On,
+    let all = tweak.changes.iter().filter(set).count();
+    match (own, all) {
+        (0, _) => State::Off,
+        (_, n) if n == tweak.changes.len() => State::On,
         _ => State::Partly,
     }
 }
@@ -897,7 +909,8 @@ pub fn revert(reg: &dyn Registry, tweak: &Tweak, undo_dir: &Path) -> io::Result<
             }
         }
         None => {
-            for change in tweak.changes {
+            // Without a record, a shared value may not be FusionPC's: it stays.
+            for change in tweak.changes.iter().filter(|c| !c.shared) {
                 reg.delete_value(change.hive, View::Native, change.key, change.name)?;
             }
             // With no record of what was there, the keys the tweak declares it creates go too,
@@ -1216,6 +1229,37 @@ mod tests {
         }
         let no_ai = presets().iter().find(|p| p.id == "no-ai").expect("preset");
         assert!(no_ai.description.contains("personal Microsoft account"));
+    }
+
+    #[test]
+    fn a_schedule_fusionpc_did_not_set_neither_counts_as_on_nor_goes_on_switching_off() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let t = tweak("no-restart-while-signed-in");
+        let au = r"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU";
+        let schedule = || {
+            reg.get(Hive::LocalMachine, View::Native, au, "AUOptions")
+                .expect("get")
+                .and_then(|v| v.as_dword())
+        };
+        // The person's IT (or another tool) set the same schedule.
+        reg.set(
+            Hive::LocalMachine,
+            View::Native,
+            au,
+            "AUOptions",
+            &Value::dword(4),
+        )
+        .expect("set");
+        assert_eq!(state(&reg, t), State::Off);
+        revert(&reg, t, dir.path()).expect("nothing to switch off");
+        assert_eq!(schedule(), Some(4));
+        // Switched on and off by FusionPC, the record puts back what was there.
+        apply(&reg, t, dir.path()).expect("applied");
+        assert_eq!(state(&reg, t), State::On);
+        revert(&reg, t, dir.path()).expect("reverted");
+        assert_eq!(schedule(), Some(4));
+        assert_eq!(state(&reg, t), State::Off);
     }
 
     #[test]

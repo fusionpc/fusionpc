@@ -64,7 +64,8 @@
               "key": { "type": "string", "minLength": 1 },
               "name": { "type": "string", "description": "The value name; empty means the key's default value." },
               "dword": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
-              "string": { "type": "string" }
+              "string": { "type": "string" },
+              "shared": { "type": "boolean", "default": false, "description": "A value other settings and tools also set: alone it never makes the tweak count as on, and switching off without FusionPC's record of what was there leaves it in place." }
             },
             "oneOf": [{ "required": ["dword"] }, { "required": ["string"] }]
           }
