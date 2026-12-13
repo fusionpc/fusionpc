@@ -22,6 +22,11 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
   driver from your PC's maker is not replaced by an older one; big updates and security fixes can still bring
   one).
 
+### Fixed
+
+- **Ignite offers only the updates WinGet offers now.** An update made in a terminal, or found gone with
+  Check again on the Updates tab, stayed in Ignite's list until FusionPC was restarted.
+
 ## 0.2.0 (2026-12-06)
 
 ### Fixed
