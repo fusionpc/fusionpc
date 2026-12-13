@@ -18,6 +18,9 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 - **Windows AI:** Remove Recall (for everyone, so it cannot be switched on), and no AI model downloaded by Edge
   (several gigabytes; the one already downloaded is deleted). Turn off Copilot in Edge also stops Copilot
   reading pages for work and school accounts.
+- **Updates:** a notice when an update needs a restart, and no drivers with Windows' regular updates (so a
+  driver from your PC's maker is not replaced by an older one; big updates and security fixes can still bring
+  one).
 
 ## 0.2.0 (2026-12-06)
 
