@@ -398,18 +398,20 @@ fn keep_from(total: u64) -> u64 {
 /// A folder's entries with what the listing says of each. An entry that cannot be listed, or
 /// whose details cannot be read, is counted in `unreadable` so a total never looks whole when it
 /// is not.
-fn listed<E: ListedEntry>(
-    read: impl Iterator<Item = io::Result<E>>,
-    unreadable: &mut u64,
-) -> Vec<(E, fs::Metadata)> {
-    let mut out = Vec::new();
-    for item in read {
+/// The entries come one at a time, as the listing gives them, so a huge folder is never held.
+fn listed<'a, E: ListedEntry + 'a>(
+    read: impl Iterator<Item = io::Result<E>> + 'a,
+    unreadable: &'a mut u64,
+) -> impl Iterator<Item = (E, fs::Metadata)> + 'a {
+    read.filter_map(move |item| {
         match item.and_then(|item| item.details().map(|meta| (item, meta))) {
-            Ok(pair) => out.push(pair),
-            Err(_) => *unreadable += 1,
+            Ok(pair) => Some(pair),
+            Err(_) => {
+                *unreadable += 1;
+                None
+            }
         }
-    }
-    out
+    })
 }
 
 /// What [`listed`] needs of a folder entry; a trait so tests can make entries that fail.
@@ -440,7 +442,8 @@ fn walk(start: &Path, cancel: &AtomicBool, bytes_seen: &AtomicU64) -> (Tally, Ve
             tally.unreadable += 1;
             continue;
         };
-        for (item, meta) in listed(read, &mut tally.unreadable) {
+        let mut skipped = 0;
+        for (item, meta) in listed(read, &mut skipped) {
             // What the folder's listing already says: no file is opened, which makes the walk
             // several times faster, and a link is seen as a link, never followed.
             if is_link(&meta) {
@@ -467,6 +470,7 @@ fn walk(start: &Path, cancel: &AtomicBool, bytes_seen: &AtomicU64) -> (Tally, Ve
                 tally.add_file(item.path(), meta.len(), meta.modified().ok());
             }
         }
+        tally.unreadable += skipped;
     }
     // A folder comes after the one it is in, so going backwards adds each into its parent once
     // its own total is complete.
@@ -660,7 +664,6 @@ pub fn analyze(
     let bytes_seen = AtomicU64::new(0);
     let mut root_unreadable = 0;
     let children: Vec<(PathBuf, fs::Metadata)> = listed(read, &mut root_unreadable)
-        .into_iter()
         .filter(|(_, meta)| !is_link(meta))
         .map(|(item, meta)| (item.path(), meta))
         .collect();
@@ -832,8 +835,8 @@ mod tests {
             Ok(Fake(true)),
         ];
         let mut unreadable = 0;
-        let kept = listed(items.into_iter(), &mut unreadable);
-        assert_eq!(kept.len(), 2);
+        let kept = listed(items.into_iter(), &mut unreadable).count();
+        assert_eq!(kept, 2);
         assert_eq!(unreadable, 2);
     }
 
