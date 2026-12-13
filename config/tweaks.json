@@ -758,6 +758,7 @@
       "group": "Explorer",
       "risk": "cosmetic",
       "description": "Use the dark theme for Windows and apps.",
+      "needs_activation": true,
       "changes": [
         {
           "hive": "current_user",
@@ -780,6 +781,7 @@
       "risk": "cosmetic",
       "description": "Colour the taskbar and Start with your accent colour.",
       "note": "Needs dark mode to show.",
+      "needs_activation": true,
       "changes": [
         {
           "hive": "current_user",
