@@ -103,6 +103,16 @@ pub struct Change {
 
 /// How much a tweak can cost the person, from least to most. Every tweak has one, chosen by a
 /// person in `config/tweaks.json`, never guessed.
+/// What a change needs before it shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Finish {
+    /// Signing out and back in (or Explorer restarting).
+    SignOut,
+    /// Restarting the PC.
+    Restart,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Risk {
@@ -163,6 +173,8 @@ pub struct Tweak {
     /// A setting Windows locks until it is activated (Personalization): FusionPC never changes it
     /// on a Windows that is not, and asks Windows again each time it would.
     pub needs_activation: bool,
+    /// What it needs before it shows, when it does not show at once.
+    pub finish: Option<Finish>,
     /// Needs at least this Windows build.
     pub min_build: Option<u32>,
     /// Does not apply to builds after this one.
@@ -213,6 +225,7 @@ struct FileTweak {
     needs_admin: bool,
     #[serde(default)]
     needs_activation: bool,
+    finish: Option<Finish>,
     min_build: Option<u32>,
     max_build: Option<u32>,
     #[serde(default)]
@@ -364,6 +377,7 @@ pub fn from_json(text: &str) -> Result<TweakCatalog, String> {
             changes: Box::leak(changes.into_boxed_slice()),
             needs_admin: t.needs_admin,
             needs_activation: t.needs_activation,
+            finish: t.finish,
             min_build: t.min_build,
             max_build: t.max_build,
             created_keys: Box::leak(created_keys.into_boxed_slice()),
@@ -1262,6 +1276,26 @@ mod tests {
         ACTIVATED.with(|a| a.set(true));
         assert_eq!(back.done, ["dark-mode"], "switching off is never stopped");
         assert_eq!(state(&reg, tweak("dark-mode")), State::Off);
+    }
+
+    #[test]
+    fn what_a_change_needs_before_it_shows_matches_its_note() {
+        for t in all() {
+            let note = t
+                .note
+                .unwrap_or_default()
+                .to_lowercase()
+                .replace("signing out", "sign out");
+            match t.finish {
+                Some(Finish::SignOut) => assert!(note.contains("sign out"), "{}", t.id),
+                Some(Finish::Restart) => assert!(note.contains("restart"), "{}", t.id),
+                None => assert!(
+                    !note.contains("sign out") && !note.contains("takes effect after"),
+                    "{}: its note says it needs a sign-out or a restart; say which in finish",
+                    t.id
+                ),
+            }
+        }
     }
 
     #[test]

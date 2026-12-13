@@ -1470,7 +1470,7 @@ A preset is only a named list of the optimizations above, previewed before it is
 Fewer tips, suggestions, ads and prompts. Nothing is turned off that you would miss.
 
 - **Id:** `quieter-windows`
-- **Contains:** No tips, suggestions and ads; Turn off the advertising ID; Search only your PC from Start; No tailored experiences; No feedback prompts; No Get even more out of Windows screens; No promoted apps installed for you; No account reminders in Start and Settings; No Microsoft Store suggestions in search; No suggested apps when sharing; No OneDrive offers in File Explorer
+- **Contains:** No tips, suggestions and ads; Turn off the advertising ID; Search only your PC from Start; No tailored experiences; No feedback prompts; No Get even more out of Windows screens; No promoted apps installed for you; No account reminders in Start and Settings; No Microsoft Store suggestions in search; No suggested apps when sharing; No OneDrive offers in File Explorer; No flashing taskbar buttons
 
 ### Faster desktop
 
@@ -1488,10 +1488,10 @@ Less tracking and fewer diagnostics sent to Microsoft, plus no web results in St
 
 ### Tidy Explorer
 
-File extensions shown, Explorer opens to This PC with the full path in the title, and no recent-files lists.
+File extensions shown, Explorer opens to This PC with the full path in the title, drive letters first, empty drives shown, and no recent-files lists.
 
 - **Id:** `tidy-explorer`
-- **Contains:** Show file extensions; Open File Explorer to This PC; Show the full path in the title bar; Do not show recent and frequent files
+- **Contains:** Show file extensions; Open File Explorer to This PC; Show the full path in the title bar; Do not show recent and frequent files; Drive letters before drive names; Show empty drives
 
 ### No AI
 
@@ -1499,4 +1499,11 @@ Recall, Click to Do, Copilot (in Windows and Edge), and the AI in Paint and Note
 
 - **Id:** `no-ai`
 - **Contains:** Recall does not save snapshots; Turn off Click to Do; Turn off Copilot in Windows; Hide the Copilot button; Turn off Copilot in Edge; Turn off AI in Paint; Turn off AI in Notepad
+
+### Gaming
+
+Game Mode and hardware-accelerated GPU scheduling on, no background game recording, and the controller's Xbox button does not open Game Bar.
+
+- **Id:** `gaming`
+- **Contains:** Game Mode on; Hardware-accelerated GPU scheduling; Turn off background game recording; Controller button does not open Game Bar
 
