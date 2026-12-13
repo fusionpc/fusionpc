@@ -838,10 +838,18 @@ fn announce_path_change() {
 /// today's entries, with each saved entry that is missing now inserted after the saved entry
 /// before it, so entries added since stay and nothing is written twice.
 fn merged_path(saved: &[String], now: &[String]) -> Vec<String> {
-    let same = |a: &str, b: &str| match (path_folder(a), path_folder(b)) {
-        (Some(x), Some(y)) => x.eq_ignore_ascii_case(&y),
-        _ => a.trim().eq_ignore_ascii_case(b.trim()),
+    // Only to tell entries apart: without quotes or a closing backslash, ignoring case. An entry
+    // the scan never judges (a short name, `..`) is still compared this way.
+    let plain = |entry: &str| {
+        let entry = entry.trim();
+        let entry = entry
+            .strip_prefix('"')
+            .and_then(|e| e.strip_suffix('"'))
+            .unwrap_or(entry)
+            .trim();
+        entry.trim_end_matches(['\\', '/']).to_lowercase()
     };
+    let same = |a: &str, b: &str| plain(a) == plain(b);
     let mut out: Vec<String> = now.to_vec();
     let mut at = 0;
     for entry in saved.iter().filter(|e| !e.trim().is_empty()) {
@@ -1593,7 +1601,14 @@ pub fn mark_restored(backup: &Path, now: SystemTime) -> io::Result<()> {
     let note = restored_note(backup);
     // The backup folder can be written by the signed-in user: whatever is at the note's place,
     // a link included, is removed without being followed, and the note is made new.
-    if fs::symlink_metadata(&note).is_ok() {
+    if let Ok(meta) = fs::symlink_metadata(&note) {
+        // A real folder there is someone's: refused rather than deleted.
+        if meta.is_dir() && !crate::paths::is_link(&meta) {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "a folder has the put-back note's name",
+            ));
+        }
         crate::delete::delete_path(&note, &std::sync::atomic::AtomicBool::new(false))?;
     }
     let mut file = fs::OpenOptions::new()
@@ -3005,6 +3020,14 @@ mod tests {
         );
         assert_eq!(merged_path(&v("C:\\a\\"), &v("c:\\A")), v("c:\\A"));
         assert_eq!(merged_path(&v("C:\\a;C:\\b"), &[]), v("C:\\a;C:\\b"));
+        // Spellings the scan never judges still match themselves.
+        assert_eq!(
+            merged_path(
+                &v(r#"C:\Tools~1\bin\;"C:\x\..\y""#),
+                &v(r"C:\Tools~1\bin;C:\x\..\y")
+            ),
+            v(r"C:\Tools~1\bin;C:\x\..\y")
+        );
         // An entry written twice: what followed each copy is put back after that copy.
         assert_eq!(
             merged_path(&v("C:\\a;C:\\b;C:\\a;C:\\c"), &v("C:\\a;C:\\a")),
@@ -3087,5 +3110,11 @@ mod tests {
         mark_restored(&backup, UNIX_EPOCH + Duration::from_secs(5)).expect("noted");
         assert_eq!(fs::read_to_string(&target).expect("read"), "keep me");
         assert_eq!(restored_at(&backup), Some(5));
+
+        // A folder with the note's name is left whole.
+        let other = dir.path().join("registry-2.json");
+        dir.write("registry-2.restored/kept.txt", 3);
+        assert!(mark_restored(&other, UNIX_EPOCH).is_err());
+        assert!(dir.path().join("registry-2.restored/kept.txt").exists());
     }
 }
