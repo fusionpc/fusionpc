@@ -331,6 +331,17 @@ pub fn prompt_lines(bundle: &Bundle, prompt: &Prompt) -> (String, Vec<String>) {
             .map(|tweak| tweak.name)
             .collect()
     };
+    // A moderate optimization stops something some people use; its note says what. Said before
+    // switching on, as the Optimizations page says it beside the switch.
+    if prompt.action == Action::Apply {
+        for tweak in prompt.plan.change.iter().filter_map(|id| tweaks::find(id)) {
+            if tweak.risk == tweaks::Risk::Moderate
+                && let Some(note) = tweak.note
+            {
+                lines.push(format!("{}: {note}", tweak.name));
+            }
+        }
+    }
     let restart = needing(Finish::Restart);
     if !restart.is_empty() {
         lines.push(format!(
@@ -591,6 +602,33 @@ mod tests {
         );
         assert_eq!(verb(&bundle("defaults"), Action::Undo), "Restore");
         assert_eq!(verb(&privacy, Action::Undo), "Undo");
+    }
+
+    #[test]
+    fn switching_a_bundle_on_says_first_what_stops_working() {
+        let reg = Memory::default();
+        let gaming = bundle("gaming");
+        let apply = Prompt {
+            bundle: 0,
+            action: Action::Apply,
+            plan: plan(&gaming, Action::Apply, &reg, Some(26_200), true),
+        };
+        let recording = tweaks::find("no-game-recording").expect("tweak");
+        let said = format!("{}: {}", recording.name, recording.note.expect("note"));
+        assert!(prompt_lines(&gaming, &apply).1.contains(&said));
+        // Safe ones add nothing, and undoing says nothing of the kind.
+        let mode = tweaks::find("game-mode-on").expect("tweak");
+        assert!(
+            !prompt_lines(&gaming, &apply)
+                .1
+                .iter()
+                .any(|l| l.starts_with(&format!("{}:", mode.name)))
+        );
+        let undo = Prompt {
+            action: Action::Undo,
+            ..apply
+        };
+        assert!(!prompt_lines(&gaming, &undo).1.contains(&said));
     }
 
     #[test]
