@@ -88,6 +88,12 @@ pub fn with_backup_rights<T>(work: impl FnOnce() -> T) -> io::Result<T> {
     imp::with_backup_rights(work)
 }
 
+/// Marks a file offline, as a cloud provider marks a file it keeps only online, so code that
+/// must never read such a file (reading would download it) can be tested without a provider.
+pub fn mark_offline(path: &Path) -> io::Result<()> {
+    imp::mark_offline(path)
+}
+
 #[cfg(windows)]
 mod imp {
     use super::Event;
@@ -121,6 +127,23 @@ mod imp {
         OPEN_EXISTING, ReOpenFile, SYNCHRONIZE, SetFileInformationByHandle,
     };
     use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
+
+    pub fn mark_offline(path: &Path) -> io::Result<()> {
+        use windows_sys::Win32::Storage::FileSystem::{
+            GetFileAttributesW, INVALID_FILE_ATTRIBUTES, SetFileAttributesW,
+        };
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        // SAFETY: `wide` is a zero-terminated UTF-16 path that outlives the call.
+        let now = unsafe { GetFileAttributesW(wide.as_ptr()) };
+        if now == INVALID_FILE_ATTRIBUTES {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: as above; only attributes a program may set are passed.
+        if unsafe { SetFileAttributesW(wide.as_ptr(), now | FILE_ATTRIBUTE_OFFLINE) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
 
     /// A folder: listed, then removed once empty. Nobody may rename or remove it meanwhile.
     const FOLDER_ACCESS: u32 = DELETE | FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE;
@@ -681,6 +704,13 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use super::Event;
+
+    pub fn mark_offline(_path: &Path) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "only on Windows",
+        ))
+    }
 
     pub fn storage(_path: &Path) -> io::Result<super::Storage> {
         Err(io::Error::new(

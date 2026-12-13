@@ -49,17 +49,11 @@ impl Drop for TempDir {
     }
 }
 
-// Test-only: marks a file offline, as a cloud file kept only online is marked (`attrib +O`), so
-// code that must not read such a file can be tested without a cloud provider.
+// Test-only: marks a file offline, as a cloud file kept only online is marked, so code that must
+// not read such a file can be tested without a cloud provider.
 #[cfg(windows)]
-#[allow(clippy::disallowed_methods)]
 pub fn mark_offline(file: &Path) {
-    let status = std::process::Command::new("attrib")
-        .arg("+O")
-        .arg(file)
-        .output()
-        .expect("run attrib");
-    assert!(status.status.success(), "attrib failed: {status:?}");
+    fusionpc_win::delete::mark_offline(file).expect("marked offline");
     let meta = std::fs::metadata(file).expect("metadata");
     assert!(
         crate::paths::is_cloud_placeholder(&meta),
