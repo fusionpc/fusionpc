@@ -153,13 +153,13 @@ pub fn answers(reply: &[u8], id: u16) -> bool {
 }
 
 /// Times `server` with `ask` (send a question, return the reply). Read-only.
-pub fn time_server(server: std::net::IpAddr, ask: &Ask, first_id: u16) -> Option<u32> {
+pub fn time_server(server: std::net::SocketAddr, ask: &Ask, first_id: u16) -> Option<u32> {
     let mut times: Vec<u32> = Vec::new();
     for try_number in 0..TRIES {
         let id = first_id.wrapping_add(u16::try_from(try_number).unwrap_or(0));
         let packet = question(id, TEST_NAME);
         let started = std::time::Instant::now();
-        if let Ok(reply) = ask(std::net::SocketAddr::new(server, 53), &packet)
+        if let Ok(reply) = ask(server, &packet)
             && answers(&reply, id)
         {
             times.push(u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX));
@@ -169,27 +169,33 @@ pub fn time_server(server: std::net::IpAddr, ask: &Ask, first_id: u16) -> Option
     times.get(times.len() / 2).copied()
 }
 
-/// Times what the PC asks now (its first server, unless that is one of the providers) and each
-/// provider's first IPv4 server. Sends a few lookups to each; changes nothing.
-pub fn speed_test(now: &[std::net::IpAddr], ask: &Ask, first_id: u16) -> Vec<Timing> {
-    let mut list: Vec<(String, std::net::IpAddr)> = Vec::new();
-    if let Some(server) = now.first() {
-        let text = server.to_string();
-        let known = PROVIDERS.iter().any(|p| {
-            p.ipv4
-                .split(',')
-                .chain(p.ipv6.split(','))
-                .any(|ip| ip == text)
-        });
-        if !known {
-            list.push((format!("Now ({text})"), *server));
-        }
-    }
+/// Times what the PC asks now (its first server) and each provider's first IPv4 server, the
+/// first left out when it is one of those. Sends a few lookups to each; changes nothing.
+pub fn speed_test(now: &[std::net::SocketAddr], ask: &Ask, first_id: u16) -> Vec<Timing> {
+    let mut providers: Vec<(String, std::net::SocketAddr)> = Vec::new();
     for provider in PROVIDERS {
-        if let Some(Ok(ip)) = provider.ipv4.split(',').next().map(str::parse) {
-            list.push((provider.name.to_string(), ip));
+        if let Some(Ok(ip)) = provider
+            .ipv4
+            .split(',')
+            .next()
+            .map(str::parse::<std::net::IpAddr>)
+        {
+            providers.push((provider.name.to_string(), std::net::SocketAddr::new(ip, 53)));
         }
     }
+    let mut list: Vec<(String, std::net::SocketAddr)> = Vec::new();
+    if let Some(server) = now.first()
+        && !providers.iter().any(|(_, asked)| asked == server)
+    {
+        let shown = match server {
+            std::net::SocketAddr::V6(v6) if v6.scope_id() != 0 => {
+                format!("{}%{}", v6.ip(), v6.scope_id())
+            }
+            other => other.ip().to_string(),
+        };
+        list.push((format!("Now ({shown})"), *server));
+    }
+    list.extend(providers);
     list.into_iter()
         .enumerate()
         .map(|(n, (name, server))| Timing {
@@ -199,7 +205,7 @@ pub fn speed_test(now: &[std::net::IpAddr], ask: &Ask, first_id: u16) -> Vec<Tim
                 first_id.wrapping_add(u16::try_from(n * TRIES).unwrap_or(0)),
             ),
             name,
-            server,
+            server: server.ip(),
         })
         .collect()
 }
@@ -213,17 +219,42 @@ pub fn ask_udp(server: std::net::SocketAddr, packet: &[u8]) -> io::Result<Vec<u8
         "[::]:0"
     };
     let socket = std::net::UdpSocket::bind(local)?;
-    socket.set_read_timeout(Some(WAIT))?;
     socket.send_to(packet, server)?;
     let deadline = std::time::Instant::now() + WAIT;
     let mut buffer = [0_u8; 512];
+    wait_for_reply(
+        server,
+        packet,
+        deadline,
+        &std::time::Instant::now,
+        &mut |left| {
+            socket.set_read_timeout(Some(left))?;
+            let (size, from) = socket.recv_from(&mut buffer)?;
+            Ok((buffer.get(..size).unwrap_or_default().to_vec(), from))
+        },
+    )
+}
+
+/// Receives until the reply from `server` to `packet` comes, each wait no longer than what is
+/// left before `deadline`; a reply after it does not count.
+fn wait_for_reply(
+    server: std::net::SocketAddr,
+    packet: &[u8],
+    deadline: std::time::Instant,
+    now: &dyn Fn() -> std::time::Instant,
+    receive: &mut dyn FnMut(std::time::Duration) -> io::Result<(Vec<u8>, std::net::SocketAddr)>,
+) -> io::Result<Vec<u8>> {
     loop {
-        let (size, from) = socket.recv_from(&mut buffer)?;
-        if from == server && buffer.get(..2) == packet.get(..2) {
-            return Ok(buffer.get(..size).unwrap_or_default().to_vec());
-        }
-        if std::time::Instant::now() >= deadline {
+        let left = deadline.saturating_duration_since(now());
+        if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
+        }
+        let (reply, from) = receive(left)?;
+        if now() > deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        if from == server && reply.get(..2) == packet.get(..2) {
+            return Ok(reply);
         }
     }
 }
@@ -461,7 +492,7 @@ mod tests {
 
     #[test]
     fn each_resolver_is_timed_and_what_the_pc_uses_now_comes_first_unless_it_is_a_provider() {
-        let router: std::net::IpAddr = "192.168.1.1".parse().expect("ip");
+        let router: std::net::SocketAddr = "192.168.1.1:53".parse().expect("ip");
         let silent = |_: std::net::SocketAddr, _: &[u8]| -> io::Result<Vec<u8>> {
             Err(io::ErrorKind::TimedOut.into())
         };
@@ -477,8 +508,24 @@ mod tests {
             ]
         );
         assert!(timed.iter().all(|t| t.ms.is_some()));
-        let on_quad9 = speed_test(&["9.9.9.9".parse().expect("ip")], &answering, 1);
+        let on_quad9 = speed_test(&["9.9.9.9:53".parse().expect("ip")], &answering, 1);
         assert_eq!(on_quad9.len(), PROVIDERS.len());
+        // Another address of a provider is not the one timed, so it is timed on its own.
+        for other in ["1.0.0.1:53", "[2606:4700:4700::1111]:53"] {
+            let timed = speed_test(&[other.parse().expect("ip")], &answering, 1);
+            assert_eq!(timed.len(), PROVIDERS.len() + 1, "{other}");
+        }
+        // A link-local server is asked with its scope, and shown with it.
+        let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let log = std::rc::Rc::clone(&asked);
+        let recording = move |to: std::net::SocketAddr, packet: &[u8]| {
+            log.borrow_mut().push(to);
+            answering(to, packet)
+        };
+        let scoped: std::net::SocketAddr = "[fe80::1%12]:53".parse().expect("ip");
+        let timed = speed_test(&[scoped], &recording, 1);
+        assert_eq!(timed[0].name, "Now (fe80::1%12)");
+        assert_eq!(asked.borrow()[0], scoped);
         assert!(
             speed_test(&[router], &silent, 1)
                 .iter()
@@ -490,6 +537,38 @@ mod tests {
                 .iter()
                 .all(|t| t.ms.is_some())
         );
+    }
+
+    #[test]
+    fn each_wait_ends_at_the_deadline_and_a_late_reply_does_not_count() {
+        use std::cell::Cell;
+        use std::time::{Duration, Instant};
+        let server: std::net::SocketAddr = "9.9.9.9:53".parse().expect("ip");
+        let packet = question(42, TEST_NAME);
+        let mut right = packet.clone();
+        right[2] |= 0x80;
+        let mut wrong = right.clone();
+        wrong[1] ^= 1;
+        let start = Instant::now();
+        let deadline = start + WAIT;
+        // Replies arrive at these times after the question; each wait asked for is noted.
+        let run = |arrivals: &[(u64, Vec<u8>)]| {
+            let clock = Cell::new(start);
+            let waits = std::cell::RefCell::new(Vec::new());
+            let mut next = arrivals.iter();
+            let result = wait_for_reply(server, &packet, deadline, &|| clock.get(), &mut |left| {
+                waits.borrow_mut().push(left);
+                let (at, reply) = next.next().ok_or(io::ErrorKind::TimedOut)?;
+                clock.set(start + Duration::from_millis(*at));
+                Ok((reply.clone(), server))
+            });
+            (result, waits.into_inner())
+        };
+        let (late, waits) = run(&[(1500, wrong.clone()), (2500, right.clone())]);
+        assert!(late.is_err(), "a reply after two seconds is too late");
+        assert_eq!(waits, [WAIT, Duration::from_millis(500)]);
+        let (timely, _) = run(&[(1500, wrong), (1900, right.clone())]);
+        assert_eq!(timely.expect("answered"), right);
     }
 
     #[test]

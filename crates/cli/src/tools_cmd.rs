@@ -3181,12 +3181,7 @@ pub fn dns(words: &[String]) -> Result<(), String> {
     }
     if words == ["speed"] {
         let timings = dns::speed_test_here().map_err(|e| e.to_string())?;
-        for timing in &timings {
-            match timing.ms {
-                Some(ms) => println!("{}: {ms} ms", timing.name),
-                None => println!("{}: no answer", timing.name),
-            }
-        }
+        println!("{}", dns::speed_line(&timings));
         println!("{}", dns::SPEED_NOTE);
         return Ok(());
     }
