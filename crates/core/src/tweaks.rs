@@ -1170,6 +1170,31 @@ mod tests {
     }
 
     #[test]
+    fn an_edge_policy_that_skips_personal_accounts_says_so() {
+        // Microsoft's policy pages: "Applies to a profile that is signed in with a Microsoft
+        // account: No". Such a switch can read On while that profile still has the feature.
+        const SKIP_PERSONAL: [&str; 5] = [
+            "AIGenThemesEnabled",
+            "BuiltInAIAPIsEnabled",
+            "EdgeHistoryAISearchEnabled",
+            "HubsSidebarEnabled",
+            "CopilotPageContext",
+        ];
+        for t in all() {
+            if t.changes.iter().any(|c| SKIP_PERSONAL.contains(&c.name)) {
+                assert!(
+                    t.note
+                        .is_some_and(|n| n.contains("personal Microsoft account")),
+                    "{}: the note must say Edge ignores it there",
+                    t.id
+                );
+            }
+        }
+        let no_ai = presets().iter().find(|p| p.id == "no-ai").expect("preset");
+        assert!(no_ai.description.contains("personal Microsoft account"));
+    }
+
+    #[test]
     fn no_two_tweaks_change_the_same_value() {
         // Registry names ignore case. Two owners of one value undo each other: switching both
         // off in turn could leave the first one's value behind.

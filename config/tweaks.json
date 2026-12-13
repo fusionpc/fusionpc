@@ -1105,7 +1105,7 @@
       "group": "AI",
       "risk": "moderate",
       "description": "Stop Microsoft Edge from downloading its AI model, which takes several gigabytes, and delete the one already downloaded. Websites can no longer use Edge's built-in AI to write or summarize, and Edge's history search finds exact words only.",
-      "note": "For everyone on this PC. Needs administrator rights, because Windows protects policy settings. Restart Edge to see a change.",
+      "note": "The model is stopped for every profile. Microsoft says the website AI and history search settings are ignored in a profile signed in with a personal Microsoft account. Needs administrator rights, because Windows protects policy settings. Restart Edge to see a change.",
       "needs_admin": true,
       "changes": [
         {
@@ -1134,7 +1134,7 @@
       "group": "AI",
       "risk": "safe",
       "description": "Take away Microsoft Edge's option to make a browser theme with AI. Themes you already use and Edge's other themes stay.",
-      "note": "For everyone on this PC. Needs administrator rights, because Windows protects policy settings. Restart Edge to see a change.",
+      "note": "Microsoft says Edge ignores this setting in a profile signed in with a personal Microsoft account; it works in other profiles. Needs administrator rights, because Windows protects policy settings. Restart Edge to see a change.",
       "needs_admin": true,
       "changes": [
         {
@@ -1230,7 +1230,7 @@
       "group": "AI",
       "risk": "moderate",
       "description": "Copilot in Microsoft Edge can no longer read the page you are on, also with a work or school account, and Edge's sidebar is hidden.",
-      "note": "Edge still shows its Copilot button: Windows offers no setting to hide it for a personal account, but Edge's own settings can (search them for Copilot). Restart Edge to see a change. Needs administrator rights, because Windows protects policy settings.",
+      "note": "Edge still shows its Copilot button: Windows offers no setting to hide it for a personal account, but Edge's own settings can (search them for Copilot). Microsoft says Edge ignores this setting in a profile signed in with a personal Microsoft account; it works in other profiles. Restart Edge to see a change. Needs administrator rights, because Windows protects policy settings.",
       "needs_admin": true,
       "changes": [
         {
@@ -2496,7 +2496,7 @@
     {
       "id": "no-ai",
       "name": "No AI",
-      "description": "Recall, Click to Do, Copilot in Windows, Copilot reading pages in Edge, Edge's AI-made themes, and the AI in Paint and Notepad, all off.",
+      "description": "Recall, Click to Do, Copilot in Windows, Copilot reading pages in Edge, Edge's AI-made themes, and the AI in Paint and Notepad, all off. Edge ignores its two in a profile signed in with a personal Microsoft account.",
       "tweaks": [
         "no-recall-snapshots",
         "no-click-to-do",

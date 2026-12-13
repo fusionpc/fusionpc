@@ -1293,7 +1293,7 @@ Stop Microsoft Edge from downloading its AI model, which takes several gigabytes
 - **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
-- **Good to know:** For everyone on this PC. Needs administrator rights, because Windows protects policy settings. Restart Edge to see a change.
+- **Good to know:** The model is stopped for every profile. Microsoft says the website AI and history search settings are ignored in a profile signed in with a personal Microsoft account. Needs administrator rights, because Windows protects policy settings. Restart Edge to see a change.
 - **Registry values it sets:**
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge` → `GenAILocalFoundationalModelSettings` = 1 (number)
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge` → `EdgeHistoryAISearchEnabled` = 0 (number)
@@ -1307,7 +1307,7 @@ Take away Microsoft Edge's option to make a browser theme with AI. Themes you al
 - **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
-- **Good to know:** For everyone on this PC. Needs administrator rights, because Windows protects policy settings. Restart Edge to see a change.
+- **Good to know:** Microsoft says Edge ignores this setting in a profile signed in with a personal Microsoft account; it works in other profiles. Needs administrator rights, because Windows protects policy settings. Restart Edge to see a change.
 - **Registry values it sets:**
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge` → `AIGenThemesEnabled` = 0 (number)
 
@@ -1367,7 +1367,7 @@ Copilot in Microsoft Edge can no longer read the page you are on, also with a wo
 - **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
-- **Good to know:** Edge still shows its Copilot button: Windows offers no setting to hide it for a personal account, but Edge's own settings can (search them for Copilot). Restart Edge to see a change. Needs administrator rights, because Windows protects policy settings.
+- **Good to know:** Edge still shows its Copilot button: Windows offers no setting to hide it for a personal account, but Edge's own settings can (search them for Copilot). Microsoft says Edge ignores this setting in a profile signed in with a personal Microsoft account; it works in other profiles. Restart Edge to see a change. Needs administrator rights, because Windows protects policy settings.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `HubsSidebarEnabled` = 0 (number)
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `CopilotPageContext` = 0 (number)
@@ -1508,7 +1508,7 @@ File extensions shown, Explorer opens to This PC with the full path in the title
 
 ### No AI
 
-Recall, Click to Do, Copilot in Windows, Copilot reading pages in Edge, Edge's AI-made themes, and the AI in Paint and Notepad, all off.
+Recall, Click to Do, Copilot in Windows, Copilot reading pages in Edge, Edge's AI-made themes, and the AI in Paint and Notepad, all off. Edge ignores its two in a profile signed in with a personal Microsoft account.
 
 - **Id:** `no-ai`
 - **Contains:** Recall does not save snapshots; Turn off Click to Do; Turn off Copilot in Windows; Hide the Copilot button; Copilot in Edge stops reading your pages; No AI-made themes in Edge; Turn off AI in Paint; Turn off AI in Notepad

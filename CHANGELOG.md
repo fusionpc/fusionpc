@@ -43,6 +43,9 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 - **Copilot in Edge says what it does.** Since Edge 141, Windows has no setting that hides Edge's Copilot button
   for a personal account, so the optimization is now called Copilot in Edge stops reading your pages, and its
   note says how to hide the button in Edge's own settings.
+- **Edge's AI settings say where they work.** Microsoft documents that Edge ignores the theme, website AI,
+  history search, sidebar and page-reading settings in a profile signed in with a personal Microsoft account;
+  their notes and the No AI bundle now say so. The AI model download stops for every profile.
 
 ## 0.2.0 (2026-12-06)
 
