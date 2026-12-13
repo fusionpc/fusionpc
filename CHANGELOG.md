@@ -23,6 +23,8 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
   one).
 - **Taskbar and clipboard:** no flashing taskbar buttons, smaller taskbar buttons, and clipboard history
   (Windows key + V).
+- **File Explorer:** drive letters before drive names, show empty drives (card readers), and reopen folder
+  windows at sign-in.
 
 ### Fixed
 
