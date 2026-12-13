@@ -29,6 +29,8 @@ pub struct RegState {
     pub issues: Option<Vec<(Issue, bool)>>,
     pub asking: bool,
     pub backups: Vec<(PathBuf, u64)>,
+    /// When each backup that was put back was put back (Unix seconds).
+    pub put_back: Vec<(PathBuf, u64)>,
     /// The backup whose "Yes" is showing, and for what.
     pub backup_asking: Option<(PathBuf, BackupAction)>,
     /// What putting the asked-about backup back would write, for its question.
@@ -45,6 +47,7 @@ impl Default for RegState {
             issues: None,
             asking: false,
             backups: Vec::new(),
+            put_back: Vec::new(),
             backup_asking: None,
             restore_preview: Vec::new(),
             ignored: 0,
@@ -67,6 +70,11 @@ pub fn refresh_saved(state: &mut RegState) {
         .as_deref()
         .map(regclean::list_all_backups)
         .unwrap_or_default();
+    state.put_back = state
+        .backups
+        .iter()
+        .filter_map(|(path, _)| Some((path.clone(), regclean::restored_at(path)?)))
+        .collect();
     state.ignored = dir
         .map(|d| regclean::load_ignored(&regclean::ignore_path(&d)).map_or(0, |ids| ids.len()))
         .unwrap_or(0);
@@ -189,17 +197,46 @@ pub fn restore(backup: &Path) -> Result<String, String> {
         &loaded,
         regclean::is_protected_backup(backup),
     );
-    let failed = results.iter().filter(|(_, r)| r.is_err()).count();
-    if failed > 0 {
-        Err(format!(
-            "{} could not be put back.",
-            count(failed, "entry", "entries")
-        ))
-    } else {
-        Ok(format!(
-            "Put back {}.",
-            count(results.len(), "entry", "entries")
-        ))
+    let note = restored_note(&results);
+    if note.is_ok() {
+        // Only for the backup's row; the registry is back whatever happens to the note.
+        let _ = regclean::mark_restored(backup, std::time::SystemTime::now());
+    }
+    note
+}
+
+/// What putting a backup back did, in words: everything is back, or which values are not.
+pub fn restored_note(results: &[(String, std::io::Result<()>)]) -> Result<String, String> {
+    let failed: Vec<String> = results
+        .iter()
+        .filter_map(|(what, r)| r.as_ref().err().map(|e| format!("{what} ({e})")))
+        .collect();
+    match (results.len(), failed.len()) {
+        (_, 0) if results.len() == 1 => Ok("The entry in this backup is back in place.".into()),
+        (n, 0) => Ok(format!("All {n} entries in this backup are back in place.")),
+        (n, f) => Err(format!(
+            "{f} of {n} could not be put back: {}.",
+            failed.join("; ")
+        )),
+    }
+}
+
+/// The second line of a backup's row: when it was put back, if it was, then its file name.
+pub fn backup_subtitle(path: &Path, put_back: Option<u64>, now: u64, offset: i64) -> String {
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    match put_back {
+        Some(at) => {
+            let when = crate::lastignition::when(at, now, offset);
+            let mut chars = when.chars();
+            let when = match chars.next() {
+                Some(first) => format!("{}{}", first.to_lowercase(), chars.as_str()),
+                None => when,
+            };
+            format!("Put back {when} \u{b7} {name}")
+        }
+        None => name,
     }
 }
 
@@ -263,7 +300,8 @@ pub fn shown_missing(issue: &Issue) -> String {
 /// path is in the hover text).
 pub fn short_missing(issue: &Issue) -> String {
     match issue.kind {
-        Kind::EmptyKey | Kind::LeftoverKey => shown_missing(issue),
+        // A folder's last part ("bin") says nothing; the whole folder does.
+        Kind::EmptyKey | Kind::LeftoverKey | Kind::DeadPathFolder => shown_missing(issue),
         _ => issue
             .missing
             .rsplit(['\\', '/'])
@@ -426,6 +464,45 @@ mod tests {
             "Removed 1 entry. A backup was saved first; it is listed below."
         );
         assert_eq!(done.problems, [r"C:\gone.exe: the file is back"]);
+    }
+
+    #[test]
+    fn putting_back_says_plainly_whether_everything_is_back() {
+        let ok = || Ok(());
+        let bad = || Err(std::io::Error::other("access denied"));
+        assert_eq!(
+            restored_note(&[("HKCU\\Environment\\Path".into(), ok())]),
+            Ok("The entry in this backup is back in place.".to_string())
+        );
+        assert_eq!(
+            restored_note(&[("a".into(), ok()), ("b".into(), ok())]),
+            Ok("All 2 entries in this backup are back in place.".to_string())
+        );
+        assert_eq!(
+            restored_note(&[("a".into(), ok()), ("HKLM\\X".into(), bad())]),
+            Err("1 of 2 could not be put back: HKLM\\X (access denied).".to_string())
+        );
+    }
+
+    #[test]
+    fn a_backup_that_was_put_back_says_when() {
+        let path = PathBuf::from(r"C:\b\registry-100.json");
+        assert_eq!(backup_subtitle(&path, None, 0, 0), "registry-100.json");
+        let day = 86_400;
+        let said = backup_subtitle(
+            &path,
+            Some(day * 10 + 3_600 * 20 + 7 * 60),
+            day * 10 + 3_600 * 21,
+            0,
+        );
+        assert_eq!(said, "Put back today at 20:07 \u{b7} registry-100.json");
+    }
+
+    #[test]
+    fn a_dead_path_folder_is_named_whole() {
+        let mut i = issue(Kind::DeadPathFolder, Hive::CurrentUser);
+        i.missing = r"C:\FusionPCTest\bin".into();
+        assert_eq!(short_missing(&i), r"C:\FusionPCTest\bin");
     }
 
     #[test]

@@ -1549,6 +1549,27 @@ pub fn without_ignored(issues: Vec<Issue>, ignored: &[String]) -> Vec<Issue> {
 // ----- deleting old backups -----
 
 /// Deletes one saved backup file. Only files `list_backups` would list in `dir` qualify.
+/// The note that `backup` was put back: `registry-<time>.restored` beside it, holding when (Unix
+/// seconds). It is not a backup, so [`list_backups`] passes over it.
+pub fn restored_note(backup: &Path) -> PathBuf {
+    backup.with_extension("restored")
+}
+
+/// Notes that `backup` was put back at `now`, replacing an earlier note.
+pub fn mark_restored(backup: &Path, now: SystemTime) -> io::Result<()> {
+    let seconds = now.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    fs::write(restored_note(backup), seconds.to_string())
+}
+
+/// When `backup` was last put back, if it was and the note can be read.
+pub fn restored_at(backup: &Path) -> Option<u64> {
+    fs::read_to_string(restored_note(backup))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
 pub fn delete_backup(dir: &Path, backup: &Path) -> io::Result<()> {
     let listed = list_backups(dir);
     let wanted = backup.to_string_lossy().to_lowercase();
@@ -1563,6 +1584,11 @@ pub fn delete_backup(dir: &Path, backup: &Path) -> io::Result<()> {
     }
     let outcome = crate::delete::delete_path(backup, &std::sync::atomic::AtomicBool::new(false))?;
     if outcome.root_removed {
+        // The note only says when the backup was put back; without the backup it means nothing.
+        let note = restored_note(backup);
+        if note.exists() {
+            let _ = crate::delete::delete_path(&note, &std::sync::atomic::AtomicBool::new(false));
+        }
         Ok(())
     } else {
         Err(io::Error::other("the backup could not be deleted"))
@@ -2901,6 +2927,27 @@ mod tests {
             path_text(&only, Hive::CurrentUser, ENV_USER).0,
             r"C:\Gone\bin;"
         );
+    }
+
+    #[test]
+    fn the_put_back_note_is_kept_beside_its_backup_and_goes_with_it() {
+        let dir = TempDir::new();
+        let backup = Backup {
+            created: 500,
+            entries: Vec::new(),
+            files: Vec::new(),
+        };
+        let path = save_backup(dir.path(), &backup).expect("saved");
+        assert_eq!(restored_at(&path), None);
+        mark_restored(&path, UNIX_EPOCH + Duration::from_secs(900)).expect("noted");
+        assert_eq!(restored_at(&path), Some(900));
+        assert_eq!(
+            list_backups(dir.path()),
+            vec![(path.clone(), 500)],
+            "the note is not a backup"
+        );
+        delete_backup(dir.path(), &path).expect("deleted");
+        assert!(!restored_note(&path).exists());
     }
 
     #[test]
