@@ -46,6 +46,8 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 - **Edge's AI settings say where they work.** Microsoft documents that Edge ignores the theme, website AI,
   history search, sidebar and page-reading settings in a profile signed in with a personal Microsoft account;
   their notes and the No AI bundle now say so. The AI model download stops for every profile.
+- **No automatic restart while you are signed in now works.** Windows honours it only when updates install on a
+  schedule, so the optimization now sets that schedule too (3 AM every day by default).
 
 ## 0.2.0 (2026-12-06)
 

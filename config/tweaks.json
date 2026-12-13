@@ -2357,9 +2357,16 @@
       "group": "Updates",
       "risk": "moderate",
       "description": "Windows waits for you to restart after installing updates instead of restarting by itself while someone is signed in.",
-      "note": "Restart now and then so updates can finish.",
+      "note": "For everyone on this PC. Needs administrator rights. Windows only waits like this when it installs updates on a schedule, so this also sets that schedule: updates download and install on their own, at 3 AM every day by default, and Windows Update's settings say some settings are managed by your organization. Switching it off puts back the schedule that was there before; a schedule FusionPC did not set stays. Restart now and then so updates can finish.",
       "needs_admin": true,
       "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU",
+          "name": "AUOptions",
+          "dword": 4,
+          "shared": true
+        },
         {
           "hive": "local_machine",
           "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU",
