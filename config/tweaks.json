@@ -1104,7 +1104,7 @@
       "name": "No AI model downloaded by Edge",
       "group": "AI",
       "risk": "moderate",
-      "description": "Stop Microsoft Edge from downloading its AI model, which takes several gigabytes, and delete the one already downloaded. Edge's history search then finds exact words only.",
+      "description": "Stop Microsoft Edge from downloading its AI model, which takes several gigabytes, and delete the one already downloaded. Websites can no longer use Edge's built-in AI to write or summarize, and Edge's history search finds exact words only.",
       "note": "For everyone on this PC. Needs administrator rights, because Windows protects policy settings. Restart Edge to see a change.",
       "needs_admin": true,
       "changes": [
@@ -1118,6 +1118,29 @@
           "hive": "local_machine",
           "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
           "name": "EdgeHistoryAISearchEnabled",
+          "dword": 0
+        },
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "BuiltInAIAPIsEnabled",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-ai-themes-in-edge",
+      "name": "No AI-made themes in Edge",
+      "group": "AI",
+      "risk": "safe",
+      "description": "Take away Microsoft Edge's option to make a browser theme with AI. Themes you already use and Edge's other themes stay.",
+      "note": "For everyone on this PC. Needs administrator rights, because Windows protects policy settings. Restart Edge to see a change.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "AIGenThemesEnabled",
           "dword": 0
         }
       ]
@@ -2473,13 +2496,14 @@
     {
       "id": "no-ai",
       "name": "No AI",
-      "description": "Recall, Click to Do, Copilot (in Windows and Edge), and the AI in Paint and Notepad, all off.",
+      "description": "Recall, Click to Do, Copilot (in Windows and Edge), Edge's AI-made themes, and the AI in Paint and Notepad, all off.",
       "tweaks": [
         "no-recall-snapshots",
         "no-click-to-do",
         "no-windows-copilot",
         "hide-copilot-button",
         "no-copilot-in-edge",
+        "no-ai-themes-in-edge",
         "no-ai-in-paint",
         "no-ai-in-notepad"
       ]

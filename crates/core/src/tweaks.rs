@@ -1144,6 +1144,32 @@ mod tests {
     }
 
     #[test]
+    fn edge_ai_policies_are_switched_off_for_the_whole_pc() {
+        // Microsoft's Edge policy pages: disabling BuiltInAIAPIsEnabled blocks websites from the
+        // built-in AI APIs; disabling AIGenThemesEnabled takes away AI-made themes.
+        for (id, name) in [
+            ("no-edge-ai-model", "BuiltInAIAPIsEnabled"),
+            ("no-ai-themes-in-edge", "AIGenThemesEnabled"),
+        ] {
+            let t = tweak(id);
+            let c = t
+                .changes
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("{id} sets {name}"));
+            assert_eq!(c.hive, Hive::LocalMachine, "{id}");
+            assert_eq!(c.key, r"SOFTWARE\Policies\Microsoft\Edge", "{id}");
+            assert!(matches!(c.setting, Setting::Dword(0)), "{id}");
+            assert!(t.needs_admin, "{id}");
+        }
+        assert!(
+            presets()
+                .iter()
+                .any(|p| p.id == "no-ai" && p.tweaks.contains(&"no-ai-themes-in-edge"))
+        );
+    }
+
+    #[test]
     fn no_two_tweaks_change_the_same_value() {
         // Registry names ignore case. Two owners of one value undo each other: switching both
         // off in turn could leave the first one's value behind.

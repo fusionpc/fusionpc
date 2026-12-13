@@ -1287,7 +1287,7 @@ Stop Recall from taking and keeping pictures of your screen to search later.
 
 ### No AI model downloaded by Edge
 
-Stop Microsoft Edge from downloading its AI model, which takes several gigabytes, and delete the one already downloaded. Edge's history search then finds exact words only.
+Stop Microsoft Edge from downloading its AI model, which takes several gigabytes, and delete the one already downloaded. Websites can no longer use Edge's built-in AI to write or summarize, and Edge's history search finds exact words only.
 
 - **Id:** `no-edge-ai-model`
 - **Risk:** Moderate
@@ -1297,6 +1297,19 @@ Stop Microsoft Edge from downloading its AI model, which takes several gigabytes
 - **Registry values it sets:**
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge` → `GenAILocalFoundationalModelSettings` = 1 (number)
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge` → `EdgeHistoryAISearchEnabled` = 0 (number)
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge` → `BuiltInAIAPIsEnabled` = 0 (number)
+
+### No AI-made themes in Edge
+
+Take away Microsoft Edge's option to make a browser theme with AI. Themes you already use and Edge's other themes stay.
+
+- **Id:** `no-ai-themes-in-edge`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** For everyone on this PC. Needs administrator rights, because Windows protects policy settings. Restart Edge to see a change.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge` → `AIGenThemesEnabled` = 0 (number)
 
 ### Remove Recall
 
@@ -1495,10 +1508,10 @@ File extensions shown, Explorer opens to This PC with the full path in the title
 
 ### No AI
 
-Recall, Click to Do, Copilot (in Windows and Edge), and the AI in Paint and Notepad, all off.
+Recall, Click to Do, Copilot (in Windows and Edge), Edge's AI-made themes, and the AI in Paint and Notepad, all off.
 
 - **Id:** `no-ai`
-- **Contains:** Recall does not save snapshots; Turn off Click to Do; Turn off Copilot in Windows; Hide the Copilot button; Turn off Copilot in Edge; Turn off AI in Paint; Turn off AI in Notepad
+- **Contains:** Recall does not save snapshots; Turn off Click to Do; Turn off Copilot in Windows; Hide the Copilot button; Turn off Copilot in Edge; No AI-made themes in Edge; Turn off AI in Paint; Turn off AI in Notepad
 
 ### Gaming
 
