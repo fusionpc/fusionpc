@@ -574,7 +574,7 @@ mod imp {
         set(
             handle,
             FileDispositionInfo,
-            &FILE_DISPOSITION_INFO { DeleteFile: true },
+            &FILE_DISPOSITION_INFO { DeleteFile: 1 },
         )
     }
 

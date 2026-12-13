@@ -20,7 +20,7 @@ fusionpc-core = { path = "../core" }
 fusionpc-win = { path = "../win" }
 # Without egui's bundled fonts: text fields use fonts read from Windows (`text::install_egui_fonts`),
 # and every label is drawn by DirectWrite.
-eframe = { version = "0.37", default-features = false, features = ["wgpu", "accesskit", "clipboard"] }
+eframe = { version = "0.38", default-features = false, features = ["wgpu", "accesskit", "clipboard"] }
 # The window handle eframe gives, for the title bar colour (same major version as eframe's).
 raw-window-handle = "0.6"
 # The title bar and taskbar icon, decoded from the app's PNG.

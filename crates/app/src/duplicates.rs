@@ -609,7 +609,7 @@ impl DuplicatesPage {
                     let room = CARD_WIDTH - 16.0;
                     match self.thumbs.get(&picture.path) {
                         Some(texture) => {
-                            let [w, h] = texture.size();
+                            let [w, h] = texture.resolution();
                             let scale = (room / w as f32).min(110.0 / h as f32).min(1.0);
                             inner.add(egui::Image::new((
                                 texture.id(),
