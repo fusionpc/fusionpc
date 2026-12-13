@@ -103,6 +103,161 @@ pub fn current(env: &dyn Fn(&str) -> Option<String>) -> io::Result<Current> {
     Ok(current_of(&servers?))
 }
 
+// ----- speed test -----
+
+/// The name every resolver is asked for: one every resolver has ready, so the time measured is
+/// the trip to the resolver and back, not its own lookups.
+pub const TEST_NAME: &str = "www.microsoft.com";
+/// How many times each resolver is asked; the middle time counts.
+pub const TRIES: usize = 3;
+/// How long one question waits for its answer.
+pub const WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Sends one question to a resolver and returns its reply.
+pub type Ask = dyn Fn(std::net::SocketAddr, &[u8]) -> io::Result<Vec<u8>>;
+
+/// One resolver's time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Timing {
+    /// "Now (192.168.1.1)" for what the PC asks today, or the provider's name.
+    pub name: String,
+    pub server: std::net::IpAddr,
+    /// The middle of the answered tries, in milliseconds; `None` when none was answered.
+    pub ms: Option<u32>,
+}
+
+/// A standard DNS question (RFC 1035) for `name`'s IPv4 address, asking the resolver to look it
+/// up if it has to.
+pub fn question(id: u16, name: &str) -> Vec<u8> {
+    let mut packet = Vec::with_capacity(18 + name.len());
+    packet.extend(id.to_be_bytes());
+    packet.extend([0x01, 0x00]); // a question, recursion wanted
+    packet.extend([0, 1, 0, 0, 0, 0, 0, 0]); // one question, nothing else
+    for label in name.split('.').filter(|l| !l.is_empty()) {
+        let bytes = label.as_bytes();
+        let len = u8::try_from(bytes.len().min(63)).unwrap_or(63);
+        packet.push(len);
+        packet.extend(bytes.iter().take(usize::from(len)));
+    }
+    packet.push(0);
+    packet.extend([0, 1, 0, 1]); // type A, class IN
+    packet
+}
+
+/// Whether `reply` answers the question with this `id` (an answer, not a failure).
+pub fn answers(reply: &[u8], id: u16) -> bool {
+    reply.len() >= 12
+        && reply.get(..2) == Some(&id.to_be_bytes()[..])
+        && reply.get(2).is_some_and(|b| b & 0x80 != 0)
+        && reply.get(3).is_some_and(|b| b & 0x0F == 0)
+}
+
+/// Times `server` with `ask` (send a question, return the reply). Read-only.
+pub fn time_server(server: std::net::IpAddr, ask: &Ask, first_id: u16) -> Option<u32> {
+    let mut times: Vec<u32> = Vec::new();
+    for try_number in 0..TRIES {
+        let id = first_id.wrapping_add(u16::try_from(try_number).unwrap_or(0));
+        let packet = question(id, TEST_NAME);
+        let started = std::time::Instant::now();
+        if let Ok(reply) = ask(std::net::SocketAddr::new(server, 53), &packet)
+            && answers(&reply, id)
+        {
+            times.push(u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX));
+        }
+    }
+    times.sort_unstable();
+    times.get(times.len() / 2).copied()
+}
+
+/// Times what the PC asks now (its first server, unless that is one of the providers) and each
+/// provider's first IPv4 server. Sends a few lookups to each; changes nothing.
+pub fn speed_test(now: &[std::net::IpAddr], ask: &Ask, first_id: u16) -> Vec<Timing> {
+    let mut list: Vec<(String, std::net::IpAddr)> = Vec::new();
+    if let Some(server) = now.first() {
+        let text = server.to_string();
+        let known = PROVIDERS.iter().any(|p| {
+            p.ipv4
+                .split(',')
+                .chain(p.ipv6.split(','))
+                .any(|ip| ip == text)
+        });
+        if !known {
+            list.push((format!("Now ({text})"), *server));
+        }
+    }
+    for provider in PROVIDERS {
+        if let Some(Ok(ip)) = provider.ipv4.split(',').next().map(str::parse) {
+            list.push((provider.name.to_string(), ip));
+        }
+    }
+    list.into_iter()
+        .enumerate()
+        .map(|(n, (name, server))| Timing {
+            ms: time_server(
+                server,
+                ask,
+                first_id.wrapping_add(u16::try_from(n * TRIES).unwrap_or(0)),
+            ),
+            name,
+            server,
+        })
+        .collect()
+}
+
+/// Asks over the network: one UDP question to port 53, waiting [`WAIT`] for the reply with the
+/// same id (anything else that arrives is passed over).
+pub fn ask_udp(server: std::net::SocketAddr, packet: &[u8]) -> io::Result<Vec<u8>> {
+    let local = if server.is_ipv4() {
+        "0.0.0.0:0"
+    } else {
+        "[::]:0"
+    };
+    let socket = std::net::UdpSocket::bind(local)?;
+    socket.set_read_timeout(Some(WAIT))?;
+    socket.send_to(packet, server)?;
+    let deadline = std::time::Instant::now() + WAIT;
+    let mut buffer = [0_u8; 512];
+    loop {
+        let (size, from) = socket.recv_from(&mut buffer)?;
+        if from == server && buffer.get(..2) == packet.get(..2) {
+            return Ok(buffer.get(..size).unwrap_or_default().to_vec());
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+    }
+}
+
+/// The test on this PC: its servers now, then each provider, over the network.
+pub fn speed_test_here() -> io::Result<Vec<Timing>> {
+    let now = fusionpc_win::dns::in_use()?;
+    let first_id = u16::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos() & 0xFFFF),
+    )
+    .unwrap_or(0);
+    Ok(speed_test(&now, &ask_udp, first_id))
+}
+
+/// One line for the results: "Cloudflare (1.1.1.1) 9 ms · Quad9 (9.9.9.9) 21 ms", fastest first,
+/// those that did not answer last.
+pub fn speed_line(timings: &[Timing]) -> String {
+    let mut sorted: Vec<&Timing> = timings.iter().collect();
+    sorted.sort_by_key(|t| t.ms.unwrap_or(u32::MAX));
+    sorted
+        .iter()
+        .map(|t| match t.ms {
+            Some(ms) => format!("{} {ms} ms", t.name),
+            None => format!("{} no answer", t.name),
+        })
+        .collect::<Vec<_>>()
+        .join(" \u{b7} ")
+}
+
+/// What the results mean, under the line.
+pub const SPEED_NOTE: &str = "Plain lookups timed from this PC, the middle of three. Encrypted lookups add a little at the start. No answer can mean this network only lets its own DNS through.";
+
 // ----- undo -----
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -269,5 +424,85 @@ mod tests {
         assert!(allowed(&["dns", "automatic"]));
         assert!(!allowed(&["dns", "use", "8.8.8.8"]));
         assert!(!allowed(&["dns", "use"]));
+    }
+
+    /// A resolver that answers every question (the reply is the question with "answer" set).
+    fn answering(_: std::net::SocketAddr, packet: &[u8]) -> io::Result<Vec<u8>> {
+        let mut reply = packet.to_vec();
+        reply[2] |= 0x80;
+        Ok(reply)
+    }
+
+    #[test]
+    fn the_question_is_a_standard_dns_query() {
+        let q = question(0x1234, "www.microsoft.com");
+        let mut want = vec![0x12, 0x34, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 3];
+        want.extend(b"www");
+        want.push(9);
+        want.extend(b"microsoft");
+        want.push(3);
+        want.extend(b"com");
+        want.extend([0, 0, 1, 0, 1]);
+        assert_eq!(q, want);
+    }
+
+    #[test]
+    fn only_a_real_answer_to_this_question_counts() {
+        let q = question(7, TEST_NAME);
+        let reply = answering(std::net::SocketAddr::from(([1, 1, 1, 1], 53)), &q).expect("reply");
+        assert!(answers(&reply, 7));
+        assert!(!answers(&reply, 8), "another question's id");
+        assert!(!answers(&q, 7), "a question is not an answer");
+        let mut failed = reply.clone();
+        failed[3] |= 2; // "server failure"
+        assert!(!answers(&failed, 7));
+        assert!(!answers(&reply[..5], 7), "cut short");
+    }
+
+    #[test]
+    fn each_resolver_is_timed_and_what_the_pc_uses_now_comes_first_unless_it_is_a_provider() {
+        let router: std::net::IpAddr = "192.168.1.1".parse().expect("ip");
+        let silent = |_: std::net::SocketAddr, _: &[u8]| -> io::Result<Vec<u8>> {
+            Err(io::ErrorKind::TimedOut.into())
+        };
+        let timed = speed_test(&[router], &answering, 100);
+        let names: Vec<&str> = timed.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "Now (192.168.1.1)",
+                "Cloudflare (1.1.1.1)",
+                "Quad9 (9.9.9.9)",
+                "Google (8.8.8.8)"
+            ]
+        );
+        assert!(timed.iter().all(|t| t.ms.is_some()));
+        let on_quad9 = speed_test(&["9.9.9.9".parse().expect("ip")], &answering, 1);
+        assert_eq!(on_quad9.len(), PROVIDERS.len());
+        assert!(
+            speed_test(&[router], &silent, 1)
+                .iter()
+                .all(|t| t.ms.is_none())
+        );
+        // Ids wrap round instead of overflowing.
+        assert!(
+            speed_test(&[], &answering, u16::MAX)
+                .iter()
+                .all(|t| t.ms.is_some())
+        );
+    }
+
+    #[test]
+    fn the_line_puts_the_fastest_first_and_the_silent_last() {
+        let ip: std::net::IpAddr = "1.1.1.1".parse().expect("ip");
+        let t = |name: &str, ms: Option<u32>| Timing {
+            name: name.into(),
+            server: ip,
+            ms,
+        };
+        assert_eq!(
+            speed_line(&[t("A", None), t("B", Some(30)), t("C", Some(9))]),
+            "C 9 ms \u{b7} B 30 ms \u{b7} A no answer"
+        );
     }
 }

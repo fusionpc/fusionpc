@@ -50,6 +50,9 @@ pub struct SecurityPage {
     /// A protection that leaves the PC open is about to change: the question is showing.
     confirm: Option<(Protection, bool)>,
     dns_job: Option<Job>,
+    /// Safer DNS's speed test: running, then its line (or why it could not run).
+    speed_job: Option<Receiver<Result<String, String>>>,
+    speed: Option<Result<String, String>>,
     update_job: Option<Job>,
     last_scan: Option<ScanRun>,
     scan_asked: Option<(bool, u64)>,
@@ -73,6 +76,8 @@ impl Default for SecurityPage {
             switch_job: None,
             confirm: None,
             dns_job: None,
+            speed_job: None,
+            speed: None,
             update_job: None,
             last_scan: None,
             scan_asked: None,
@@ -243,6 +248,12 @@ impl SecurityPage {
                 self.note = Some(result);
             }
             self.next_switch(ctx);
+        }
+        if let Some(job) = &self.speed_job
+            && let Ok(result) = job.try_recv()
+        {
+            self.speed_job = None;
+            self.speed = Some(result);
         }
         for slot in [&mut self.dns_job, &mut self.update_job] {
             if let Some(job) = slot
@@ -542,13 +553,68 @@ impl SecurityPage {
                 }
                 let before = self.dns;
                 let busy = self.dns_job.is_some();
+                let mut test = false;
+                let testing = self.speed_job.is_some();
                 Row::new("\u{E774}", "Safer DNS", detail).show(ui, text, t, |ui, text| {
+                    // Right to left: the list sits at the edge, the test beside it.
                     DropDown::new("security-dns", &mut self.dns, &names)
                         .name("DNS resolver")
                         .enabled(self.elevated && !busy)
                         .width(260.0)
                         .show(ui, text, t);
+                    test = Button::new("Test speed")
+                        .enabled(!testing)
+                        .show(ui, text, t)
+                        .clicked();
                 });
+                if test {
+                    self.speed = None;
+                    self.speed_job = Some(spawn(ui.ctx(), || {
+                        fusionpc_core::dns::speed_test_here()
+                            .map(|timings| fusionpc_core::dns::speed_line(&timings))
+                            .map_err(|e| e.to_string())
+                    }));
+                }
+                let wrap = ui.available_width();
+                let quiet = Ink::new(t.secondary, t.window);
+                if testing {
+                    text.label(
+                        ui,
+                        "Timing each resolver\u{2026}",
+                        Role::Body,
+                        quiet,
+                        Some(wrap),
+                    );
+                } else if let Some(result) = &self.speed {
+                    match result {
+                        Ok(line) => {
+                            text.label(
+                                ui,
+                                line,
+                                Role::Body,
+                                Ink::new(t.text, t.window),
+                                Some(wrap),
+                            );
+                            text.label(
+                                ui,
+                                fusionpc_core::dns::SPEED_NOTE,
+                                Role::Caption,
+                                quiet,
+                                Some(wrap),
+                            );
+                        }
+                        Err(why) => {
+                            let said = format!("The speed test could not run: {why}");
+                            text.label(
+                                ui,
+                                &said,
+                                Role::Body,
+                                Ink::new(t.caution, t.window),
+                                Some(wrap),
+                            );
+                        }
+                    }
+                }
                 if self.dns != before && self.dns <= fusionpc_core::dns::PROVIDERS.len() {
                     let index = self.dns;
                     self.note = None;

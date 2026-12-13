@@ -32,6 +32,12 @@ pub fn servers(adapter: &str) -> io::Result<Servers> {
     imp::servers(adapter)
 }
 
+/// The DNS servers the connected Ethernet and Wi-Fi adapters ask now, set by hand or by the
+/// network, each once, in the order Windows lists them.
+pub fn in_use() -> io::Result<Vec<std::net::IpAddr>> {
+    imp::in_use()
+}
+
 /// Sets the adapter's servers (empty: back to the network's), with DNS over HTTPS when `encrypt`
 /// (falling back to plain DNS if a server does not answer encrypted, so names never stop working).
 pub fn set_servers(adapter: &str, servers: &Servers, encrypt: bool) -> io::Result<()> {
@@ -98,12 +104,11 @@ mod imp {
         String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(ptr, len) })
     }
 
-    pub fn adapters() -> io::Result<Vec<Adapter>> {
-        let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    /// `GetAdaptersAddresses`' list, in a buffer that keeps it alive.
+    fn adapter_buffer(flags: u32) -> io::Result<Vec<u64>> {
         let mut size = 16 * 1024_u32;
-        let mut buffer: Vec<u64> = Vec::new();
         for _ in 0..4 {
-            buffer = vec![0; size as usize / 8 + 1];
+            let mut buffer: Vec<u64> = vec![0; size as usize / 8 + 1];
             // SAFETY: the buffer holds `size` bytes, 8-byte aligned; `size` is writable.
             let code = unsafe {
                 GetAdaptersAddresses(
@@ -115,11 +120,17 @@ mod imp {
                 )
             };
             match code {
-                0 => break,
+                0 => return Ok(buffer),
                 111 => continue, // ERROR_BUFFER_OVERFLOW: `size` now says how much is needed.
                 other => return Err(io::Error::from_raw_os_error(other as i32)),
             }
         }
+        Err(io::Error::other("the adapter list kept growing"))
+    }
+
+    pub fn adapters() -> io::Result<Vec<Adapter>> {
+        let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+        let buffer = adapter_buffer(flags)?;
         let mut list = Vec::new();
         let mut node = buffer.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
         while !node.is_null() {
@@ -139,6 +150,59 @@ mod imp {
             node = adapter.Next;
         }
         Ok(list)
+    }
+
+    pub fn in_use() -> io::Result<Vec<std::net::IpAddr>> {
+        use windows_sys::Win32::Networking::WinSock::{
+            AF_INET, AF_INET6, SOCKADDR_IN, SOCKADDR_IN6,
+        };
+        let buffer = adapter_buffer(GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST)?;
+        let mut found: Vec<std::net::IpAddr> = Vec::new();
+        let mut node = buffer.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+        while !node.is_null() {
+            // SAFETY: a node of the list Windows wrote into `buffer`, which is still alive.
+            let adapter = unsafe { &*node };
+            node = adapter.Next;
+            if adapter.OperStatus != OPER_UP
+                || !matches!(adapter.IfType, IF_TYPE_ETHERNET | IF_TYPE_WIFI)
+            {
+                continue;
+            }
+            let mut server = adapter.FirstDnsServerAddress;
+            while !server.is_null() {
+                // SAFETY: a node of the adapter's DNS server list, inside `buffer`.
+                let entry = unsafe { &*server };
+                server = entry.Next;
+                let address = entry.Address.lpSockaddr;
+                let length = usize::try_from(entry.Address.iSockaddrLength).unwrap_or(0);
+                if address.is_null() {
+                    continue;
+                }
+                // SAFETY: Windows points at a socket address of `length` bytes; its family says
+                // which kind, and the length is checked before reading it as that kind.
+                let ip = unsafe {
+                    match (*address).sa_family {
+                        AF_INET if length >= size_of::<SOCKADDR_IN>() => {
+                            let v4 = &*address.cast::<SOCKADDR_IN>();
+                            Some(std::net::IpAddr::from(
+                                u32::from_be(v4.sin_addr.S_un.S_addr).to_be_bytes(),
+                            ))
+                        }
+                        AF_INET6 if length >= size_of::<SOCKADDR_IN6>() => {
+                            let v6 = &*address.cast::<SOCKADDR_IN6>();
+                            Some(std::net::IpAddr::from(v6.sin6_addr.u.Byte))
+                        }
+                        _ => None,
+                    }
+                };
+                if let Some(ip) = ip
+                    && !found.contains(&ip)
+                {
+                    found.push(ip);
+                }
+            }
+        }
+        Ok(found)
     }
 
     fn read(adapter: GUID, ipv6: bool) -> io::Result<String> {
@@ -238,6 +302,9 @@ mod imp {
     pub fn servers(_: &str) -> io::Result<Servers> {
         none()
     }
+    pub fn in_use() -> io::Result<Vec<std::net::IpAddr>> {
+        none()
+    }
     pub fn set(_: &str, _: &Servers, _: bool) -> io::Result<()> {
         none()
     }
@@ -253,5 +320,7 @@ mod tests {
         let up: Vec<&Adapter> = list.iter().filter(|a| a.up && a.physical).collect();
         assert!(!up.is_empty(), "{list:?}");
         assert!(servers(&up[0].id).is_ok());
+        // A connected PC asks at least one DNS server.
+        assert!(!in_use().expect("reads").is_empty());
     }
 }

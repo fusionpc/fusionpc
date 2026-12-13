@@ -3179,12 +3179,23 @@ pub fn dns(words: &[String]) -> Result<(), String> {
         );
         return Ok(());
     }
+    if words == ["speed"] {
+        let timings = dns::speed_test_here().map_err(|e| e.to_string())?;
+        for timing in &timings {
+            match timing.ms {
+                Some(ms) => println!("{}: {ms} ms", timing.name),
+                None => println!("{}: no answer", timing.name),
+            }
+        }
+        println!("{}", dns::SPEED_NOTE);
+        return Ok(());
+    }
     let mut args = vec!["dns".to_string()];
     args.extend(words.iter().map(|w| (*w).to_string()));
     let as_str: Vec<&str> = args.iter().map(String::as_str).collect();
     if !dns::allowed(&as_str) {
         return Err(
-            "use `fusionpc-cli dns use cloudflare|quad9|google` or `fusionpc-cli dns automatic`"
+            "use `fusionpc-cli dns use cloudflare|quad9|google`, `fusionpc-cli dns automatic` or `fusionpc-cli dns speed`"
                 .into(),
         );
     }

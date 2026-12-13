@@ -34,6 +34,8 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
   first and empty drives.
 - **Send the least diagnostic data** also stops Windows recording how apps use parts of Windows (Application
   Telemetry) and stops feedback questions from Microsoft for everyone on the PC.
+- **Safer DNS: Test speed** times each resolver, and what the PC asks now, from this PC before you switch
+  (`fusionpc-cli dns speed`). A few plain lookups each; nothing changes.
 
 ### Fixed
 
