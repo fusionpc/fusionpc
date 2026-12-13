@@ -1170,6 +1170,30 @@ mod tests {
     }
 
     #[test]
+    fn no_restart_while_signed_in_also_schedules_the_installs() {
+        // Microsoft: NoAutoRebootWithLoggedOnUsers "applies only when automatic updates are
+        // configured to perform scheduled installations of updates" (AUOptions 4). Alone, it
+        // does nothing.
+        let t = tweak("no-restart-while-signed-in");
+        let dword = |name: &str| {
+            t.changes
+                .iter()
+                .find(|c| c.name == name)
+                .and_then(|c| match c.setting {
+                    Setting::Dword(n) => Some(n),
+                    _ => None,
+                })
+        };
+        assert_eq!(dword("AUOptions"), Some(4));
+        assert_eq!(dword("NoAutoRebootWithLoggedOnUsers"), Some(1));
+        assert!(
+            t.changes
+                .iter()
+                .all(|c| c.hive == Hive::LocalMachine && c.key.ends_with(r"WindowsUpdate\AU"))
+        );
+    }
+
+    #[test]
     fn an_edge_policy_that_skips_personal_accounts_says_so() {
         // Microsoft's policy pages: "Applies to a profile that is signed in with a Microsoft
         // account: No". Such a switch can read On while that profile still has the feature.
