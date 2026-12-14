@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use crate::registry::{Registry, SystemRegistry};
-use crate::tweaks::{self, Risk, State};
+use crate::tweaks::{self, Risk, State, Tweak};
 
 /// One optimization and whether it is switched on here.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,23 +70,29 @@ pub fn read() -> Vec<Entry> {
             } else {
                 tweaks::state(&SystemRegistry, tweak)
             };
-            Entry {
-                id: tweak.id,
-                error: None,
-                name: tweak.name.to_string(),
-                description: tweak.description.to_string(),
-                note: tweak.note.map(str::to_string),
-                group: tweak.group.to_string(),
-                risk: tweak.risk,
-                state,
-                needs_admin: tweak.needs_admin,
-                restart_pending: false,
-                started_as: state,
-                elsewhere,
-                locked: tweak.needs_activation && !tweaks::activated(),
-            }
+            let locked = tweak.needs_activation && !tweaks::activated();
+            entry(tweak, state, elsewhere, locked)
         })
         .collect()
+}
+
+/// One optimization as the page lists it, before anything is switched.
+pub(crate) fn entry(tweak: &Tweak, state: State, elsewhere: bool, locked: bool) -> Entry {
+    Entry {
+        id: tweak.id,
+        error: None,
+        name: tweak.name.to_string(),
+        description: tweak.description.to_string(),
+        note: tweak.note.map(str::to_string),
+        group: tweak.group.to_string(),
+        risk: tweak.risk,
+        state,
+        needs_admin: tweak.needs_admin,
+        restart_pending: false,
+        started_as: state,
+        elsewhere,
+        locked,
+    }
 }
 
 /// Which optimizations the page lists, by risk. Only narrows the list; nothing is switched.

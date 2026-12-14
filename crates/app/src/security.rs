@@ -41,6 +41,9 @@ const SCAN_SHOWN_FOR: u64 = 24 * 3600;
 
 type Job = Receiver<Result<String, String>>;
 
+/// The scan's Stop button, before and after it is pressed: it keeps the width of the wider.
+const STOP_LABELS: [&str; 2] = ["Stop", "Stopping\u{2026}"];
+
 /// The speed test's slot under Safer DNS: two lines of status and two of the note.
 const SPEED_HEIGHT: f32 = 72.0;
 
@@ -861,8 +864,11 @@ impl SecurityPage {
         let mut clicked: Option<&str> = None;
         Row::new("\u{E721}", "Scans and definitions", &line).show(ui, text, t, |ui, text| {
             let enabled = !scanning && !updating;
-            let mut button = |label: &'static str, enabled: bool| {
-                let mut b = Button::new(label).enabled(enabled || !self.elevated);
+            // `fits`: the labels a button switches between, so it keeps one width.
+            let mut button = |label: &'static str, fits: &'static [&'static str], enabled: bool| {
+                let mut b = Button::new(label)
+                    .fits(fits)
+                    .enabled(enabled || !self.elevated);
                 if !self.elevated {
                     b = b.shield(true);
                 }
@@ -871,17 +877,18 @@ impl SecurityPage {
                 }
             };
             if scanning {
+                let [stop, stopping] = STOP_LABELS;
                 let label = if self.scan_stopping.is_some() {
-                    "Stopping\u{2026}"
+                    stopping
                 } else {
-                    "Stop"
+                    stop
                 };
-                button(label, started && self.scan_stopping.is_none());
+                button(label, &STOP_LABELS, started && self.scan_stopping.is_none());
             } else {
                 // Laid out from the right: the last first.
-                button("Update", enabled);
-                button("Full scan", enabled);
-                button("Quick scan", enabled);
+                button("Update", &[], enabled);
+                button("Full scan", &[], enabled);
+                button("Quick scan", &[], enabled);
             }
         });
         if let Some(label) = clicked {
@@ -1017,6 +1024,46 @@ mod tests {
             .and_then(|(_, n)| n.bounds())
             .map(|b| b.y0)
             .expect("drawn")
+    }
+
+    /// Where the left edge of the button named `label` is drawn on one frame of the scans row.
+    fn left_of_scan_button(page: &mut SecurityPage, label: &str) -> f64 {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let t = Theme::light(crate::theme::WINDOWS_BLUE);
+        let mut text = Text::new();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 400.0))),
+            ..Default::default()
+        };
+        let status = defender::Status::default();
+        let mut out = ctx.run_ui(input, |ui| {
+            let mut action = None;
+            page.scans_row(ui, &mut text, &t, &status, &mut action);
+        });
+        out.textures_delta.clear();
+        let tree = out.platform_output.accesskit_update.expect("a tree");
+        tree.nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some(label))
+            .and_then(|(_, n)| n.bounds())
+            .map(|b| b.x0)
+            .expect("drawn")
+    }
+
+    #[test]
+    fn stopping_a_scan_does_not_move_the_stop_button() {
+        let mut page = SecurityPage {
+            scan_asked: Some((false, 0)),
+            elevated: true,
+            ..SecurityPage::default()
+        };
+        let [stop, stopping] = STOP_LABELS;
+        let before = left_of_scan_button(&mut page, stop);
+        let (_keep, job) = channel();
+        page.scan_stopping = Some(job);
+        let after = left_of_scan_button(&mut page, stopping);
+        assert_eq!(before, after, "Stop keeps its place while it stops");
     }
 
     #[test]

@@ -400,17 +400,78 @@ pub fn contents(
     contents
 }
 
+/// What saving a bundle's Details did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Saved {
+    /// Switched on, and now fully on.
+    pub on: usize,
+    /// Switched off, and now fully off.
+    pub off: usize,
+    /// Changed without an error but not to where it was asked to go, with whether it was asked
+    /// to go on. Switched off, a setting partly on before it was applied goes back to partly on.
+    pub partly: Vec<(String, bool)>,
+    /// Could not be changed.
+    pub failed: Vec<String>,
+    /// Whether anything was tried: even a failed change can leave a setting changed halfway, so
+    /// what counts the settings has to look again.
+    pub touched: bool,
+}
+
+/// Switches on what was selected and off what was cleared in a bundle's Details, each through its
+/// own undo. `members` is each box's optimization with whether it was on when the dialog opened;
+/// `choices` is the dialog's boxes in the same order.
+pub fn save_members(
+    reg: &dyn Registry,
+    undo_dir: &Path,
+    entries: &mut [optimizations::Entry],
+    members: &[(&'static str, bool)],
+    choices: &[(String, bool)],
+) -> Saved {
+    let mut saved = Saved::default();
+    for ((id, was), (_, want)) in members.iter().zip(choices) {
+        if was == want {
+            continue;
+        }
+        let Some(index) = entries.iter().position(|e| e.id == *id) else {
+            continue;
+        };
+        saved.touched = true;
+        optimizations::set(reg, undo_dir, entries, index, *want);
+        let Some(entry) = entries.get(index) else {
+            continue;
+        };
+        let wanted = if *want { State::On } else { State::Off };
+        if entry.error.is_some() {
+            saved.failed.push(entry.name.clone());
+        } else if entry.state != wanted {
+            saved.partly.push((entry.name.clone(), *want));
+        } else if *want {
+            saved.on += 1;
+        } else {
+            saved.off += 1;
+        }
+    }
+    saved
+}
+
 /// What saving a bundle's Details did, for the line above the bundles.
-pub fn members_saved(bundle: &Bundle, on: usize, off: usize, failed: &[String]) -> String {
+pub fn members_saved(bundle: &Bundle, saved: &Saved) -> String {
     let mut parts = Vec::new();
-    if on > 0 {
-        parts.push(format!("{on} switched on"));
+    if saved.on > 0 {
+        parts.push(format!("{} switched on", saved.on));
     }
-    if off > 0 {
-        parts.push(format!("{off} switched off"));
+    if saved.off > 0 {
+        parts.push(format!("{} switched off", saved.off));
     }
-    if !failed.is_empty() {
-        parts.push(format!("could not change {}", failed.join(", ")));
+    for (name, wanted_on) in &saved.partly {
+        parts.push(if *wanted_on {
+            format!("{name} only partly on")
+        } else {
+            format!("{name} put back as it was before (partly on)")
+        });
+    }
+    if !saved.failed.is_empty() {
+        parts.push(format!("could not change {}", saved.failed.join(", ")));
     }
     if parts.is_empty() {
         parts.push("nothing changed".to_string());
@@ -518,29 +579,161 @@ mod tests {
     #[test]
     fn saving_details_says_what_changed() {
         let quieter = bundle("quieter-windows");
+        let saved = |on, off| Saved {
+            on,
+            off,
+            ..Saved::default()
+        };
         assert_eq!(
-            members_saved(&quieter, 2, 1, &[]),
+            members_saved(&quieter, &saved(2, 1)),
             "Quieter Windows: 2 switched on, 1 switched off."
         );
+        let failed = Saved {
+            failed: vec!["Faster menus".to_string()],
+            ..Saved::default()
+        };
         assert_eq!(
-            members_saved(&quieter, 0, 0, &["Faster menus".to_string()]),
+            members_saved(&quieter, &failed),
             "Quieter Windows: could not change Faster menus."
         );
+        let partly = Saved {
+            partly: vec![
+                ("Game recording".to_string(), false),
+                ("Menus".to_string(), true),
+            ],
+            ..Saved::default()
+        };
         assert_eq!(
-            members_saved(&quieter, 0, 0, &[]),
+            members_saved(&quieter, &partly),
+            "Quieter Windows: Game recording put back as it was before (partly on), Menus only \
+             partly on."
+        );
+        assert_eq!(
+            members_saved(&quieter, &Saved::default()),
             "Quieter Windows: nothing changed."
         );
     }
 
-    /// The optimizations as the page lists them, every one in `state`.
+    /// A preset member that changes two numbers or more, so it can be found partly on.
+    fn member_with_two_numbers() -> &'static Tweak {
+        tweaks::presets()
+            .iter()
+            .flat_map(|p| p.tweaks.iter())
+            .filter_map(|id| tweaks::find(id))
+            .find(|t| {
+                t.changes.len() >= 2
+                    && t.changes
+                        .iter()
+                        .all(|c| !c.shared && matches!(c.setting, tweaks::Setting::Dword(_)))
+            })
+            .expect("some member changes two numbers")
+    }
+
+    /// The page's entry for `tweak` as `reg` holds it now.
+    fn entry_now(reg: &dyn Registry, tweak: &Tweak) -> optimizations::Entry {
+        optimizations::entry(tweak, tweaks::state(reg, tweak), false, false)
+    }
+
+    #[test]
+    fn saving_details_switches_only_what_changed_and_counts_it() {
+        let reg = Memory::default();
+        let dir = undo_dir("save-members");
+        let tweak = member_with_two_numbers();
+        let other = tweaks::all()
+            .iter()
+            .find(|t| t.id != tweak.id)
+            .expect("another");
+        let mut entries = vec![entry_now(&reg, tweak), entry_now(&reg, other)];
+        let members = [(tweak.id, false), (other.id, false)];
+        // Only the first box changed.
+        let choices = [(String::new(), true), (String::new(), false)];
+        let saved = save_members(&reg, &dir, &mut entries, &members, &choices);
+        assert_eq!(saved.on, 1);
+        assert!(saved.touched && saved.partly.is_empty() && saved.failed.is_empty());
+        assert_eq!(entries[0].state, State::On);
+        assert_eq!(
+            entries[1].state,
+            State::Off,
+            "the unchanged box is left alone"
+        );
+
+        let members = [(tweak.id, true), (other.id, false)];
+        let back = [(String::new(), false), (String::new(), false)];
+        let saved = save_members(&reg, &dir, &mut entries, &members, &back);
+        assert_eq!((saved.on, saved.off), (0, 1));
+        assert_eq!(entries[0].state, State::Off);
+
+        let unchanged = [(String::new(), false)];
+        let none = save_members(&reg, &dir, &mut entries, &[(tweak.id, false)], &unchanged);
+        assert_eq!(none, Saved::default(), "nothing asked, nothing tried");
+    }
+
+    #[test]
+    fn a_setting_partly_on_before_it_was_applied_is_not_counted_as_switched_off() {
+        let reg = Memory::default();
+        let dir = undo_dir("save-partly");
+        let tweak = member_with_two_numbers();
+        // One of its values was already as the optimization sets it.
+        let first = &tweak.changes[0];
+        let tweaks::Setting::Dword(n) = first.setting else {
+            panic!("a number");
+        };
+        reg.set(
+            first.hive,
+            View::Native,
+            first.key,
+            first.name,
+            &Value::dword(n),
+        )
+        .expect("set");
+        let mut entries = vec![entry_now(&reg, tweak)];
+        assert_eq!(entries[0].state, State::Partly);
+        tweaks::apply(&reg, tweak, &dir).expect("apply");
+        entries[0].state = tweaks::state(&reg, tweak);
+        assert_eq!(entries[0].state, State::On);
+
+        let saved = save_members(
+            &reg,
+            &dir,
+            &mut entries,
+            &[(tweak.id, true)],
+            &[(String::new(), false)],
+        );
+        assert_eq!(saved.off, 0, "it is not off");
+        assert_eq!(saved.partly, [(tweak.name.to_string(), false)]);
+        assert_eq!(entries[0].state, State::Partly);
+    }
+
+    #[test]
+    fn a_failed_change_still_says_something_was_tried() {
+        let reg = Memory {
+            refuse: true,
+            ..Memory::default()
+        };
+        let dir = undo_dir("save-refused");
+        let tweak = member_with_two_numbers();
+        let mut entries = vec![entry_now(&reg, tweak)];
+        let saved = save_members(
+            &reg,
+            &dir,
+            &mut entries,
+            &[(tweak.id, false)],
+            &[(String::new(), true)],
+        );
+        assert_eq!(saved.failed, [tweak.name.to_string()]);
+        assert!(
+            saved.touched,
+            "the settings are counted again even after a failure"
+        );
+    }
+
+    /// Every optimization in the catalog, every one in `state`: the same list on every Windows
+    /// build, so a test does not depend on the PC it runs on.
     fn listed(state: State) -> Vec<optimizations::Entry> {
-        let mut entries = optimizations::read();
-        for entry in &mut entries {
-            entry.state = state;
-            entry.locked = false;
-            entry.elsewhere = false;
-        }
-        entries
+        tweaks::all()
+            .iter()
+            .map(|tweak| optimizations::entry(tweak, state, false, false))
+            .collect()
     }
 
     #[test]

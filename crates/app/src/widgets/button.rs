@@ -106,7 +106,6 @@ impl<'a> Button<'a> {
         self
     }
 
-    /// At least this wide, as the buttons of a dialog, which share its width.
     /// As wide as the widest of `labels`, the labels this button switches between, so it keeps
     /// its size and nothing beside it moves.
     pub fn fits(mut self, labels: &'a [&'a str]) -> Self {
@@ -114,6 +113,7 @@ impl<'a> Button<'a> {
         self
     }
 
+    /// At least this wide, as the buttons of a dialog, which share its width.
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
         self
