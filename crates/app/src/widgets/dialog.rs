@@ -9,7 +9,7 @@
 
 use eframe::egui::{
     self, Color32, CornerRadius, Frame, Id, Key, Margin, Modal, Modifiers, ScrollArea, Shadow,
-    Stroke, vec2,
+    Stroke, Vec2, vec2,
 };
 
 use super::{Button, CheckBox};
@@ -90,6 +90,18 @@ pub enum Answer {
 
 /// Shows `question` over the whole window, every frame until it returns an answer. Its box can
 /// change while it is open.
+/// The id egui keeps the dialog's card under: its own for each question, so egui measures a new
+/// dialog before showing it instead of placing it for the size of the one before, which made it
+/// open off centre and jump into place a frame later.
+fn area_id(question: &Question) -> Id {
+    Id::NULL.with((
+        "fusionpc-question",
+        &question.title,
+        question.lines.len(),
+        question.choices.len(),
+    ))
+}
+
 pub fn ask(
     ctx: &egui::Context,
     text: &mut Text,
@@ -106,8 +118,16 @@ pub fn ask(
     // Focus starts on the default button the first frame this question is open.
     let opened_key = id.with(("opened", &question.title));
     let first = ctx.data(|d| d.get_temp::<bool>(opened_key)).is_none();
+    // The card stays unseen until it has had the same size two frames running, so the first
+    // frame anyone sees is where it stays: egui's first measure of new text can be a few points
+    // off, and the card is centred on its size.
+    let area = area_id(question);
+    let settle_key = area.with("settled");
+    let (last_size, settled) = ctx
+        .data(|d| d.get_temp::<(Vec2, bool)>(settle_key))
+        .unwrap_or((Vec2::ZERO, false));
     let mut answer = None;
-    let modal = Modal::new(id)
+    let modal = Modal::new(area)
         .backdrop_color(look.backdrop)
         .frame(
             Frame::new()
@@ -117,6 +137,9 @@ pub fn ask(
                 .shadow(look.shadow),
         )
         .show(ctx, |ui| {
+            if !settled {
+                ui.set_invisible();
+            }
             ui.set_width(width);
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             Frame::new()
@@ -251,9 +274,17 @@ pub fn ask(
         answer = Some(Answer::Cancel);
     }
     if answer.is_some() {
-        ctx.data_mut(|d| d.remove::<bool>(opened_key));
-    } else {
+        ctx.data_mut(|d| {
+            d.remove::<bool>(opened_key);
+            d.remove::<(Vec2, bool)>(settle_key);
+        });
+    } else if settled {
+        // Focus goes to the default button on the first frame the card is seen.
         ctx.data_mut(|d| d.insert_temp(opened_key, true));
+    } else {
+        let size = modal.response.rect.size();
+        ctx.data_mut(|d| d.insert_temp(settle_key, (size, size == last_size)));
+        ctx.request_repaint();
     }
     answer
 }
@@ -383,6 +414,26 @@ mod tests {
         }
     }
 
+    impl Run {
+        /// Opens `q` and runs frames until its card is seen; returns that first seen frame's
+        /// tree. Fails if the card never settles.
+        fn open(&mut self, q: &mut Question) -> accesskit::TreeUpdate {
+            let mut trees = Vec::new();
+            for _ in 0..10 {
+                let seen = self
+                    .ctx
+                    .data(|d| d.get_temp::<(Vec2, bool)>(area_id(q).with("settled")))
+                    .is_some_and(|(_, settled)| settled);
+                let (_, tree) = self.frame(q, vec![]);
+                trees.push(tree);
+                if seen {
+                    return trees.pop().expect("a tree");
+                }
+            }
+            panic!("the dialog never settled");
+        }
+    }
+
     fn key(key: Key) -> Vec<Event> {
         vec![Event::Key {
             key,
@@ -401,13 +452,43 @@ mod tests {
             .map(|(_, n)| n.label().unwrap_or_default().to_string())
     }
 
+    /// Where the open dialog's card is, as egui keeps it after the last frame.
+    fn card(run: &Run, q: &Question) -> Option<Rect> {
+        egui::AreaState::load(&run.ctx, area_id(q)).map(|s| s.rect())
+    }
+
+    /// A dialog that follows another of a different size is placed for its own size from its
+    /// first visible frame, so it never jumps when it opens.
+    #[test]
+    fn a_dialog_opens_where_it_stays() {
+        let mut run = Run::new();
+        let mut short = Question::new("Clean?", vec!["One line.".into()], "Clean");
+        for _ in 0..3 {
+            run.frame(&mut short, vec![]);
+        }
+        let lines: Vec<String> = (0..12)
+            .map(|i| format!("Line {i} of a long dialog."))
+            .collect();
+        let mut long = Question {
+            title: "What is in Quieter Windows".into(),
+            lines,
+            ..Question::default()
+        };
+        run.open(&mut long);
+        let first = card(&run, &long);
+        run.frame(&mut long, vec![]);
+        run.frame(&mut long, vec![]);
+        let settled = card(&run, &long);
+        assert!(settled.is_some());
+        assert_eq!(first, settled, "the card moved after it opened");
+    }
+
     #[test]
     fn enter_goes_ahead_only_when_that_is_safe() {
         let mut run = Run::new();
         let mut q = Question::new("Clean 1.2 GB?", vec!["Temporary files".into()], "Clean");
-        let (_, tree) = run.frame(&mut q, vec![]);
-        let (_, tree2) = run.frame(&mut q, vec![]);
-        let dialog = tree.nodes.iter().chain(tree2.nodes.iter()).any(|(_, n)| {
+        let tree2 = run.open(&mut q);
+        let dialog = tree2.nodes.iter().any(|(_, n)| {
             n.role() == accesskit::Role::Dialog && n.label() == Some("Clean 1.2 GB?")
         });
         assert!(dialog, "a screen reader hears a dialog named by its title");
@@ -419,8 +500,7 @@ mod tests {
             final_step: true,
             ..Question::new("Remove for good?", vec![], "Remove")
         };
-        run.frame(&mut q, vec![]);
-        let (_, tree) = run.frame(&mut q, vec![]);
+        let tree = run.open(&mut q);
         assert_eq!(
             focused_button(&tree).as_deref(),
             Some("Cancel"),
@@ -436,9 +516,7 @@ mod tests {
             check: Some(("I have a backup".into(), false)),
             ..Question::new("Restore the registry?", vec![], "Restore")
         };
-        // A new area is laid out unseen on its first frame; the second one is drawn.
-        run.frame(&mut q, vec![]);
-        let (_, tree) = run.frame(&mut q, vec![]);
+        let tree = run.open(&mut q);
         let held = tree.nodes.iter().any(|(_, n)| {
             n.role() == accesskit::Role::Button && n.label() == Some("Restore") && n.is_disabled()
         });
