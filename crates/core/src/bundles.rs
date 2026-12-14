@@ -368,20 +368,15 @@ pub fn prompt_lines(bundle: &Bundle, prompt: &Prompt) -> (String, Vec<String>) {
     (title, lines)
 }
 
-/// Which buttons a bundle shows: a preset switches on only while something in it is off, and
-/// Undo only once something is on; Windows defaults has only its Restore, always shown.
-pub fn shown_actions(can_apply: bool, on: usize, total: usize) -> Vec<Action> {
-    if !can_apply {
-        return vec![Action::Undo];
+/// A bundle's buttons, each with whether it does anything now. A preset always has Apply and
+/// Undo, so neither moves when the other comes and goes: Apply works while something in it is off,
+/// Undo once something is on. Windows defaults has only its Restore, working once something is on.
+pub fn actions(can_apply: bool, on: usize, total: usize) -> Vec<(Action, bool)> {
+    if can_apply {
+        vec![(Action::Apply, on < total), (Action::Undo, on > 0)]
+    } else {
+        vec![(Action::Undo, on > 0)]
     }
-    let mut actions = Vec::new();
-    if on < total {
-        actions.push(Action::Apply);
-    }
-    if on > 0 {
-        actions.push(Action::Undo);
-    }
-    actions
 }
 
 #[cfg(test)]
@@ -396,13 +391,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_bundle_offers_only_the_buttons_that_do_something() {
-        assert_eq!(shown_actions(true, 0, 6), [Action::Apply]);
-        assert_eq!(shown_actions(true, 3, 6), [Action::Apply, Action::Undo]);
-        assert_eq!(shown_actions(true, 6, 6), [Action::Undo]);
-        // Windows defaults always shows its Restore (greyed while nothing is on).
-        assert_eq!(shown_actions(false, 0, 92), [Action::Undo]);
-        assert_eq!(shown_actions(false, 51, 92), [Action::Undo]);
+    fn a_bundle_keeps_its_buttons_and_greys_the_one_that_does_nothing() {
+        use Action::{Apply, Undo};
+        assert_eq!(actions(true, 0, 6), [(Apply, true), (Undo, false)]);
+        assert_eq!(actions(true, 3, 6), [(Apply, true), (Undo, true)]);
+        assert_eq!(actions(true, 6, 6), [(Apply, false), (Undo, true)]);
+        assert_eq!(actions(false, 0, 92), [(Undo, false)]);
+        assert_eq!(actions(false, 51, 92), [(Undo, true)]);
     }
 
     /// A registry that lives in memory, so no test touches the real one. It can be told to refuse.
