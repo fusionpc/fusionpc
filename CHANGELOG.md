@@ -39,6 +39,9 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 - **Registry: folders on the PATH that no longer exist,** often left by a program that was removed, yours and
   the one for everyone. Only that folder is taken out of the list, and putting a backup back puts it where it
   was while keeping anything added since.
+- **Space: iPhone and iPad backups** kept on the PC are listed with the device, the day of the last backup and
+  their size, with a button to open each folder (`fusionpc-cli device-backups`). FusionPC never deletes them; the
+  page says how to in Apple's own app.
 
 ### Fixed
 

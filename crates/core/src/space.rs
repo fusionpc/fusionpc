@@ -12,6 +12,7 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
@@ -394,6 +395,36 @@ fn keep_from(total: u64) -> u64 {
     total.div_ceil(KEEP_SHARE)
 }
 
+/// A folder's entries with what the listing says of each. An entry that cannot be listed, or
+/// whose details cannot be read, is counted in `unreadable` so a total never looks whole when it
+/// is not.
+/// The entries come one at a time, as the listing gives them, so a huge folder is never held.
+fn listed<'a, E: ListedEntry + 'a>(
+    read: impl Iterator<Item = io::Result<E>> + 'a,
+    unreadable: &'a mut u64,
+) -> impl Iterator<Item = (E, fs::Metadata)> + 'a {
+    read.filter_map(move |item| {
+        match item.and_then(|item| item.details().map(|meta| (item, meta))) {
+            Ok(pair) => Some(pair),
+            Err(_) => {
+                *unreadable += 1;
+                None
+            }
+        }
+    })
+}
+
+/// What [`listed`] needs of a folder entry; a trait so tests can make entries that fail.
+trait ListedEntry {
+    fn details(&self) -> io::Result<fs::Metadata>;
+}
+
+impl ListedEntry for fs::DirEntry {
+    fn details(&self) -> io::Result<fs::Metadata> {
+        self.metadata()
+    }
+}
+
 /// Walks `start` with an explicit stack (no recursion, so depth is not a limit), and returns
 /// its folders too, `start` first, each with its size including everything below.
 fn walk(start: &Path, cancel: &AtomicBool, bytes_seen: &AtomicU64) -> (Tally, Vec<Folder>) {
@@ -411,12 +442,10 @@ fn walk(start: &Path, cancel: &AtomicBool, bytes_seen: &AtomicU64) -> (Tally, Ve
             tally.unreadable += 1;
             continue;
         };
-        for item in read.flatten() {
+        let mut skipped = 0;
+        for (item, meta) in listed(read, &mut skipped) {
             // What the folder's listing already says: no file is opened, which makes the walk
             // several times faster, and a link is seen as a link, never followed.
-            let Ok(meta) = item.metadata() else {
-                continue;
-            };
             if is_link(&meta) {
                 continue;
             }
@@ -441,6 +470,7 @@ fn walk(start: &Path, cancel: &AtomicBool, bytes_seen: &AtomicU64) -> (Tally, Ve
                 tally.add_file(item.path(), meta.len(), meta.modified().ok());
             }
         }
+        tally.unreadable += skipped;
     }
     // A folder comes after the one it is in, so going backwards adds each into its parent once
     // its own total is complete.
@@ -632,12 +662,10 @@ pub fn analyze(
         return report;
     };
     let bytes_seen = AtomicU64::new(0);
-    let children: Vec<(PathBuf, fs::Metadata)> = read
-        .flatten()
-        .filter_map(|item| {
-            let meta = item.metadata().ok()?;
-            (!is_link(&meta)).then(|| (item.path(), meta))
-        })
+    let mut root_unreadable = 0;
+    let children: Vec<(PathBuf, fs::Metadata)> = listed(read, &mut root_unreadable)
+        .filter(|(_, meta)| !is_link(meta))
+        .map(|(item, meta)| (item.path(), meta))
         .collect();
 
     let measured: Vec<(Entry, Tally, Option<Vec<Folder>>)> = children
@@ -696,7 +724,7 @@ pub fn analyze(
     report.entries.sort_by_key(|e| Reverse(e.size));
     report.total = all.size;
     report.files = all.files;
-    report.unreadable = all.unreadable;
+    report.unreadable = all.unreadable.saturating_add(root_unreadable);
     report.cancelled = cancel.load(Ordering::Relaxed);
     report.stale_files = all.stale.0;
     report.stale_bytes = all.stale.1;
@@ -786,6 +814,30 @@ mod tests {
         assert!(report.entries.is_empty() && report.total == 0);
         let missing = analyze(&dir.path().join("nope"), &AtomicBool::new(false), None);
         assert_eq!(missing.unreadable, 1);
+    }
+
+    #[test]
+    fn an_entry_that_cannot_be_listed_or_read_is_counted_as_unreadable() {
+        struct Fake(bool);
+        impl ListedEntry for Fake {
+            fn details(&self) -> io::Result<fs::Metadata> {
+                if self.0 {
+                    fs::metadata(".")
+                } else {
+                    Err(io::ErrorKind::PermissionDenied.into())
+                }
+            }
+        }
+        let items = vec![
+            Ok(Fake(true)),
+            Err(io::Error::from(io::ErrorKind::Other)),
+            Ok(Fake(false)),
+            Ok(Fake(true)),
+        ];
+        let mut unreadable = 0;
+        let kept = listed(items.into_iter(), &mut unreadable).count();
+        assert_eq!(kept, 2);
+        assert_eq!(unreadable, 2);
     }
 
     #[cfg(windows)]
