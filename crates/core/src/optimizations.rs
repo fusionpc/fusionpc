@@ -419,6 +419,11 @@ mod tests {
             None,
             "Edge, not Windows, restarts"
         );
+        assert_eq!(
+            finish("edge-closes-fully"),
+            None,
+            "Edge, not Windows, restarts"
+        );
     }
 
     #[test]

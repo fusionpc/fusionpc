@@ -7,6 +7,8 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ### New
 
+- **Edge closes fully:** a new Speed optimization stops Microsoft Edge running in the background after its last
+  window is closed and starting at sign-in (Edge's startup boost and background mode policies).
 - **Six optimizations against ads and suggestions:** no promoted apps installed in your account (without
   administrator rights, on every edition), no account reminders in Start and Settings, no Microsoft Store
   suggestions in search, no suggested apps in the Share window, no OneDrive offers in File Explorer, and no

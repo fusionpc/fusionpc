@@ -1797,6 +1797,29 @@
       ]
     },
     {
+      "id": "edge-closes-fully",
+      "name": "Edge closes fully",
+      "group": "Speed",
+      "risk": "safe",
+      "description": "Microsoft Edge stops when you close its last window, and does not start in the background when you sign in. Frees the memory it would keep.",
+      "note": "Edge opens a little slower the first time after sign-in. Restart Edge to see a change. Needs administrator rights, because Windows protects policy settings.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\Microsoft\\Edge",
+          "name": "StartupBoostEnabled",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\Microsoft\\Edge",
+          "name": "BackgroundModeEnabled",
+          "dword": 0
+        }
+      ]
+    },
+    {
       "id": "quiet-brave",
       "name": "Brave without Rewards, Wallet, VPN or Leo",
       "group": "Behaviour",
