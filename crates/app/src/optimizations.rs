@@ -118,6 +118,7 @@ impl OptimizationsPage {
         ui.add_space(8.0);
         ui.spacing_mut().item_spacing.y = row::SPACING;
         let mut asked = None;
+        let mut details = None;
         for (index, bundle) in self.bundles.iter().enumerate() {
             let (on, total) = bundles::counts_in(bundle, states.iter().copied());
             let status = format!("{on} of {total} on");
@@ -138,7 +139,25 @@ impl OptimizationsPage {
                             asked = Some((index, action));
                         }
                     }
+                    // Left of Apply and Undo, as Details sits left of each optimization's switch;
+                    // it only shows, so it works even while the buttons cannot.
+                    let said = format!("{} details", bundle.name());
+                    if Button::new("Details")
+                        .spoken(&said)
+                        .show(ui, text, t)
+                        .clicked()
+                    {
+                        details = Some(index);
+                    }
                 });
+        }
+        if let Some(bundle) = details.and_then(|i| self.bundles.get(i)) {
+            let (title, lines) = bundles::contents(bundle, states);
+            return Some(Action::Details(Question {
+                title,
+                lines,
+                ..Question::default()
+            }));
         }
         let (index, action) = asked?;
         let bundle = self.bundles.get(index)?;

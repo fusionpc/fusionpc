@@ -7,6 +7,8 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ### New
 
+- **Bundle details:** each bundle has a Details button that lists every optimization in it, whether it is
+  on now and what it does; Apply and Undo list what they will change one per line.
 - **Edge closes fully:** a new Speed optimization stops Microsoft Edge running in the background after its last
   window is closed and starting at sign-in (Edge's startup boost and background mode policies).
 - **Six optimizations against ads and suggestions:** no promoted apps installed in your account (without

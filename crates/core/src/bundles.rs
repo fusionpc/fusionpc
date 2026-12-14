@@ -296,6 +296,48 @@ pub fn names_line(names: &[&str]) -> String {
     line
 }
 
+/// What is in a bundle, for its Details dialog: a title, then one line per optimization in the
+/// bundle's own order with whether it is on now, what it does, and for a moderate one what it
+/// stops. `states` are the optimizations this PC lists; one missing from them does not fit this
+/// version of Windows and says so. Windows defaults touches every optimization, so it says what it
+/// does and how many are on instead of listing them all.
+pub fn contents(bundle: &Bundle, states: &[(&'static str, State)]) -> (String, Vec<String>) {
+    let title = format!("What is in {}", bundle.name());
+    let mut lines = Vec::new();
+    match bundle.kind {
+        Kind::Preset(preset) => {
+            lines.push(preset.description.to_string());
+            for id in preset.tweaks {
+                let Some(tweak) = tweaks::find(id) else {
+                    continue;
+                };
+                let now = match states.iter().find(|(listed, _)| listed == id) {
+                    Some((_, State::On)) => "on",
+                    Some((_, State::Partly)) => "partly on",
+                    Some((_, State::Off)) => "off",
+                    None => "not for this version of Windows",
+                };
+                let mut line = format!("{} ({now}): {}", tweak.name, tweak.description);
+                if tweak.risk == tweaks::Risk::Moderate
+                    && let Some(note) = tweak.note
+                {
+                    line.push(' ');
+                    line.push_str(note);
+                }
+                lines.push(line);
+            }
+        }
+        Kind::Defaults => {
+            let (on, total) = counts_in(bundle, states.iter().copied());
+            lines.push(bundle.description().to_string());
+            lines.push(format!(
+                "{on} of the {total} optimizations are on now; Restore switches each of them off."
+            ));
+        }
+    }
+    (title, lines)
+}
+
 /// The question and what it would do, line by line.
 pub fn prompt_lines(bundle: &Bundle, prompt: &Prompt) -> (String, Vec<String>) {
     let title = format!("{} {}?", verb(bundle, prompt.action), bundle.name());
@@ -307,16 +349,19 @@ pub fn prompt_lines(bundle: &Bundle, prompt: &Prompt) -> (String, Vec<String>) {
             Action::Apply => "switched on",
             Action::Undo => "switched off",
         };
-        // A bundle's own list is short enough to name every change; Windows defaults can
-        // touch every optimization, so it names the first few.
-        let names = match bundle.kind {
-            Kind::Preset(_) => prompt.plan.names.join(", "),
-            Kind::Defaults => names_line(&prompt.plan.names),
-        };
-        lines.push(format!(
-            "{} will be {what}: {names}.",
-            prompt.plan.names.len()
-        ));
+        // A bundle's own list is short enough to name every change, one per line; Windows
+        // defaults can touch every optimization, so it names the first few on one line.
+        let count = prompt.plan.names.len();
+        match bundle.kind {
+            Kind::Preset(_) => {
+                lines.push(format!("{count} will be {what}:"));
+                lines.extend(prompt.plan.names.iter().map(|name| format!("• {name}")));
+            }
+            Kind::Defaults => {
+                let names = names_line(&prompt.plan.names);
+                lines.push(format!("{count} will be {what}: {names}."));
+            }
+        }
         lines.push(
             "FusionPC keeps what each one replaces, so you can switch them back.".to_string(),
         );
@@ -389,6 +434,85 @@ mod tests {
     use crate::registry::{Hive, Value, View};
 
     use super::*;
+
+    #[test]
+    fn a_bundle_s_details_list_each_member_in_order_with_whether_it_is_on() {
+        let quieter = all()
+            .into_iter()
+            .find(|b| b.name() == "Quieter Windows")
+            .expect("Quieter Windows");
+        let Kind::Preset(preset) = quieter.kind else {
+            panic!("a preset");
+        };
+        let first = tweaks::find(preset.tweaks[0]).expect("first member");
+        let second = tweaks::find(preset.tweaks[1]).expect("second member");
+        // The first is on, the second is not listed on this PC, the rest are off.
+        let mut states: Vec<(&'static str, State)> =
+            preset.tweaks.iter().map(|id| (*id, State::Off)).collect();
+        states[0].1 = State::On;
+        states.remove(1);
+        let (title, lines) = contents(&quieter, &states);
+        assert_eq!(title, "What is in Quieter Windows");
+        assert_eq!(lines.len(), preset.tweaks.len() + 1, "{lines:?}");
+        assert_eq!(lines[0], preset.description);
+        assert_eq!(
+            lines[1],
+            format!("{} (on): {}", first.name, first.description)
+        );
+        assert!(
+            lines[2].starts_with(&format!(
+                "{} (not for this version of Windows)",
+                second.name
+            )),
+            "{}",
+            lines[2]
+        );
+        assert!(
+            lines[3..].iter().all(|l| l.contains(" (off): ")),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn a_moderate_member_says_what_it_stops() {
+        let (bundle, tweak) = all()
+            .into_iter()
+            .find_map(|b| {
+                let Kind::Preset(preset) = b.kind else {
+                    return None;
+                };
+                preset
+                    .tweaks
+                    .iter()
+                    .filter_map(|id| tweaks::find(id))
+                    .find(|t| t.risk == tweaks::Risk::Moderate && t.note.is_some())
+                    .map(|t| (b, t))
+            })
+            .expect("some preset has a moderate optimization with a note");
+        let (_, lines) = contents(&bundle, &[]);
+        let line = lines
+            .iter()
+            .find(|l| l.starts_with(tweak.name))
+            .expect("listed");
+        assert!(line.ends_with(tweak.note.unwrap_or_default()), "{line}");
+    }
+
+    #[test]
+    fn windows_defaults_counts_instead_of_listing_everything() {
+        let defaults = all()
+            .into_iter()
+            .find(|b| !b.can_apply())
+            .expect("Windows defaults");
+        let states = [("a", State::On), ("b", State::Off), ("c", State::On)];
+        let (title, lines) = contents(&defaults, &states);
+        assert_eq!(title, "What is in Windows defaults");
+        assert_eq!(lines.len(), 2);
+        assert!(
+            lines[1].starts_with("2 of the 3 optimizations are on now"),
+            "{}",
+            lines[1]
+        );
+    }
 
     #[test]
     fn a_bundle_keeps_its_buttons_and_greys_the_one_that_does_nothing() {
@@ -579,7 +703,14 @@ mod tests {
         };
         let (title, lines) = prompt_lines(&privacy, &prompt);
         assert_eq!(title, "Apply Privacy first?");
-        assert!(lines[0].contains("will be switched on"));
+        assert_eq!(
+            lines[0],
+            format!("{} will be switched on:", prompt.plan.names.len())
+        );
+        // One line each, in the plan's order, right under the count.
+        for (i, name) in prompt.plan.names.iter().enumerate() {
+            assert_eq!(lines[i + 1], format!("• {name}"));
+        }
         assert!(
             lines
                 .iter()
