@@ -180,7 +180,11 @@ impl RegistryPage {
             } else {
                 "Scan"
             };
-            scan = Button::new(label).enabled(idle).show(ui, text, t).clicked();
+            scan = Button::new(label)
+                .fits(&["Scan", "Scan again"])
+                .enabled(idle)
+                .show(ui, text, t)
+                .clicked();
             if self.state.issues.is_some() {
                 let label = format!("Remove {}", count(chosen, "entry", "entries"));
                 if Button::new(&label)

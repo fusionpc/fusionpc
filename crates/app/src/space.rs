@@ -402,6 +402,7 @@ impl SpacePage {
                     let stopping = self.state.cancel.load(Ordering::Relaxed);
                     let label = if stopping { "Stopping\u{2026}" } else { "Stop" };
                     if Button::new(label)
+                        .fits(&["Stop", "Stopping\u{2026}"])
                         .enabled(!stopping)
                         .show(ui, text, t)
                         .clicked()
@@ -697,6 +698,7 @@ impl SpacePage {
                     flip = Some((which, value));
                 }
             } else if Button::new(if on { "Turn off" } else { "Turn on" })
+                .fits(&["Turn off", "Turn on"])
                 .shield(true)
                 .show(ui, text, t)
                 .clicked()

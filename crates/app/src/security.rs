@@ -509,7 +509,11 @@ impl SecurityPage {
                 Row::new("\u{E83D}", "Smart App Control", detail)
                     .status(word)
                     .show(ui, text, t, |ui, text| {
-                        if Button::new(button).show(ui, text, t).clicked() {
+                        if Button::new(button)
+                            .fits(&["Learn more", "Open settings"])
+                            .show(ui, text, t)
+                            .clicked()
+                        {
                             let _ = fusionpc_win::shell_open(security::APP_BROWSER_PAGE, "");
                         }
                     });

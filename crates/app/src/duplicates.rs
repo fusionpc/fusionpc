@@ -405,6 +405,7 @@ impl DuplicatesPage {
                     let stopping = self.state.cancel.load(Ordering::Relaxed);
                     let label = if stopping { "Stopping\u{2026}" } else { "Stop" };
                     if Button::new(label)
+                        .fits(&["Stop", "Stopping\u{2026}"])
                         .enabled(!stopping)
                         .show(ui, text, t)
                         .clicked()
