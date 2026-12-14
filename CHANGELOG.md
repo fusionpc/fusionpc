@@ -7,6 +7,8 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ### New
 
+- **Taskbar opens the last window:** clicking a taskbar button with several windows brings back the one you
+  used last instead of showing them all (Taskbar group; Microsoft does not document this setting).
 - **Edge closes fully:** a new Speed optimization stops Microsoft Edge running in the background after its last
   window is closed and starting at sign-in (Edge's startup boost and background mode policies).
 - **Six optimizations against ads and suggestions:** no promoted apps installed in your account (without
