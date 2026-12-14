@@ -36,7 +36,9 @@ fn shield_picture(ctx: &egui::Context) -> Option<egui::TextureId> {
 /// Every button's height.
 pub const HEIGHT: f32 = 32.0;
 const PAD_X: f32 = 12.0;
-const MIN_WIDTH: f32 = 96.0;
+/// The narrowest a button gets. Windows sizes a button to its label with 12 points each side;
+/// this only keeps a very short label ("OK") from making a tiny target.
+const MIN_WIDTH: f32 = 64.0;
 const GAP: f32 = 8.0;
 
 /// A button. Build it, then [`Button::show`] it; the response says whether it was clicked.
@@ -47,6 +49,9 @@ pub struct Button<'a> {
     shield: bool,
     enabled: bool,
     width: f32,
+    /// Labels this button switches between ("Stop" and "Stopping…"): it is as wide as the
+    /// widest, so it never changes size when its label does.
+    fits: &'a [&'a str],
     /// A Segoe Fluent Icons glyph shown instead of the label, on a square button; the label is
     /// then its name for screen readers and its tooltip.
     glyph: Option<&'a str>,
@@ -62,6 +67,7 @@ impl<'a> Button<'a> {
             shield: false,
             enabled: true,
             width: 0.0,
+            fits: &[],
             glyph: None,
             spoken: None,
         }
@@ -100,6 +106,13 @@ impl<'a> Button<'a> {
         self
     }
 
+    /// As wide as the widest of `labels`, the labels this button switches between, so it keeps
+    /// its size and nothing beside it moves.
+    pub fn fits(mut self, labels: &'a [&'a str]) -> Self {
+        self.fits = labels;
+        self
+    }
+
     /// At least this wide, as the buttons of a dialog, which share its width.
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
@@ -112,6 +125,11 @@ impl<'a> Button<'a> {
         let rest = colors(theme, self.accent, State::Rest);
         let ink = Ink::new(rest.text, rest.fill);
         let label = text.measure(&ctx, self.label, Role::Body, ink, None);
+        let widest = self
+            .fits
+            .iter()
+            .map(|other| text.measure(&ctx, other, Role::Body, ink, None).x)
+            .fold(label.x, f32::max);
         let shield = if self.shield {
             text.measure(&ctx, SHIELD, Role::Icon, ink, None)
         } else {
@@ -121,7 +139,7 @@ impl<'a> Button<'a> {
         let width = if self.glyph.is_some() {
             HEIGHT
         } else {
-            (PAD_X * 2.0 + shield.x + gap + label.x)
+            (PAD_X * 2.0 + shield.x + gap + widest)
                 .max(MIN_WIDTH)
                 .max(self.width)
         };
@@ -284,6 +302,45 @@ mod tests {
         all
     }
     const STATES: [State; 4] = [State::Rest, State::Hover, State::Pressed, State::Disabled];
+
+    /// The width each button gets, drawn once in a frame.
+    fn widths(buttons: &[Button<'_>]) -> Vec<f32> {
+        let ctx = egui::Context::default();
+        let t = Theme::light(crate::theme::WINDOWS_BLUE);
+        let mut text = Text::new();
+        let mut found = Vec::new();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            for button in buttons {
+                found.push(button.show(ui, &mut text, &t).rect.width());
+            }
+        });
+        // No renderer here takes the text textures; dropping them unread is the point.
+        out.textures_delta.clear();
+        found
+    }
+
+    #[test]
+    fn a_button_fits_its_label_and_keeps_its_size_when_the_label_changes() {
+        let alternatives = ["Stop", "Stopping\u{2026}"];
+        let found = widths(&[
+            Button::new("OK"),
+            Button::new("Details"),
+            Button::new("Stop").fits(&alternatives),
+            Button::new("Stopping\u{2026}").fits(&alternatives),
+            Button::new("Stop"),
+        ]);
+        assert_eq!(
+            found[0], MIN_WIDTH,
+            "a very short label keeps a fair target"
+        );
+        assert!(
+            found[1] < 96.0,
+            "Details is its text and padding: {}",
+            found[1]
+        );
+        assert_eq!(found[2], found[3], "Stop and Stopping keep one size");
+        assert!(found[4] < found[2], "without fits, Stop is narrower");
+    }
 
     #[test]
     fn labels_stay_readable_in_every_theme_and_state() {

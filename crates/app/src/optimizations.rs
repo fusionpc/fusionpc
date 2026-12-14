@@ -38,6 +38,9 @@ pub enum Action {
     Ask(Question),
     /// Show what a setting changes; there is nothing to answer.
     Details(Question),
+    /// A bundle's Details with a box per optimization; a yes goes back through
+    /// [`OptimizationsPage::save_members`].
+    Members(Question),
 }
 
 pub struct OptimizationsPage {
@@ -48,6 +51,9 @@ pub struct OptimizationsPage {
     prompt: Option<Prompt>,
     /// What the last bundle did.
     note: Option<String>,
+    /// The bundle whose Details are open with boxes, and each box's optimization with whether it
+    /// was on when the dialog opened.
+    members: Option<(Bundle, Vec<(&'static str, bool)>)>,
     /// Which risks the list shows, as an index into [`Show::ALL`].
     show: usize,
     /// Whether FusionPC's window had the focus last frame: coming back to it, Windows is asked
@@ -63,6 +69,7 @@ impl Default for OptimizationsPage {
             bundles: bundles::all(),
             prompt: None,
             note: None,
+            members: None,
             show: 0,
             focused: true,
         }
@@ -70,6 +77,24 @@ impl Default for OptimizationsPage {
 }
 
 impl OptimizationsPage {
+    /// Switches on what was selected and off what was cleared in a bundle's Details (`choices`, in
+    /// the order the dialog listed them), each through its own undo, and says what happened above
+    /// the bundles. Returns whether anything was tried, so Overview counts again: even a failed
+    /// change can leave a setting changed halfway.
+    pub fn save_members(&mut self, choices: &[(String, bool)]) -> bool {
+        let Some((bundle, members)) = self.members.take() else {
+            return false;
+        };
+        let (Some(entries), Some(dir)) =
+            (&mut self.entries, fusionpc_core::appsettings::data_dir())
+        else {
+            return false;
+        };
+        let saved = bundles::save_members(&SystemRegistry, &dir, entries, &members, choices);
+        self.note = Some(bundles::members_saved(&bundle, &saved));
+        saved.touched
+    }
+
     /// Carries out the bundle asked about, after the person said yes, and reads the settings
     /// again so the page shows what Windows now holds. Returns whether anything changed.
     pub fn run_bundle(&mut self) -> bool {
@@ -118,6 +143,7 @@ impl OptimizationsPage {
         ui.add_space(8.0);
         ui.spacing_mut().item_spacing.y = row::SPACING;
         let mut asked = None;
+        let mut details = None;
         for (index, bundle) in self.bundles.iter().enumerate() {
             let (on, total) = bundles::counts_in(bundle, states.iter().copied());
             let status = format!("{on} of {total} on");
@@ -138,7 +164,32 @@ impl OptimizationsPage {
                             asked = Some((index, action));
                         }
                     }
+                    // Left of Apply and Undo, as Details sits left of each optimization's switch;
+                    // it only shows, so it works even while the buttons cannot.
+                    let said = format!("{} details", bundle.name());
+                    if Button::new("Details")
+                        .spoken(&said)
+                        .show(ui, text, t)
+                        .clicked()
+                    {
+                        details = Some(index);
+                    }
                 });
+        }
+        if let Some(bundle) = details.and_then(|i| self.bundles.get(i)).copied() {
+            let entries = self.entries.as_deref().unwrap_or_default();
+            let can_keep_undo = fusionpc_core::appsettings::data_dir().is_some();
+            let contents = bundles::contents(&bundle, entries, self.elevated, can_keep_undo);
+            let question = contents_question(&contents);
+            if contents.members.is_empty() {
+                return Some(Action::Details(question));
+            }
+            self.members = Some((
+                bundle,
+                contents.members.iter().map(|m| (m.id, m.on)).collect(),
+            ));
+            self.note = None;
+            return Some(Action::Members(question));
         }
         let (index, action) = asked?;
         let bundle = self.bundles.get(index)?;
@@ -363,6 +414,25 @@ fn question(bundle: &Bundle, prompt: &Prompt) -> Question {
     }
 }
 
+/// A bundle's Details: a box per optimization it can switch here, and Save changes when there is
+/// any. Saving writes to the registry, so Cancel is the default button.
+fn contents_question(contents: &bundles::Contents) -> Question {
+    Question {
+        title: contents.title.clone(),
+        lines: contents.lines.clone(),
+        choices: contents
+            .members
+            .iter()
+            .map(|m| (m.label.clone(), m.on))
+            .collect(),
+        choices_optional: true,
+        notes: contents.notes.clone(),
+        yes: (!contents.members.is_empty()).then(|| "Save changes".to_string()),
+        final_step: true,
+        ..Question::default()
+    }
+}
+
 /// What a setting changes, as a dialog with only Close: each registry value, what is there now
 /// and what switching it off puts back. A setting of the person's own while FusionPC runs as
 /// another account says only why it cannot be shown.
@@ -437,6 +507,25 @@ fn group_glyph(group: &str) -> &'static str {
 mod tests {
     use super::*;
     use fusionpc_core::registry::{Hive, Value, View};
+
+    #[test]
+    fn a_bundle_s_details_make_cancel_the_default_button() {
+        let contents = bundles::Contents {
+            title: "What is in Quieter Windows".to_string(),
+            members: vec![bundles::Member {
+                id: "faster-menus",
+                label: "Faster menus".to_string(),
+                on: true,
+            }],
+            ..bundles::Contents::default()
+        };
+        let q = contents_question(&contents);
+        assert_eq!(q.yes.as_deref(), Some("Save changes"));
+        assert_eq!(q.choices, [("Faster menus".to_string(), true)]);
+        assert!(q.final_step, "saving writes to the registry");
+        let only_notes = contents_question(&bundles::Contents::default());
+        assert!(only_notes.yes.is_none(), "nothing to save, only Close");
+    }
 
     /// Where the bundles section ends, drawn once with `note`.
     fn bundles_end(note: Option<&str>) -> f32 {

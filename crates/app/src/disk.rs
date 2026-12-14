@@ -392,7 +392,9 @@ impl DiskPage {
         } else {
             "Stop"
         };
-        let mut button = Button::new(label).enabled(!self.state.stopping);
+        let mut button = Button::new(label)
+            .fits(&["Stop", "Stopping\u{2026}"])
+            .enabled(!self.state.stopping);
         if !self.elevated {
             button = button.shield(true);
         }

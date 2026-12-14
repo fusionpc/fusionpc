@@ -41,6 +41,8 @@ enum Asker {
     /// Remove a browser extension's registry entry.
     Extensions,
     Bundle,
+    /// A bundle's Details with a box per optimization.
+    BundleMembers,
     ClearRuns,
     RemoveRestorePoint,
     RemoveForGood,
@@ -734,6 +736,7 @@ impl Shell {
                 (Asker::Update, Answer::Yes) => self.apps.update(ctx),
                 (Asker::Notice, _)
                 | (Asker::Bundle, Answer::Cancel)
+                | (Asker::BundleMembers, Answer::Cancel)
                 | (Asker::ClearRuns, Answer::Cancel)
                 | (Asker::RemoveForGood, Answer::Cancel)
                 | (Asker::RemoveRule, Answer::Cancel)
@@ -797,6 +800,11 @@ impl Shell {
                 (Asker::RemoveRestorePoint, Answer::Yes) => self.restore.remove_asked(ctx),
                 (Asker::RemoveRestorePoint, Answer::Cancel) => self.restore.cancelled(),
                 (Asker::ClearRuns, Answer::Yes) => self.activity.clear_runs(ctx),
+                (Asker::BundleMembers, Answer::Yes) => {
+                    if self.optimizations.save_members(&question.choices) {
+                        self.overview.check(ctx);
+                    }
+                }
                 (Asker::Bundle, Answer::Yes) => {
                     if self.optimizations.run_bundle() {
                         self.overview.check(ctx);
@@ -1430,6 +1438,10 @@ impl Shell {
                                     Some(crate::optimizations::Action::Ask(q)) => {
                                         self.question = Some(q);
                                         self.asked_by = Asker::Bundle;
+                                    }
+                                    Some(crate::optimizations::Action::Members(q)) => {
+                                        self.question = Some(q);
+                                        self.asked_by = Asker::BundleMembers;
                                     }
                                     Some(crate::optimizations::Action::Details(q)) => {
                                         self.question = Some(q);

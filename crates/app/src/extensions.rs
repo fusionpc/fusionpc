@@ -163,7 +163,11 @@ impl ExtensionsPage {
                             } else {
                                 ("Trust", true)
                             };
-                            if Button::new(label).show(ui, text, t).clicked() {
+                            if Button::new(label)
+                                .fits(&["Count it again", "Trust"])
+                                .show(ui, text, t)
+                                .clicked()
+                            {
                                 trust = Some((ext.key(), again));
                             }
                         }

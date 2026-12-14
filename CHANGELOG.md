@@ -7,6 +7,11 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ### New
 
+- **Bundle details:** each bundle has a Details button that lists every optimization in it with a box,
+  selected when it is on, and what it does; Save changes switches on and off only what you changed. Apply and
+  Undo list what they will change one per line.
+- **Steadier dialogs and slimmer buttons:** dialogs open where they stay instead of jumping into place, and
+  buttons are as wide as their label (at least 64 points) instead of 96.
 - **Taskbar opens the last window:** clicking a taskbar button with several windows brings back the one you
   used last instead of showing them all (Taskbar group; Microsoft does not document this setting).
 - **Edge closes fully:** a new Speed optimization stops Microsoft Edge running in the background after its last
