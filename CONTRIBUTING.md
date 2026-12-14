@@ -57,7 +57,7 @@ control. Every question is a modal dialog (`crates/app/src/shell.rs`); page titl
 
 ## Working on a change
 
-- `cargo xtask ci` is the gate (format, clippy `-D warnings`, tests, dependency policy, dependency list, assets).
+- `cargo xtask ci` is the gate (format, clippy `-D warnings`, tests, layers, dependency policy, dependency list, assets).
   It passes before every commit.
 - A feature is done when it has tests, a CLI command, an app page and a topic in `crates/core/src/help.rs` (then
   `cargo xtask guide`).

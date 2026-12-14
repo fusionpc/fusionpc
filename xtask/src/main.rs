@@ -1,6 +1,7 @@
 //! Developer tasks, run with `cargo xtask <task>`.
 //!
-//! - `ci`: every check a commit must pass (format, clippy, tests, dependency policy, assets).
+//! - `ci`: every check a commit must pass (format, clippy, tests, layers, dependency policy, assets).
+//! - `layers`: no crate depends on a layer above it or, below the app, on the UI toolkit.
 //! - `assets`: every bundled asset file must be named in `THIRD-PARTY-NOTICES.md`.
 //! - `guide`: write `docs/guide.md` from the built-in guide.
 //! - `notices`: the list of shipped crates and licences; `package`: a portable zip with checksums.
@@ -19,6 +20,7 @@ mod cli_reference;
 mod coverage;
 mod fuzz;
 mod guide;
+mod layers;
 mod notices;
 mod package;
 mod version;
@@ -35,6 +37,7 @@ fn main() -> ExitCode {
         "ci" => ci::run(&root, &rest),
         "assets" => assets::run(&root, &rest),
         "guide" => guide::run(&root),
+        "layers" => layers::run(&root),
         "cli-reference" => cli_reference::run(&root),
         "notices" => notices::run(&root, &rest),
         "package" => package::run(&root, &rest),
@@ -44,9 +47,14 @@ fn main() -> ExitCode {
         "version" => version::run(&root, &rest),
         _ => {
             eprintln!(
-                "usage: cargo xtask <ci | assets | guide | cli-reference | notices | package | arm64 | fuzz | coverage | version>"
+                "usage: cargo xtask <ci | assets | layers | guide | cli-reference | notices | package | arm64 | fuzz | coverage | version>"
             );
-            eprintln!("  ci [--keep-going]   format, clippy, tests, dependency policy, assets");
+            eprintln!(
+                "  ci [--keep-going]   format, clippy, tests, layers, dependency policy, assets"
+            );
+            eprintln!(
+                "  layers              check that no crate depends on a layer above it or on the UI toolkit"
+            );
             eprintln!(
                 "  assets [--write]    check that every asset file is listed in THIRD-PARTY-NOTICES.md and hashed in assets.sha256 (--write updates the hashes)"
             );
