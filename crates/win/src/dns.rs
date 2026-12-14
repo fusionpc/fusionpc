@@ -32,6 +32,30 @@ pub fn servers(adapter: &str) -> io::Result<Servers> {
     imp::servers(adapter)
 }
 
+/// The DNS servers the connected Ethernet and Wi-Fi adapters ask now, set by hand or by the
+/// network, each once, in the order Windows lists them, at port 53. A link-local IPv6 server keeps
+/// its scope (which adapter reaches it), without which it cannot be asked.
+pub fn in_use() -> io::Result<Vec<std::net::SocketAddr>> {
+    imp::in_use()
+}
+
+/// Fills a buffer by calling `fetch(buffer, size)` until it fits: Windows answers 111
+/// (`ERROR_BUFFER_OVERFLOW`) and sets `size` to what it needs when a list grew in between. After
+/// four such answers it gives up rather than hand on a buffer Windows never filled.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn fill_retrying(mut fetch: impl FnMut(&mut [u64], &mut u32) -> u32) -> io::Result<Vec<u64>> {
+    let mut size = 16 * 1024_u32;
+    for _ in 0..4 {
+        let mut buffer: Vec<u64> = vec![0; size as usize / 8 + 1];
+        match fetch(&mut buffer, &mut size) {
+            0 => return Ok(buffer),
+            111 => continue,
+            other => return Err(io::Error::from_raw_os_error(other as i32)),
+        }
+    }
+    Err(io::Error::other("the adapter list kept growing"))
+}
+
 /// Sets the adapter's servers (empty: back to the network's), with DNS over HTTPS when `encrypt`
 /// (falling back to plain DNS if a server does not answer encrypted, so names never stop working).
 pub fn set_servers(adapter: &str, servers: &Servers, encrypt: bool) -> io::Result<()> {
@@ -98,28 +122,26 @@ mod imp {
         String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(ptr, len) })
     }
 
-    pub fn adapters() -> io::Result<Vec<Adapter>> {
-        let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
-        let mut size = 16 * 1024_u32;
-        let mut buffer: Vec<u64> = Vec::new();
-        for _ in 0..4 {
-            buffer = vec![0; size as usize / 8 + 1];
-            // SAFETY: the buffer holds `size` bytes, 8-byte aligned; `size` is writable.
-            let code = unsafe {
+    /// `GetAdaptersAddresses`' list, in a buffer that keeps it alive.
+    fn adapter_buffer(flags: u32) -> io::Result<Vec<u64>> {
+        super::fill_retrying(|buffer, size| {
+            // SAFETY: `fill_retrying` made the buffer at least `size` bytes, 8-byte aligned;
+            // `size` is writable.
+            unsafe {
                 GetAdaptersAddresses(
                     AF_UNSPEC,
                     flags,
                     std::ptr::null(),
                     buffer.as_mut_ptr().cast(),
-                    &raw mut size,
+                    size,
                 )
-            };
-            match code {
-                0 => break,
-                111 => continue, // ERROR_BUFFER_OVERFLOW: `size` now says how much is needed.
-                other => return Err(io::Error::from_raw_os_error(other as i32)),
             }
-        }
+        })
+    }
+
+    pub fn adapters() -> io::Result<Vec<Adapter>> {
+        let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+        let buffer = adapter_buffer(flags)?;
         let mut list = Vec::new();
         let mut node = buffer.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
         while !node.is_null() {
@@ -139,6 +161,63 @@ mod imp {
             node = adapter.Next;
         }
         Ok(list)
+    }
+
+    pub fn in_use() -> io::Result<Vec<std::net::SocketAddr>> {
+        use std::net::{Ipv6Addr, SocketAddr, SocketAddrV6};
+        use windows_sys::Win32::Networking::WinSock::{
+            AF_INET, AF_INET6, SOCKADDR_IN, SOCKADDR_IN6,
+        };
+        let buffer = adapter_buffer(GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST)?;
+        let mut found: Vec<SocketAddr> = Vec::new();
+        let mut node = buffer.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+        while !node.is_null() {
+            // SAFETY: a node of the list Windows wrote into `buffer`, which is still alive.
+            let adapter = unsafe { &*node };
+            node = adapter.Next;
+            if adapter.OperStatus != OPER_UP
+                || !matches!(adapter.IfType, IF_TYPE_ETHERNET | IF_TYPE_WIFI)
+            {
+                continue;
+            }
+            let mut server = adapter.FirstDnsServerAddress;
+            while !server.is_null() {
+                // SAFETY: a node of the adapter's DNS server list, inside `buffer`.
+                let entry = unsafe { &*server };
+                server = entry.Next;
+                let address = entry.Address.lpSockaddr;
+                let length = usize::try_from(entry.Address.iSockaddrLength).unwrap_or(0);
+                if address.is_null() {
+                    continue;
+                }
+                // SAFETY: Windows points at a socket address of `length` bytes; its family says
+                // which kind, and the length is checked before reading it as that kind.
+                let ip = unsafe {
+                    match (*address).sa_family {
+                        AF_INET if length >= size_of::<SOCKADDR_IN>() => {
+                            let v4 = &*address.cast::<SOCKADDR_IN>();
+                            let ip = std::net::Ipv4Addr::from(
+                                u32::from_be(v4.sin_addr.S_un.S_addr).to_be_bytes(),
+                            );
+                            Some(SocketAddr::from((ip, 53)))
+                        }
+                        AF_INET6 if length >= size_of::<SOCKADDR_IN6>() => {
+                            let v6 = &*address.cast::<SOCKADDR_IN6>();
+                            let ip = Ipv6Addr::from(v6.sin6_addr.u.Byte);
+                            let scope = v6.Anonymous.sin6_scope_id;
+                            Some(SocketAddr::V6(SocketAddrV6::new(ip, 53, 0, scope)))
+                        }
+                        _ => None,
+                    }
+                };
+                if let Some(ip) = ip
+                    && !found.contains(&ip)
+                {
+                    found.push(ip);
+                }
+            }
+        }
+        Ok(found)
     }
 
     fn read(adapter: GUID, ipv6: bool) -> io::Result<String> {
@@ -238,6 +317,9 @@ mod imp {
     pub fn servers(_: &str) -> io::Result<Servers> {
         none()
     }
+    pub fn in_use() -> io::Result<Vec<std::net::SocketAddr>> {
+        none()
+    }
     pub fn set(_: &str, _: &Servers, _: bool) -> io::Result<()> {
         none()
     }
@@ -253,5 +335,47 @@ mod tests {
         let up: Vec<&Adapter> = list.iter().filter(|a| a.up && a.physical).collect();
         assert!(!up.is_empty(), "{list:?}");
         assert!(servers(&up[0].id).is_ok());
+        // A connected PC asks at least one DNS server.
+        assert!(!in_use().expect("reads").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::fill_retrying;
+
+    #[test]
+    fn a_list_that_keeps_growing_is_an_error_and_one_that_settles_is_read() {
+        let mut calls = 0;
+        let growing = fill_retrying(|_, size| {
+            calls += 1;
+            *size += 8;
+            111
+        });
+        assert!(growing.is_err());
+        assert_eq!(calls, 4);
+
+        let mut sizes = Vec::new();
+        let settled = fill_retrying(|buffer, size| {
+            sizes.push(buffer.len());
+            if sizes.len() == 1 {
+                *size = 64 * 1024;
+                111
+            } else {
+                buffer[0] = 7;
+                0
+            }
+        })
+        .expect("filled");
+        assert_eq!(settled[0], 7);
+        assert_eq!(
+            sizes,
+            [16 * 1024 / 8 + 1, 64 * 1024 / 8 + 1],
+            "the second try is as big as asked"
+        );
+        assert!(
+            fill_retrying(|_, _| 5).is_err(),
+            "another error is passed on"
+        );
     }
 }

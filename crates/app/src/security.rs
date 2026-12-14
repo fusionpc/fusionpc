@@ -41,6 +41,9 @@ const SCAN_SHOWN_FOR: u64 = 24 * 3600;
 
 type Job = Receiver<Result<String, String>>;
 
+/// The speed test's slot under Safer DNS: two lines of status and two of the note.
+const SPEED_HEIGHT: f32 = 72.0;
+
 pub struct SecurityPage {
     findings: Option<Findings>,
     reading: Option<(u32, Receiver<Findings>)>,
@@ -50,6 +53,9 @@ pub struct SecurityPage {
     /// A protection that leaves the PC open is about to change: the question is showing.
     confirm: Option<(Protection, bool)>,
     dns_job: Option<Job>,
+    /// Safer DNS's speed test: running, then its line (or why it could not run).
+    speed_job: Option<Receiver<Result<String, String>>>,
+    speed: Option<Result<String, String>>,
     update_job: Option<Job>,
     last_scan: Option<ScanRun>,
     scan_asked: Option<(bool, u64)>,
@@ -73,6 +79,8 @@ impl Default for SecurityPage {
             switch_job: None,
             confirm: None,
             dns_job: None,
+            speed_job: None,
+            speed: None,
             update_job: None,
             last_scan: None,
             scan_asked: None,
@@ -243,6 +251,12 @@ impl SecurityPage {
                 self.note = Some(result);
             }
             self.next_switch(ctx);
+        }
+        if let Some(job) = &self.speed_job
+            && let Ok(result) = job.try_recv()
+        {
+            self.speed_job = None;
+            self.speed = Some(result);
         }
         for slot in [&mut self.dns_job, &mut self.update_job] {
             if let Some(job) = slot
@@ -542,13 +556,63 @@ impl SecurityPage {
                 }
                 let before = self.dns;
                 let busy = self.dns_job.is_some();
+                let mut test = false;
+                let testing = self.speed_job.is_some();
                 Row::new("\u{E774}", "Safer DNS", detail).show(ui, text, t, |ui, text| {
+                    // Right to left: the list sits at the edge, the test beside it.
                     DropDown::new("security-dns", &mut self.dns, &names)
                         .name("DNS resolver")
                         .enabled(self.elevated && !busy)
                         .width(260.0)
                         .show(ui, text, t);
+                    test = Button::new("Test speed")
+                        .enabled(!testing)
+                        .show(ui, text, t)
+                        .clicked();
                 });
+                if test {
+                    self.speed = None;
+                    self.speed_job = Some(spawn(ui.ctx(), || {
+                        fusionpc_core::dns::speed_test_here()
+                            .map(|timings| fusionpc_core::dns::speed_line(&timings))
+                            .map_err(|e| e.to_string())
+                    }));
+                }
+                // One slot for the status and the note in every state, so the rows below never
+                // move: a longer line scrolls inside it.
+                let wrap = ui.available_width();
+                let quiet = Ink::new(t.secondary, t.window);
+                let (status, ink) = if testing {
+                    ("Timing each resolver\u{2026}".to_string(), quiet)
+                } else {
+                    match &self.speed {
+                        None => (
+                            "Test speed asks each resolver a few times from this PC; nothing changes."
+                                .to_string(),
+                            quiet,
+                        ),
+                        Some(Ok(line)) => (line.clone(), Ink::new(t.text, t.window)),
+                        Some(Err(why)) => (
+                            format!("The speed test could not run: {why}"),
+                            Ink::new(t.caution, t.window),
+                        ),
+                    }
+                };
+                egui::ScrollArea::vertical()
+                    .id_salt("security-dns-speed")
+                    .max_height(SPEED_HEIGHT)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.set_min_height(SPEED_HEIGHT);
+                        text.label(ui, &status, Role::Body, ink, Some(wrap));
+                        text.label(
+                            ui,
+                            fusionpc_core::dns::SPEED_NOTE,
+                            Role::Caption,
+                            quiet,
+                            Some(wrap),
+                        );
+                    });
                 if self.dns != before && self.dns <= fusionpc_core::dns::PROVIDERS.len() {
                     let index = self.dns;
                     self.note = None;
@@ -922,4 +986,56 @@ fn open_antivirus(open_with: &str) {
         &program,
         fusionpc_core::antivirus::launch_arguments(&program),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Rect, pos2, vec2};
+
+    /// Where `label` is drawn on one frame of the page.
+    fn top_of(page: &mut SecurityPage, ctx: &egui::Context, label: &str) -> f64 {
+        ctx.enable_accesskit();
+        let t = Theme::light(crate::theme::WINDOWS_BLUE);
+        let mut text = Text::new();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 4000.0))),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            let _ = page.show(ui, &mut text, &t);
+        });
+        out.textures_delta.clear();
+        let tree = out.platform_output.accesskit_update.expect("a tree");
+        tree.nodes
+            .iter()
+            .find(|(_, n)| n.label().or(n.value()) == Some(label))
+            .and_then(|(_, n)| n.bounds())
+            .map(|b| b.y0)
+            .expect("drawn")
+    }
+
+    #[test]
+    fn the_speed_test_never_moves_the_rows_below_it() {
+        let ctx = egui::Context::default();
+        let mut page = SecurityPage {
+            findings: Some(Findings {
+                dns: Some(fusionpc_core::dns::Current::Automatic),
+                ..Findings::default()
+            }),
+            last_read: Some(Instant::now()),
+            ..SecurityPage::default()
+        };
+        let below = "Device security";
+        let _ = top_of(&mut page, &ctx, below);
+        let idle = top_of(&mut page, &ctx, below);
+        let (_keep, waiting) = channel();
+        page.speed_job = Some(waiting);
+        assert_eq!(top_of(&mut page, &ctx, below), idle, "testing");
+        page.speed_job = None;
+        page.speed = Some(Ok("Now (192.168.1.1) 2 ms \u{b7} Quad9 (9.9.9.9) 6 ms \u{b7} Cloudflare (1.1.1.1) 7 ms \u{b7} Google (8.8.8.8) 14 ms".to_string()));
+        assert_eq!(top_of(&mut page, &ctx, below), idle, "results");
+        page.speed = Some(Err("the network is unreachable".to_string()));
+        assert_eq!(top_of(&mut page, &ctx, below), idle, "a failure");
+    }
 }

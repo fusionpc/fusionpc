@@ -308,7 +308,8 @@ enum Command {
     #[command(subcommand)]
     Updates(UpdatesCommand),
     /// Safer DNS: show what this PC uses, switch to an encrypted public resolver
-    /// (`use cloudflare|quad9|google`), or put it back (`automatic`). Needs administrator rights.
+    /// (`use cloudflare|quad9|google`), or put it back (`automatic`); switching needs administrator
+    /// rights. `speed` times each from this PC (a few lookups each, nothing changed).
     Dns { words: Vec<String> },
     /// Windows features from FusionPC's reviewed list (.NET 3.5, Windows Sandbox, Hyper-V and others):
     /// list them (no words), or `on ID` / `off ID`. Both need administrator rights.

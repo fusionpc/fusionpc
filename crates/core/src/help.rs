@@ -268,10 +268,10 @@ pub const TOPICS: &[Topic] = &[
     Topic {
         id: "security",
         title: "Security",
-        what: "What protects this PC, read from Windows, with a switch for each: the firewall for each kind of network, Microsoft Defender (real-time protection, unwanted apps, sample submission, ransomware and network protection, cloud protection, its definitions and scans), SmartScreen, the vulnerable driver blocklist, LSA protection, memory integrity, AutoPlay, User Account Control, Remote Desktop, safer DNS, and whether you sign in with a Microsoft account.",
+        what: "What protects this PC, read from Windows, with a switch for each: the firewall for each kind of network, Microsoft Defender (real-time protection, unwanted apps, sample submission, ransomware and network protection, cloud protection, its definitions and scans), SmartScreen, the vulnerable driver blocklist, LSA protection, memory integrity, AutoPlay, User Account Control, Remote Desktop, safer DNS, and whether you sign in with a Microsoft account. Safer DNS points the connected adapters at an encrypted public resolver, and its Test speed button times each one, and what the PC asks now, from this PC first (a few lookups each; nothing changes).",
         never: "Leave the PC open without asking: turning off the firewall, real-time protection or memory integrity, turning Remote Desktop on, or setting User Account Control to never notify each asks first (on the command line, needs --yes). It never switches memory integrity on itself; Windows Security does, after checking the drivers. It never turns off tamper protection. For a Microsoft account it only opens the Settings page where you can switch to a local one.",
         undo: "Move the same switch back, on the page or with `fusionpc-cli security`.",
-        command: "fusionpc-cli health --security, fusionpc-cli security",
+        command: "fusionpc-cli health --security, fusionpc-cli security, fusionpc-cli dns [speed]",
         admin: "Reading, no. Switching, yes.",
     },
     Topic {
@@ -467,6 +467,7 @@ mod tests {
             "context-menu",
             "security",
             "features",
+            "dns",
         ];
         for t in TOPICS {
             for part in t.command.split(',') {

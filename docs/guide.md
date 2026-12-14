@@ -249,11 +249,11 @@ A reviewed list of well-known free programs by category, with ready-made sets (l
 
 ## Security
 
-What protects this PC, read from Windows, with a switch for each: the firewall for each kind of network, Microsoft Defender (real-time protection, unwanted apps, sample submission, ransomware and network protection, cloud protection, its definitions and scans), SmartScreen, the vulnerable driver blocklist, LSA protection, memory integrity, AutoPlay, User Account Control, Remote Desktop, safer DNS, and whether you sign in with a Microsoft account.
+What protects this PC, read from Windows, with a switch for each: the firewall for each kind of network, Microsoft Defender (real-time protection, unwanted apps, sample submission, ransomware and network protection, cloud protection, its definitions and scans), SmartScreen, the vulnerable driver blocklist, LSA protection, memory integrity, AutoPlay, User Account Control, Remote Desktop, safer DNS, and whether you sign in with a Microsoft account. Safer DNS points the connected adapters at an encrypted public resolver, and its Test speed button times each one, and what the PC asks now, from this PC first (a few lookups each; nothing changes).
 
 - **It never:** Leave the PC open without asking: turning off the firewall, real-time protection or memory integrity, turning Remote Desktop on, or setting User Account Control to never notify each asks first (on the command line, needs --yes). It never switches memory integrity on itself; Windows Security does, after checking the drivers. It never turns off tamper protection. For a Microsoft account it only opens the Settings page where you can switch to a local one.
 - **Undo:** Move the same switch back, on the page or with `fusionpc-cli security`.
-- **Command line:** `fusionpc-cli health --security, fusionpc-cli security`
+- **Command line:** `fusionpc-cli health --security, fusionpc-cli security, fusionpc-cli dns [speed]`
 - **Administrator rights:** Reading, no. Switching, yes.
 
 ## Windows features
