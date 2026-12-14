@@ -407,9 +407,10 @@ pub struct Saved {
     pub on: usize,
     /// Switched off, and now fully off.
     pub off: usize,
-    /// Changed without an error but not to where it was asked to go, with whether it was asked
-    /// to go on. Switched off, a setting partly on before it was applied goes back to partly on.
-    pub partly: Vec<(String, bool)>,
+    /// Changed without an error but not to where it was asked to go: its name, whether it was
+    /// asked to go on, and where it is now. Switched off, a setting goes back to how it was before
+    /// it was applied, which may have been partly or fully on.
+    pub not_as_asked: Vec<(String, bool, State)>,
     /// Could not be changed.
     pub failed: Vec<String>,
     /// Whether anything was tried: even a failed change can leave a setting changed halfway, so
@@ -444,7 +445,9 @@ pub fn save_members(
         if entry.error.is_some() {
             saved.failed.push(entry.name.clone());
         } else if entry.state != wanted {
-            saved.partly.push((entry.name.clone(), *want));
+            saved
+                .not_as_asked
+                .push((entry.name.clone(), *want, entry.state));
         } else if *want {
             saved.on += 1;
         } else {
@@ -463,11 +466,16 @@ pub fn members_saved(bundle: &Bundle, saved: &Saved) -> String {
     if saved.off > 0 {
         parts.push(format!("{} switched off", saved.off));
     }
-    for (name, wanted_on) in &saved.partly {
+    for (name, wanted_on, now) in &saved.not_as_asked {
+        let now = match now {
+            State::On => "on",
+            State::Partly => "partly on",
+            State::Off => "off",
+        };
         parts.push(if *wanted_on {
-            format!("{name} only partly on")
+            format!("{name} only {now}")
         } else {
-            format!("{name} put back as it was before (partly on)")
+            format!("{name} put back as it was before ({now})")
         });
     }
     if !saved.failed.is_empty() {
@@ -597,9 +605,9 @@ mod tests {
             "Quieter Windows: could not change Faster menus."
         );
         let partly = Saved {
-            partly: vec![
-                ("Game recording".to_string(), false),
-                ("Menus".to_string(), true),
+            not_as_asked: vec![
+                ("Game recording".to_string(), false, State::Partly),
+                ("Menus".to_string(), true, State::Partly),
             ],
             ..Saved::default()
         };
@@ -611,6 +619,14 @@ mod tests {
         assert_eq!(
             members_saved(&quieter, &Saved::default()),
             "Quieter Windows: nothing changed."
+        );
+        let on_before = Saved {
+            not_as_asked: vec![("Game recording".to_string(), false, State::On)],
+            ..Saved::default()
+        };
+        assert_eq!(
+            members_saved(&quieter, &on_before),
+            "Quieter Windows: Game recording put back as it was before (on)."
         );
     }
 
@@ -649,7 +665,7 @@ mod tests {
         let choices = [(String::new(), true), (String::new(), false)];
         let saved = save_members(&reg, &dir, &mut entries, &members, &choices);
         assert_eq!(saved.on, 1);
-        assert!(saved.touched && saved.partly.is_empty() && saved.failed.is_empty());
+        assert!(saved.touched && saved.not_as_asked.is_empty() && saved.failed.is_empty());
         assert_eq!(entries[0].state, State::On);
         assert_eq!(
             entries[1].state,
@@ -700,8 +716,49 @@ mod tests {
             &[(String::new(), false)],
         );
         assert_eq!(saved.off, 0, "it is not off");
-        assert_eq!(saved.partly, [(tweak.name.to_string(), false)]);
+        assert_eq!(
+            saved.not_as_asked,
+            [(tweak.name.to_string(), false, State::Partly)]
+        );
         assert_eq!(entries[0].state, State::Partly);
+    }
+
+    #[test]
+    fn a_setting_fully_on_before_it_was_applied_is_put_back_on() {
+        let reg = Memory::default();
+        let dir = undo_dir("save-all-on");
+        let tweak = member_with_two_numbers();
+        // Every value was already as the optimization sets it.
+        for change in tweak.changes {
+            let tweaks::Setting::Dword(n) = change.setting else {
+                panic!("a number");
+            };
+            reg.set(
+                change.hive,
+                View::Native,
+                change.key,
+                change.name,
+                &Value::dword(n),
+            )
+            .expect("set");
+        }
+        let mut entries = vec![entry_now(&reg, tweak)];
+        assert_eq!(entries[0].state, State::On);
+        tweaks::apply(&reg, tweak, &dir).expect("apply");
+
+        let saved = save_members(
+            &reg,
+            &dir,
+            &mut entries,
+            &[(tweak.id, true)],
+            &[(String::new(), false)],
+        );
+        assert_eq!(saved.off, 0, "it is not off");
+        assert_eq!(
+            saved.not_as_asked,
+            [(tweak.name.to_string(), false, State::On)]
+        );
+        assert_eq!(entries[0].state, State::On);
     }
 
     #[test]
