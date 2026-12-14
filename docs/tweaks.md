@@ -548,6 +548,19 @@ Apps only work while you use them, which saves memory and battery.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications` → `GlobalUserDisabled` = 1 (number)
 
+### Edge closes fully
+
+Microsoft Edge stops when you close its last window, and does not start in the background when you sign in. Frees the memory it would keep.
+
+- **Id:** `edge-closes-fully`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** Edge opens a little slower the first time after sign-in. Restart Edge to see a change. Needs administrator rights, because Windows protects policy settings.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `StartupBoostEnabled` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `BackgroundModeEnabled` = 0 (number)
+
 ## Privacy
 
 ### No tips, suggestions and ads
