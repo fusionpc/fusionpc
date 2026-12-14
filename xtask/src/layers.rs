@@ -34,27 +34,10 @@ const RULES: [(&str, &[&str], bool); 4] = [
 ];
 
 pub fn run(root: &Path) -> ExitCode {
-    let output = Command::new("cargo")
-        .args(["metadata", "--format-version", "1", "--locked"])
-        .current_dir(root)
-        .output();
-    let metadata: Value = match output {
-        Ok(o) if o.status.success() => match serde_json::from_slice(&o.stdout) {
-            Ok(v) => v,
-            Err(e) => {
-                eprintln!("cargo metadata gave JSON that does not parse: {e}");
-                return ExitCode::FAILURE;
-            }
-        },
-        Ok(o) => {
-            eprintln!(
-                "cargo metadata failed: {}",
-                String::from_utf8_lossy(&o.stderr)
-            );
-            return ExitCode::FAILURE;
-        }
+    let metadata = match read_metadata(root) {
+        Ok(v) => v,
         Err(e) => {
-            eprintln!("could not start cargo metadata: {e}");
+            eprintln!("{e}");
             return ExitCode::FAILURE;
         }
     };
@@ -76,6 +59,30 @@ pub fn run(root: &Path) -> ExitCode {
     }
 }
 
+/// The workspace's dependency graph with every feature on, so an optional dependency that no
+/// default feature enables still counts: cargo leaves inactive optional edges out of `resolve`.
+fn read_metadata(root: &Path) -> Result<Value, String> {
+    let output = Command::new("cargo")
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--locked",
+            "--all-features",
+        ])
+        .current_dir(root)
+        .output()
+        .map_err(|e| format!("could not start cargo metadata: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "cargo metadata failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    serde_json::from_slice(&output.stdout)
+        .map_err(|e| format!("cargo metadata gave JSON that does not parse: {e}"))
+}
+
 /// Every broken rule, as `from -> ... -> to`, the shortest chain for each banned crate reached.
 /// An error when the metadata lacks the dependency graph or a rule's crate, so a renamed crate
 /// fails the check instead of passing it unchecked.
@@ -89,6 +96,13 @@ fn violations(metadata: &Value) -> Result<Vec<String>, String> {
     let nodes = metadata["resolve"]["nodes"]
         .as_array()
         .ok_or("cargo metadata has no dependency graph")?;
+    // Rules name workspace crates; a dependency from elsewhere may share a name.
+    let members: HashSet<&str> = metadata["workspace_members"]
+        .as_array()
+        .ok_or("cargo metadata has no workspace members")?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
     // id -> the ids it depends on outside tests.
     let mut edges: HashMap<&str, Vec<&str>> = HashMap::new();
     for node in nodes {
@@ -112,7 +126,7 @@ fn violations(metadata: &Value) -> Result<Vec<String>, String> {
     for (crate_name, banned, no_ui) in RULES {
         let start = names
             .iter()
-            .find(|(_, n)| **n == crate_name)
+            .find(|(id, n)| **n == crate_name && members.contains(**id))
             .map(|(id, _)| *id)
             .ok_or_else(|| {
                 format!("{crate_name} is not in the workspace; update xtask/src/layers.rs")
@@ -191,7 +205,12 @@ mod tests {
                 json!({ "id": format!("id:{n}"), "deps": d })
             })
             .collect();
-        json!({ "packages": packages, "resolve": { "nodes": nodes } })
+        let members: Vec<Value> = all
+            .iter()
+            .filter(|n| n.starts_with("fusionpc-"))
+            .map(|n| json!(format!("id:{n}")))
+            .collect();
+        json!({ "packages": packages, "workspace_members": members, "resolve": { "nodes": nodes } })
     }
 
     fn workspace_as_it_is() -> Vec<(&'static str, &'static str, Option<&'static str>)> {
@@ -264,5 +283,83 @@ mod tests {
         let mut m = metadata(&[], &[]);
         m["packages"][1]["name"] = json!("fusionpc-engine");
         assert!(violations(&m).is_err());
+    }
+
+    #[test]
+    fn a_package_from_elsewhere_with_a_rule_crate_s_name_is_not_taken_for_it() {
+        let mut m = metadata(&[], &[]);
+        m["packages"][1]["name"] = json!("fusionpc-engine");
+        if let Some(packages) = m["packages"].as_array_mut() {
+            packages.push(json!({ "id": "git:fusionpc-core", "name": "fusionpc-core" }));
+        }
+        if let Some(nodes) = m["resolve"]["nodes"].as_array_mut() {
+            nodes.push(json!({ "id": "git:fusionpc-core", "deps": [] }));
+        }
+        assert!(violations(&m).is_err());
+    }
+
+    /// A real workspace on disk, so the test covers what cargo itself puts in the metadata: the
+    /// core's optional egui is enabled by no default feature, and must still be found.
+    #[test]
+    fn an_optional_ui_dependency_no_default_feature_enables_still_fails() -> Result<(), String> {
+        let root = std::env::temp_dir().join(format!("fusionpc-layers-{}", std::process::id()));
+        let result = optional_dependency_fixture(&root);
+        let _ = std::fs::remove_dir_all(&root);
+        let found = violations(&result?)?;
+        assert!(
+            found.contains(&"fusionpc-core -> egui".to_string()),
+            "{found:?}"
+        );
+        Ok(())
+    }
+
+    fn optional_dependency_fixture(root: &Path) -> Result<Value, String> {
+        let write = |path: &str, text: &str| -> Result<(), String> {
+            let file = root.join(path);
+            if let Some(dir) = file.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(&file, text).map_err(|e| e.to_string())
+        };
+        write(
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"win\", \"core\", \"cli\", \"app\", \"egui\"]\n",
+        )?;
+        let package = |name: &str, deps: &str| {
+            format!(
+                "[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n\n[dependencies]\n{deps}"
+            )
+        };
+        for (dir, name, deps) in [
+            ("win", "fusionpc-win", ""),
+            (
+                "core",
+                "fusionpc-core",
+                "fusionpc-win = { path = \"../win\" }\negui = { path = \"../egui\", optional = true }\n",
+            ),
+            (
+                "cli",
+                "fusionpc-cli",
+                "fusionpc-core = { path = \"../core\" }\n",
+            ),
+            (
+                "app",
+                "fusionpc-app",
+                "fusionpc-core = { path = \"../core\" }\n",
+            ),
+            ("egui", "egui", ""),
+        ] {
+            write(&format!("{dir}/Cargo.toml"), &package(name, deps))?;
+            write(&format!("{dir}/src/lib.rs"), "")?;
+        }
+        let lock = Command::new("cargo")
+            .args(["generate-lockfile", "--offline"])
+            .current_dir(root)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !lock.status.success() {
+            return Err(String::from_utf8_lossy(&lock.stderr).into_owned());
+        }
+        read_metadata(root)
     }
 }
