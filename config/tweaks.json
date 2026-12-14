@@ -83,6 +83,23 @@
       ]
     },
     {
+      "id": "taskbar-last-active-click",
+      "name": "Taskbar opens the last window",
+      "group": "Taskbar",
+      "risk": "cosmetic",
+      "description": "Clicking a taskbar button with several windows brings back the one you used last, instead of showing them all. Click again to go through the others; pointing at the button still shows them.",
+      "note": "Takes effect after you sign out. Microsoft does not document this setting and Settings has no switch for it; it is the value File Explorer reads for this, and switching it off removes it.",
+      "finish": "sign_out",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "LastActiveClick",
+          "dword": 1
+        }
+      ]
+    },
+    {
       "id": "faster-menus",
       "name": "Faster menus",
       "group": "Speed",

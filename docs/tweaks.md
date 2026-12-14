@@ -273,6 +273,17 @@ Add End task to the right-click menu of a taskbar button, to close a frozen app 
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings` → `TaskbarEndTask` = 1 (number)
 
+### Taskbar opens the last window
+
+Clicking a taskbar button with several windows brings back the one you used last, instead of showing them all. Click again to go through the others; pointing at the button still shows them.
+
+- **Id:** `taskbar-last-active-click`
+- **Risk:** Cosmetic
+- **Applies to:** every supported version of Windows
+- **Good to know:** Takes effect after you sign out. Microsoft does not document this setting and Settings has no switch for it; it is the value File Explorer reads for this, and switching it off removes it.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `LastActiveClick` = 1 (number)
+
 ### Taskbar icons on the left
 
 Align the Windows 11 taskbar icons and Start button to the left, like Windows 10.

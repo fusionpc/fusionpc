@@ -410,6 +410,10 @@ mod tests {
         assert_eq!(finish("gpu-scheduling"), Some(tweaks::Finish::Restart));
         assert_eq!(finish("faster-menus"), Some(tweaks::Finish::SignOut));
         assert_eq!(
+            finish("taskbar-last-active-click"),
+            Some(tweaks::Finish::SignOut)
+        );
+        assert_eq!(
             finish("clipboard-history"),
             None,
             "its note mentions a restart, but it shows at once"
