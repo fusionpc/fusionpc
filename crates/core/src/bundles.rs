@@ -5,6 +5,7 @@
 use std::borrow::Cow;
 use std::path::Path;
 
+use crate::optimizations;
 use crate::registry::Registry;
 use crate::tweaks::{self, Finish, Preset, State, Tweak};
 
@@ -296,46 +297,125 @@ pub fn names_line(names: &[&str]) -> String {
     line
 }
 
-/// What is in a bundle, for its Details dialog: a title, then one line per optimization in the
-/// bundle's own order with whether it is on now, what it does, and for a moderate one what it
-/// stops. `states` are the optimizations this PC lists; one missing from them does not fit this
-/// version of Windows and says so. Windows defaults touches every optimization, so it says what it
-/// does and how many are on instead of listing them all.
-pub fn contents(bundle: &Bundle, states: &[(&'static str, State)]) -> (String, Vec<String>) {
-    let title = format!("What is in {}", bundle.name());
-    let mut lines = Vec::new();
+/// One optimization of a bundle that can be switched from its Details: what its box says and
+/// whether it is on now (partly on counts as on, as on the Optimizations page, so clearing the
+/// box switches it off).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Member {
+    pub id: &'static str,
+    pub label: String,
+    pub on: bool,
+}
+
+/// What is in a bundle, for its Details dialog.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Contents {
+    pub title: String,
+    /// Said first: what the bundle is for.
+    pub lines: Vec<String>,
+    /// A box each, in the bundle's own order.
+    pub members: Vec<Member>,
+    /// Said last: the members that cannot be switched here, with whether they are on and why.
+    pub notes: Vec<String>,
+}
+
+/// What is in a bundle, from the optimizations this PC lists (`entries`): every member that can
+/// be switched here as a box with what it does (and for a moderate one what it stops), and the
+/// rest as notes saying why not. A member missing from `entries` does not fit this version of
+/// Windows. Windows defaults touches every optimization, so it says what it does and how many
+/// are on instead of listing them all.
+pub fn contents(
+    bundle: &Bundle,
+    entries: &[optimizations::Entry],
+    elevated: bool,
+    can_keep_undo: bool,
+) -> Contents {
+    let mut contents = Contents {
+        title: format!("What is in {}", bundle.name()),
+        ..Contents::default()
+    };
     match bundle.kind {
         Kind::Preset(preset) => {
-            lines.push(preset.description.to_string());
+            contents.lines.push(preset.description.to_string());
+            contents.lines.push(
+                "Select what you want on and clear what you want off, then Save changes. Each \
+                 one keeps what it replaces, so you can switch it back."
+                    .to_string(),
+            );
             for id in preset.tweaks {
                 let Some(tweak) = tweaks::find(id) else {
                     continue;
                 };
-                let now = match states.iter().find(|(listed, _)| listed == id) {
-                    Some((_, State::On)) => "on",
-                    Some((_, State::Partly)) => "partly on",
-                    Some((_, State::Off)) => "off",
-                    None => "not for this version of Windows",
+                let Some(entry) = entries.iter().find(|e| e.id == *id) else {
+                    contents
+                        .notes
+                        .push(format!("{}: not for this version of Windows.", tweak.name));
+                    continue;
                 };
-                let mut line = format!("{} ({now}): {}", tweak.name, tweak.description);
+                let mut label = format!("{}: {}", tweak.name, tweak.description);
                 if tweak.risk == tweaks::Risk::Moderate
                     && let Some(note) = tweak.note
                 {
-                    line.push(' ');
-                    line.push_str(note);
+                    label.push(' ');
+                    label.push_str(note);
                 }
-                lines.push(line);
+                let on = entry.state != State::Off;
+                if optimizations::can_change(entry, elevated, can_keep_undo) {
+                    if entry.state == State::Partly {
+                        label.push_str(" Partly on now.");
+                    }
+                    contents.members.push(Member { id, label, on });
+                } else {
+                    let now = match entry.state {
+                        State::On => "on",
+                        State::Partly => "partly on",
+                        State::Off => "off",
+                    };
+                    let why = if !can_keep_undo {
+                        "FusionPC cannot keep what it would replace"
+                    } else if entry.elsewhere {
+                        "it is your own setting and FusionPC runs as another account"
+                    } else if entry.needs_admin && !elevated {
+                        "it needs administrator rights"
+                    } else {
+                        "Windows locks it until Windows is activated"
+                    };
+                    contents.notes.push(format!(
+                        "{} is {now}; it cannot be changed here: {why}.",
+                        tweak.name
+                    ));
+                }
             }
         }
         Kind::Defaults => {
+            let states: Vec<(&'static str, State)> =
+                entries.iter().map(|e| (e.id, e.state)).collect();
             let (on, total) = counts_in(bundle, states.iter().copied());
-            lines.push(bundle.description().to_string());
-            lines.push(format!(
+            contents.lines.push(bundle.description().to_string());
+            contents.lines.push(format!(
                 "{on} of the {total} optimizations are on now; Restore switches each of them off."
             ));
         }
     }
-    (title, lines)
+    contents
+}
+
+/// What saving a bundle's Details did, for the line above the bundles.
+pub fn members_saved(bundle: &Bundle, on: usize, off: usize, failed: &[String]) -> String {
+    let mut parts = Vec::new();
+    if on > 0 {
+        parts.push(format!("{on} switched on"));
+    }
+    if off > 0 {
+        parts.push(format!("{off} switched off"));
+    }
+    if !failed.is_empty() {
+        parts.push(format!("could not change {}", failed.join(", ")));
+    }
+    if parts.is_empty() {
+        parts.push("nothing changed".to_string());
+    }
+    format!("{}: {}.", bundle.name(), parts.join(", "))
 }
 
 /// The question and what it would do, line by line.
@@ -436,41 +516,101 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_bundle_s_details_list_each_member_in_order_with_whether_it_is_on() {
-        let quieter = all()
-            .into_iter()
-            .find(|b| b.name() == "Quieter Windows")
-            .expect("Quieter Windows");
+    fn saving_details_says_what_changed() {
+        let quieter = bundle("quieter-windows");
+        assert_eq!(
+            members_saved(&quieter, 2, 1, &[]),
+            "Quieter Windows: 2 switched on, 1 switched off."
+        );
+        assert_eq!(
+            members_saved(&quieter, 0, 0, &["Faster menus".to_string()]),
+            "Quieter Windows: could not change Faster menus."
+        );
+        assert_eq!(
+            members_saved(&quieter, 0, 0, &[]),
+            "Quieter Windows: nothing changed."
+        );
+    }
+
+    /// The optimizations as the page lists them, every one in `state`.
+    fn listed(state: State) -> Vec<optimizations::Entry> {
+        let mut entries = optimizations::read();
+        for entry in &mut entries {
+            entry.state = state;
+            entry.locked = false;
+            entry.elsewhere = false;
+        }
+        entries
+    }
+
+    #[test]
+    fn a_bundle_s_details_give_a_box_per_member_in_order_with_whether_it_is_on() {
+        let quieter = bundle("quieter-windows");
         let Kind::Preset(preset) = quieter.kind else {
             panic!("a preset");
         };
-        let first = tweaks::find(preset.tweaks[0]).expect("first member");
-        let second = tweaks::find(preset.tweaks[1]).expect("second member");
-        // The first is on, the second is not listed on this PC, the rest are off.
-        let mut states: Vec<(&'static str, State)> =
-            preset.tweaks.iter().map(|id| (*id, State::Off)).collect();
-        states[0].1 = State::On;
-        states.remove(1);
-        let (title, lines) = contents(&quieter, &states);
-        assert_eq!(title, "What is in Quieter Windows");
-        assert_eq!(lines.len(), preset.tweaks.len() + 1, "{lines:?}");
-        assert_eq!(lines[0], preset.description);
+        let mut entries = listed(State::Off);
+        let first = preset.tweaks[0];
+        let second = preset.tweaks[1];
+        if let Some(e) = entries.iter_mut().find(|e| e.id == first) {
+            e.state = State::On;
+        }
+        // The second is not listed on this PC: it does not fit this version of Windows.
+        entries.retain(|e| e.id != second);
+        let c = contents(&quieter, &entries, true, true);
+        assert_eq!(c.title, "What is in Quieter Windows");
+        assert_eq!(c.lines[0], preset.description);
+        let ids: Vec<&str> = c.members.iter().map(|m| m.id).collect();
+        let expected: Vec<&str> = preset
+            .tweaks
+            .iter()
+            .copied()
+            .filter(|id| *id != second)
+            .collect();
+        assert_eq!(ids, expected, "every member but the missing one, in order");
+        assert!(c.members[0].on && c.members[1..].iter().all(|m| !m.on));
+        let tweak = tweaks::find(first).expect("first");
         assert_eq!(
-            lines[1],
-            format!("{} (on): {}", first.name, first.description)
+            c.members[0].label,
+            format!("{}: {}", tweak.name, tweak.description)
         );
+        let missing = tweaks::find(second).expect("second").name;
+        assert_eq!(
+            c.notes,
+            [format!("{missing}: not for this version of Windows.")]
+        );
+    }
+
+    #[test]
+    fn a_member_needing_administrator_rights_is_a_note_not_a_box_without_them() {
+        let privacy = bundle("privacy-first");
+        let entries = listed(State::On);
+        let admin: Vec<&str> = entries
+            .iter()
+            .filter(|e| {
+                e.needs_admin
+                    && tweaks::presets()
+                        .iter()
+                        .any(|p| p.id == "privacy-first" && p.tweaks.contains(&e.id))
+            })
+            .map(|e| e.id)
+            .collect();
         assert!(
-            lines[2].starts_with(&format!(
-                "{} (not for this version of Windows)",
-                second.name
-            )),
-            "{}",
-            lines[2]
+            !admin.is_empty(),
+            "Privacy first has some that need administrator rights"
         );
+        let c = contents(&privacy, &entries, false, true);
+        assert!(c.members.iter().all(|m| !admin.contains(&m.id)));
+        assert_eq!(c.notes.len(), admin.len());
         assert!(
-            lines[3..].iter().all(|l| l.contains(" (off): ")),
-            "{lines:?}"
+            c.notes
+                .iter()
+                .all(|n| n.ends_with("it needs administrator rights.")),
+            "{:?}",
+            c.notes
         );
+        // As administrator every one is a box.
+        assert!(contents(&privacy, &entries, true, true).notes.is_empty());
     }
 
     #[test]
@@ -489,12 +629,13 @@ mod tests {
                     .map(|t| (b, t))
             })
             .expect("some preset has a moderate optimization with a note");
-        let (_, lines) = contents(&bundle, &[]);
-        let line = lines
-            .iter()
-            .find(|l| l.starts_with(tweak.name))
-            .expect("listed");
-        assert!(line.ends_with(tweak.note.unwrap_or_default()), "{line}");
+        let c = contents(&bundle, &listed(State::Off), true, true);
+        let member = c.members.iter().find(|m| m.id == tweak.id).expect("a box");
+        assert!(
+            member.label.ends_with(tweak.note.unwrap_or_default()),
+            "{}",
+            member.label
+        );
     }
 
     #[test]
@@ -503,14 +644,18 @@ mod tests {
             .into_iter()
             .find(|b| !b.can_apply())
             .expect("Windows defaults");
-        let states = [("a", State::On), ("b", State::Off), ("c", State::On)];
-        let (title, lines) = contents(&defaults, &states);
-        assert_eq!(title, "What is in Windows defaults");
-        assert_eq!(lines.len(), 2);
-        assert!(
-            lines[1].starts_with("2 of the 3 optimizations are on now"),
-            "{}",
-            lines[1]
+        let mut entries = listed(State::Off);
+        let total = entries.len();
+        entries[0].state = State::On;
+        entries[1].state = State::On;
+        let c = contents(&defaults, &entries, true, true);
+        assert_eq!(c.title, "What is in Windows defaults");
+        assert!(c.members.is_empty() && c.notes.is_empty());
+        assert_eq!(
+            c.lines[1],
+            format!(
+                "2 of the {total} optimizations are on now; Restore switches each of them off."
+            )
         );
     }
 

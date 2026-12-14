@@ -329,8 +329,15 @@ mod tests {
             Button::new("Stopping\u{2026}").fits(&alternatives),
             Button::new("Stop"),
         ]);
-        assert_eq!(found[0], MIN_WIDTH, "a very short label keeps a fair target");
-        assert!(found[1] < 96.0, "Details is its text and padding: {}", found[1]);
+        assert_eq!(
+            found[0], MIN_WIDTH,
+            "a very short label keeps a fair target"
+        );
+        assert!(
+            found[1] < 96.0,
+            "Details is its text and padding: {}",
+            found[1]
+        );
         assert_eq!(found[2], found[3], "Stop and Stopping keep one size");
         assert!(found[4] < found[2], "without fits, Stop is narrower");
     }

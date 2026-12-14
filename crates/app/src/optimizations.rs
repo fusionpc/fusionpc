@@ -38,6 +38,9 @@ pub enum Action {
     Ask(Question),
     /// Show what a setting changes; there is nothing to answer.
     Details(Question),
+    /// A bundle's Details with a box per optimization; a yes goes back through
+    /// [`OptimizationsPage::save_members`].
+    Members(Question),
 }
 
 pub struct OptimizationsPage {
@@ -48,6 +51,9 @@ pub struct OptimizationsPage {
     prompt: Option<Prompt>,
     /// What the last bundle did.
     note: Option<String>,
+    /// The bundle whose Details are open with boxes, and each box's optimization with whether it
+    /// was on when the dialog opened.
+    members: Option<(Bundle, Vec<(&'static str, bool)>)>,
     /// Which risks the list shows, as an index into [`Show::ALL`].
     show: usize,
     /// Whether FusionPC's window had the focus last frame: coming back to it, Windows is asked
@@ -63,6 +69,7 @@ impl Default for OptimizationsPage {
             bundles: bundles::all(),
             prompt: None,
             note: None,
+            members: None,
             show: 0,
             focused: true,
         }
@@ -72,6 +79,37 @@ impl Default for OptimizationsPage {
 impl OptimizationsPage {
     /// Carries out the bundle asked about, after the person said yes, and reads the settings
     /// again so the page shows what Windows now holds. Returns whether anything changed.
+    /// Switches on what was selected and off what was cleared in a bundle's Details (`choices`, in
+    /// the order the dialog listed them), each through its own undo, and says what happened above
+    /// the bundles. Returns whether anything changed.
+    pub fn save_members(&mut self, choices: &[(String, bool)]) -> bool {
+        let Some((bundle, members)) = self.members.take() else {
+            return false;
+        };
+        let (Some(entries), Some(dir)) =
+            (&mut self.entries, fusionpc_core::appsettings::data_dir())
+        else {
+            return false;
+        };
+        let (mut on, mut off, mut failed) = (0, 0, Vec::new());
+        for ((id, was), (_, want)) in members.iter().zip(choices) {
+            if was == want {
+                continue;
+            }
+            let Some(index) = entries.iter().position(|e| e.id == *id) else {
+                continue;
+            };
+            optimizations::set(&SystemRegistry, &dir, entries, index, *want);
+            match entries.get(index) {
+                Some(entry) if entry.error.is_some() => failed.push(entry.name.clone()),
+                _ if *want => on += 1,
+                _ => off += 1,
+            }
+        }
+        self.note = Some(bundles::members_saved(&bundle, on, off, &failed));
+        on + off > 0
+    }
+
     pub fn run_bundle(&mut self) -> bool {
         let Some(prompt) = self.prompt.take() else {
             return false;
@@ -151,13 +189,32 @@ impl OptimizationsPage {
                     }
                 });
         }
-        if let Some(bundle) = details.and_then(|i| self.bundles.get(i)) {
-            let (title, lines) = bundles::contents(bundle, states);
-            return Some(Action::Details(Question {
-                title,
-                lines,
+        if let Some(bundle) = details.and_then(|i| self.bundles.get(i)).copied() {
+            let entries = self.entries.as_deref().unwrap_or_default();
+            let can_keep_undo = fusionpc_core::appsettings::data_dir().is_some();
+            let contents = bundles::contents(&bundle, entries, self.elevated, can_keep_undo);
+            let question = Question {
+                title: contents.title,
+                lines: contents.lines,
+                choices: contents
+                    .members
+                    .iter()
+                    .map(|m| (m.label.clone(), m.on))
+                    .collect(),
+                choices_optional: true,
+                notes: contents.notes,
+                yes: (!contents.members.is_empty()).then(|| "Save changes".to_string()),
                 ..Question::default()
-            }));
+            };
+            if contents.members.is_empty() {
+                return Some(Action::Details(question));
+            }
+            self.members = Some((
+                bundle,
+                contents.members.iter().map(|m| (m.id, m.on)).collect(),
+            ));
+            self.note = None;
+            return Some(Action::Members(question));
         }
         let (index, action) = asked?;
         let bundle = self.bundles.get(index)?;

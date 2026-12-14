@@ -35,8 +35,11 @@ pub struct Question {
     pub yes: Option<String>,
     /// A box that must be selected before going ahead, and whether it is.
     pub check: Option<(String, bool)>,
-    /// Steps to choose from, each with a box and whether it is selected; going ahead needs one.
+    /// Steps to choose from, each with a box and whether it is selected; going ahead needs one
+    /// unless `choices_optional`.
     pub choices: Vec<(String, bool)>,
+    /// The boxes are a list to set, not steps to pick: going ahead with none selected is fine.
+    pub choices_optional: bool,
     /// Said last, in grey: how to put things back.
     pub notes: Vec<String>,
     /// What it does cannot be undone, or writes to the registry: Cancel is the default button.
@@ -67,7 +70,9 @@ impl Question {
     /// selected first.
     pub fn ready(&self) -> bool {
         self.check.as_ref().is_none_or(|(_, on)| *on)
-            && (self.choices.is_empty() || self.choices.iter().any(|(_, on)| *on))
+            && (self.choices.is_empty()
+                || self.choices_optional
+                || self.choices.iter().any(|(_, on)| *on))
             && self
                 .input
                 .as_ref()
@@ -365,6 +370,10 @@ mod tests {
         assert!(!q.ready(), "no step chosen");
         q.choices[1].1 = true;
         assert!(q.ready(), "one step is enough");
+        q.choices[1].1 = false;
+        q.choices_optional = true;
+        assert!(q.ready(), "a list to set can be saved with every box clear");
+        q.choices_optional = false;
         q.yes = None;
         assert!(q.cancel_is_default(), "only Close");
     }
