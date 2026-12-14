@@ -101,25 +101,36 @@ impl OptimizationsPage {
         ui.add_space(20.0);
         text.label(ui, "Bundles", Role::BodyStrong, ink, None);
         ui.add_space(8.0);
-        if let Some(note) = &self.note {
-            text.label(ui, note, Role::Body, ink, Some(ui.available_width()));
-            ui.add_space(8.0);
+        // The note's line is kept while there is no note, so the bundles below never move when
+        // one comes or goes.
+        match &self.note {
+            Some(note) => {
+                text.label(ui, note, Role::Body, ink, Some(ui.available_width()));
+            }
+            None => {
+                let line = text.measure(ui.ctx(), "Ag", Role::Body, ink, None).y;
+                ui.allocate_exact_size(
+                    eframe::egui::vec2(ui.available_width(), line),
+                    eframe::egui::Sense::hover(),
+                );
+            }
         }
+        ui.add_space(8.0);
         ui.spacing_mut().item_spacing.y = row::SPACING;
         let mut asked = None;
         for (index, bundle) in self.bundles.iter().enumerate() {
             let (on, total) = bundles::counts_in(bundle, states.iter().copied());
             let status = format!("{on} of {total} on");
-            let actions = bundles::shown_actions(bundle.can_apply(), on, total);
+            let actions = bundles::actions(bundle.can_apply(), on, total);
             Row::new(bundle.glyph(), bundle.name(), bundle.description())
                 .status(&status)
                 .show(ui, text, t, |ui, text| {
                     // Laid out from the right: the last button first.
-                    for &action in actions.iter().rev() {
+                    for &(action, works) in actions.iter().rev() {
                         let verb = bundles::verb(bundle, action);
                         // "Apply Quieter Windows", not just "Apply", for a screen reader.
                         let said = format!("{verb} {}", bundle.name());
-                        let mut button = Button::new(verb).spoken(&said).enabled(can);
+                        let mut button = Button::new(verb).spoken(&said).enabled(can && works);
                         if action == bundles::Action::Apply {
                             button = button.accent();
                         }
@@ -426,6 +437,37 @@ fn group_glyph(group: &str) -> &'static str {
 mod tests {
     use super::*;
     use fusionpc_core::registry::{Hive, Value, View};
+
+    /// Where the bundles section ends, drawn once with `note`.
+    fn bundles_end(note: Option<&str>) -> f32 {
+        use eframe::egui::{Context, RawInput, Rect, pos2, vec2};
+        let ctx = Context::default();
+        let t = Theme::light(crate::theme::WINDOWS_BLUE);
+        let mut text = Text::new();
+        let mut page = OptimizationsPage {
+            note: note.map(str::to_string),
+            ..OptimizationsPage::default()
+        };
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 900.0))),
+            ..Default::default()
+        };
+        let mut end = 0.0;
+        let mut out = ctx.run_ui(input, |ui| {
+            let _ = page.bundles_section(ui, &mut text, &t, &[], true);
+            end = ui.cursor().min.y;
+        });
+        // No renderer here takes the text textures; dropping them unread is the point.
+        out.textures_delta.clear();
+        end
+    }
+
+    #[test]
+    fn the_bundles_do_not_move_when_the_note_comes_or_goes() {
+        let without = bundles_end(None);
+        assert!(without > 0.0);
+        assert_eq!(bundles_end(Some("Quieter Windows: 6 changed.")), without);
+    }
 
     #[test]
     fn every_group_in_the_catalog_has_its_own_icon_and_taskbar_is_one() {

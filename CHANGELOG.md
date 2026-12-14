@@ -47,6 +47,8 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ### Fixed
 
+- **Bundles stay in place.** Applying or undoing a bundle no longer moves the list or a bundle's count: the
+  message line keeps its place, and Apply and Undo are always there, greyed when they would do nothing.
 - **Ignite offers only the updates WinGet offers now.** An update made in a terminal, or found gone with
   Check again on the Updates tab, stayed in Ignite's list until FusionPC was restarted.
 - **Dark mode and Accent colour on Start and taskbar respect Windows' activation.** On a Windows that is not
