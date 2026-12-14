@@ -240,11 +240,15 @@ pub fn clear_selected(
 pub fn restore_backup(reg: &dyn Registry, file: &Path) -> Note {
     match history::restore_file(reg, file) {
         Ok(count) => Note {
-            headline: format!("Restored {}.", entries(count)),
+            headline: if count == 1 {
+                "The entry in this backup is back in place.".to_string()
+            } else {
+                format!("All {count} entries in this backup are back in place.")
+            },
             problems: Vec::new(),
         },
         Err(error) => Note {
-            headline: "The backup could not be restored.".to_string(),
+            headline: "The backup could not be put back.".to_string(),
             problems: vec![error.to_string()],
         },
     }
@@ -519,7 +523,10 @@ mod tests {
         let saved = backups_in(&dir);
         assert_eq!(saved.len(), 1);
         let restored = restore_backup(&reg, &saved[0].0);
-        assert_eq!(restored.headline, "Restored 3 entries.");
+        assert_eq!(
+            restored.headline,
+            "All 3 entries in this backup are back in place."
+        );
         assert_eq!(reg.names(run).len(), 3);
     }
 
@@ -576,7 +583,7 @@ mod tests {
     fn a_missing_backup_file_is_reported_and_changes_nothing() {
         let reg = seeded();
         let note = restore_backup(&reg, &scratch("no-such-file.json"));
-        assert_eq!(note.headline, "The backup could not be restored.");
+        assert_eq!(note.headline, "The backup could not be put back.");
         assert_eq!(note.problems.len(), 1);
     }
 

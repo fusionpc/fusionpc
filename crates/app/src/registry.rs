@@ -325,14 +325,22 @@ impl RegistryPage {
                 ui.add_space(8.0);
                 ui.spacing_mut().item_spacing.y = row::SPACING;
                 let mut asked = None;
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs());
+                let offset = fusionpc_win::utc_offset_seconds();
                 for (path, created) in &self.state.backups {
                     let title = format!(
                         "Saved {}",
                         fusionpc_core::dates::Date::local_seconds(*created)
                     );
-                    let name = path
-                        .file_name()
-                        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                    let put_back = self
+                        .state
+                        .put_back
+                        .iter()
+                        .find(|(p, _)| p == path)
+                        .map(|(_, at)| *at);
+                    let name = deadentries::backup_subtitle(path, put_back, now, offset);
                     Row::new("\u{E777}", &title, &name).show(ui, text, t, |ui, text| {
                         if Button::new("Delete")
                             .enabled(idle)

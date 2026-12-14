@@ -96,6 +96,13 @@ pub fn stop_defender_scan() -> io::Result<()> {
     imp::stop_defender_scan()
 }
 
+/// Tells running programs, File Explorer first, that the environment changed (what Settings does
+/// after an edit of the PATH), so programs started from now on see it without signing out. A
+/// window that does not answer within a second is skipped.
+pub fn announce_environment_change() -> io::Result<()> {
+    imp::announce_environment_change()
+}
+
 /// Whether hibernation is on: Windows keeps `hiberfil.sys` (what `powercfg /a` reports). No rights
 /// needed.
 pub fn hibernation_on() -> io::Result<bool> {
@@ -115,6 +122,32 @@ mod imp {
 
     fn wide(text: &str) -> Vec<u16> {
         text.encode_utf16().chain(Some(0)).collect()
+    }
+
+    pub fn announce_environment_change() -> io::Result<()> {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
+        };
+        let area = wide("Environment");
+        let mut answer = 0usize;
+        // SAFETY: `area` is a zero-terminated UTF-16 string that outlives the call, which waits
+        // for every window (at most a second each) before returning; `answer` is a valid out
+        // pointer.
+        let sent = unsafe {
+            SendMessageTimeoutW(
+                HWND_BROADCAST,
+                WM_SETTINGCHANGE,
+                0,
+                area.as_ptr() as isize,
+                SMTO_ABORTIFHUNG,
+                1000,
+                &raw mut answer,
+            )
+        };
+        if sent == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
     }
 
     /// A function of `srclient.dll`, System Restore's library, looked up when it is needed. It is
@@ -526,6 +559,9 @@ mod imp {
 
     fn none() -> io::Result<()> {
         Err(io::Error::other("only on Windows"))
+    }
+    pub fn announce_environment_change() -> io::Result<()> {
+        none()
     }
     pub fn create_restore_point(_: &str) -> io::Result<()> {
         none()
