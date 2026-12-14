@@ -56,6 +56,15 @@ pub fn run(root: &Path, args: &[String]) -> ExitCode {
         }));
     }
     if !stop(&results, keep_going) {
+        results.push(timed("layers", || {
+            if super::layers::run(root) == ExitCode::SUCCESS {
+                Outcome::Passed
+            } else {
+                Outcome::Failed
+            }
+        }));
+    }
+    if !stop(&results, keep_going) {
         results.push(timed("dependency policy", || deny(root)));
     }
     if !stop(&results, keep_going) {

@@ -104,7 +104,7 @@ release page.
 
 ## Developing
 ```powershell
-cargo xtask ci          # format, clippy, tests, dependency policy, asset check (the gate before a commit)
+cargo xtask ci          # format, clippy, tests, layers, dependency policy, asset check (the gate before a commit)
 cargo xtask guide       # regenerate docs/guide.md and docs/tweaks.md
 cargo xtask cli-reference  # regenerate docs/cli.md from the real --help
 cargo xtask notices     # regenerate docs/dependencies.md and THIRD-PARTY-LICENSES.txt (shipped crates and licences)
