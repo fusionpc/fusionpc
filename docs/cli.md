@@ -52,10 +52,11 @@ Commands:
   history            What past cleaning runs freed (kept on this PC only)
   power              Power plans: list them, switch, and put the original back
   updates            Programs with a newer version, updated through Windows Package Manager (winget)
-  dns                Safer DNS: show what this PC uses, switch to an encrypted public resolver (`use cloudflare|quad9|google`), or put it back (`automatic`). Needs administrator rights
+  dns                Safer DNS: show what this PC uses, switch to an encrypted public resolver (`use cloudflare|quad9|google`), or put it back (`automatic`); switching needs administrator rights. `speed` times each from this PC (a few lookups each, nothing changed)
   features           Windows features from FusionPC's reviewed list (.NET 3.5, Windows Sandbox, Hyper-V and others): list them (no words), or `on ID` / `off ID`. Both need administrator rights
   security           Windows Security's protections: with no words, the switches it takes; otherwise one of them, like `defender pua on` or `firewall on 7`. Needs administrator rights; what leaves the PC open also needs --yes
   reserves           Space Windows keeps for itself: show the hibernation file and reserved storage, or switch one (`hibernation on|off`, `reserved-storage on|off`). Switching needs administrator rights
+  device-backups     iPhone and iPad backups kept on this PC: the device, the last backup's day, the size and the folder. Read-only; FusionPC never deletes them
   context-menu       The entries programs add to the right-click menu: list them (no words), or `hide NAME` / `show NAME` (the name or id the list shows). Machine-wide entries need administrator rights
   self-update        FusionPC's own updates: check the release feed, download and check the installer, start it
   install            Install programs from FusionPC's reviewed list, through winget only
@@ -730,7 +731,7 @@ Options:
 ## fusionpc dns
 
 ```
-Safer DNS: show what this PC uses, switch to an encrypted public resolver (`use cloudflare|quad9|google`), or put it back (`automatic`). Needs administrator rights
+Safer DNS: show what this PC uses, switch to an encrypted public resolver (`use cloudflare|quad9|google`), or put it back (`automatic`); switching needs administrator rights. `speed` times each from this PC (a few lookups each, nothing changed)
 
 Usage: fusionpc-cli.exe dns [WORDS]...
 
@@ -780,6 +781,17 @@ Usage: fusionpc-cli.exe reserves [WORDS]...
 
 Arguments:
   [WORDS]...  
+
+Options:
+  -h, --help  Print help
+```
+
+## fusionpc device-backups
+
+```
+iPhone and iPad backups kept on this PC: the device, the last backup's day, the size and the folder. Read-only; FusionPC never deletes them
+
+Usage: fusionpc-cli.exe device-backups
 
 Options:
   -h, --help  Print help

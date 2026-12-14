@@ -5,6 +5,8 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ## Unreleased
 
+## 0.3.0 (2026-12-14)
+
 ### New
 
 - **Bundle details:** each bundle has a Details button that lists every optimization in it with a box,

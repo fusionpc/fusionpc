@@ -296,6 +296,30 @@ when one fails, write what you saw next to it and stop that group.
   first, and the program is removed.
 - [ ] 5.10 **The taskbar icon as administrator**: FusionPC's icon, not a blank window.
 
+### 6. New in 0.3.0
+
+- [ ] 6.1 **Bundles, Details** on each bundle: a box per optimization, selected when it is on. Select one that is
+  off and Save changes: the line above the bundles says "1 switched on" and the row's count goes up by one.
+  Then clear the same box and Save changes: "1 switched off", and the count is back. Windows defaults' Details
+  only counts what is on.
+Before 6.2 and 6.3, note which of the optimizations to be checked are already on (Optimizations page), and start
+with them off: switching on one that is already on does nothing, and switching it off then puts back what an
+earlier switch saved, not how it was at the start of the check. Switch back on at the end what was on before.
+
+- [ ] 6.2 **Bundles, Gaming**, with its four optimizations off: Apply, then Undo; the registry is as before.
+- [ ] 6.3 **The new optimizations**, each starting off (the ads and suggestions, privacy, Windows AI, taskbar,
+  File Explorer, printer, controller and Updates ones in `CHANGELOG.md`): each on, its effect seen where Windows
+  shows it, then off; the registry is as before. Taskbar opens the last window needs a sign-out.
+- [ ] 6.4 **Remove Recall** (as administrator) on a Copilot+ PC: after a restart Recall is gone and cannot be
+  switched on; off allows it again (Windows may need to install it from Settings, System, Optional features).
+- [ ] 6.5 **Space, iPhone and iPad backups** with a real backup from Apple Devices or iTunes: the device, the day
+  and the size are right; Open shows the folder.
+- [ ] 6.6 **Registry, folders on the PATH that no longer exist**: a made-up missing folder is found and removed;
+  Restore puts it back in its place.
+- [ ] 6.7 **Safer DNS, Test speed** (`fusionpc-cli dns speed`): a time for each resolver and for the current one;
+  nothing changes.
+- [ ] 6.8 **Defender, Stop** during a scan: the button does not move when it changes to Stopping.
+
 ## Platform
 
 - [ ] Windows 10 22H2, Windows 11 24H2 and 25H2, standard user and administrator
