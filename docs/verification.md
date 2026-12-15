@@ -245,6 +245,11 @@ when one fails, write what you saw next to it and stop that group.
   (Start time says "After the next restart"). **Put back**, Yes: expect each startup app, the power plan and the
   services back, "put back" in the card's title, and `fusionpc-cli ignite --last` saying the same. After the next
   restart, the card's Start time has its After. *Undo:* Put back.
+- [ ] 3.2b **Overview, Ignite, the hibernation file** (a desktop whose system drive is an SSD with less than 15% free,
+  FusionPC as administrator, Hibernation file On on the Space page): the review offers "Switch off the hibernation
+  file to free … on C: (this PC has no battery …)", already selected. Ignite. Expect the Space page's Hibernation file
+  Off and that much more free on C:. On a laptop, a hard disk, or a drive with room, expect no such step. *Undo:*
+  Last ignition, Put back (expect the file On again), or the Space page's switch.
 - [ ] 3.3 **Automatic care**: Turn on, then Run now. Expect the task `FusionPC\Care` in Task Scheduler and a run in
   Activity. Then Turn off, Yes. Expect the task gone.
 - [ ] 3.4 **Drivers, Back up drivers** to the suggested folder. Expect "Backed up N driver packages" and `oem*.inf`
@@ -262,7 +267,58 @@ when one fails, write what you saw next to it and stop that group.
 
 - [ ] 4.1 **Disk, Wipe free space** on a spare drive (the drive Windows runs from asks for an extra check box).
 - [ ] 4.2 **Drivers, Restore from this folder**, Yes.
-- [ ] 4.3 **Install programs, Gaming** set: three installs one after another with "Installing X (2 of 3)".
+- [ ] 4.3 **Install programs, Gaming** set on a PC that has none of its nine programs: nine installs one after
+  another with "Installing X (2 of 9)". With some already there, the set selects only the rest, and the count
+  is theirs.
+- [ ] 4.4 **Catalog, Install again** on a program that no longer starts (an Electron app missing a file): expect
+  it to start again from Open.
+
+### 5. New in 0.2.0
+
+- [ ] 5.1 **Updates, Update all** (standard user): one question naming each program with its versions and catalog,
+  then a result line for each; Microsoft Store apps left out.
+- [ ] 5.2 **Updates as administrator, a program installed for everyone** that WinGet fails on (a signed MSI):
+  expect it updated for everyone, or the command to copy with the reason on the next line.
+- [ ] 5.3 **Updates, a program in use** (Git, with a Git Bash window open): expect "Git is in use by bash.exe…" and
+  no installer started.
+- [ ] 5.4 **Repair WinGet** (Catalog or Updates, when WinGet is missing or does not answer; `fusionpc-cli repair
+  winget`), from FusionPC run **without** administrator rights: expect "App Installer is registered again, and
+  WinGet answers." Then, as administrator: expect it refused, saying to repair it without administrator rights.
+- [ ] 5.5 **Catalog, Open** on a Windows app (Slack or Teams from the Store), also from FusionPC run as
+  administrator: the app starts as you.
+- [ ] 5.6 **Catalog sets**: each of the nine selects its programs not already on the PC; nothing installs until
+  Install.
+- [ ] 5.7 **Repair, Windows' own tools**: each Open opens its panel (Computer Management, Sound, Power Options,
+  Firewall, Date and Time, Region, Mouse, Security and Maintenance among them).
+- [ ] 5.8 **Optimizations**: Battery percentage, Keep the classic Outlook, Brave without Rewards, Wallet, VPN or
+  Leo: on, then off; the registry is as before.
+- [ ] 5.9 **Uninstall a program installed for everyone without administrator rights** (Zotero): Windows asks
+  first, and the program is removed.
+- [ ] 5.10 **The taskbar icon as administrator**: FusionPC's icon, not a blank window.
+
+### 6. New in 0.3.0
+
+- [ ] 6.1 **Bundles, Details** on each bundle: a box per optimization, selected when it is on. Select one that is
+  off and Save changes: the line above the bundles says "1 switched on" and the row's count goes up by one.
+  Then clear the same box and Save changes: "1 switched off", and the count is back. Windows defaults' Details
+  only counts what is on.
+Before 6.2 and 6.3, note which of the optimizations to be checked are already on (Optimizations page), and start
+with them off: switching on one that is already on does nothing, and switching it off then puts back what an
+earlier switch saved, not how it was at the start of the check. Switch back on at the end what was on before.
+
+- [ ] 6.2 **Bundles, Gaming**, with its four optimizations off: Apply, then Undo; the registry is as before.
+- [ ] 6.3 **The new optimizations**, each starting off (the ads and suggestions, privacy, Windows AI, taskbar,
+  File Explorer, printer, controller and Updates ones in `CHANGELOG.md`): each on, its effect seen where Windows
+  shows it, then off; the registry is as before. Taskbar opens the last window needs a sign-out.
+- [ ] 6.4 **Remove Recall** (as administrator) on a Copilot+ PC: after a restart Recall is gone and cannot be
+  switched on; off allows it again (Windows may need to install it from Settings, System, Optional features).
+- [ ] 6.5 **Space, iPhone and iPad backups** with a real backup from Apple Devices or iTunes: the device, the day
+  and the size are right; Open shows the folder.
+- [ ] 6.6 **Registry, folders on the PATH that no longer exist**: a made-up missing folder is found and removed;
+  Restore puts it back in its place.
+- [ ] 6.7 **Safer DNS, Test speed** (`fusionpc-cli dns speed`): a time for each resolver and for the current one;
+  nothing changes.
+- [ ] 6.8 **Defender, Stop** during a scan: the button does not move when it changes to Stopping.
 
 ## Platform
 

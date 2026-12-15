@@ -49,6 +49,18 @@ impl Drop for TempDir {
     }
 }
 
+// Test-only: marks a file offline, as a cloud file kept only online is marked, so code that must
+// not read such a file can be tested without a cloud provider.
+#[cfg(windows)]
+pub fn mark_offline(file: &Path) {
+    fusionpc_win::delete::mark_offline(file).expect("marked offline");
+    let meta = std::fs::metadata(file).expect("metadata");
+    assert!(
+        crate::paths::is_cloud_placeholder(&meta),
+        "not marked offline"
+    );
+}
+
 // Test-only: `mklink /J` is the simplest way to create a junction without extra dependencies.
 #[cfg(windows)]
 #[allow(clippy::disallowed_methods)]

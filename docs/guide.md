@@ -42,11 +42,11 @@ A short report of what on this PC is old, full or overdue: Windows support endin
 
 ## Space
 
-Shows which folders and files use the most space, folder by folder, how the space divides by kind of file (pictures, video, documents and so on), and how much has not been changed for over a year. A tree map draws the same folder as boxes sized by space; clicking a folder's box, Up, or a folder in the path above the map opens it at once when it was measured already (a very small folder, or one above the folder measured, is measured again), and Back and Forward (also Alt+Left and Alt+Right and the mouse's side buttons) go through the folders looked at. Each drive has a button, the last folder is remembered, and the largest files can be filtered by size and by not having changed for a year. A large file can be shown in Explorer or sent to the Recycle Bin from the list.
+Shows which folders and files use the most space, folder by folder, how the space divides by kind of file (pictures, video, documents and so on), and how much has not been changed for over a year. A tree map draws the same folder as boxes sized by space; clicking a folder's box, Up, or a folder in the path above the map opens it at once when it was measured already (a very small folder, or one above the folder measured, is measured again), and Back and Forward (also Alt+Left and Alt+Right and the mouse's side buttons) go through the folders looked at. Each drive has a button, the last folder is remembered, and the largest files can be filtered by size and by not having changed for a year. A large file can be shown in Explorer or sent to the Recycle Bin from the list. iPhone and iPad backups kept on the PC (in the two folders Apple names) are listed with the device, the day of the last backup and their size, with a button to open each folder.
 
-- **It never:** Delete anything for good, follow links, or download cloud-only files. A file only moves to the Recycle Bin when you click Recycle and confirm.
+- **It never:** Delete anything for good, follow links, or download cloud-only files. A file only moves to the Recycle Bin when you click Recycle and confirm. It never deletes an iPhone or iPad backup: that may be the only copy of the device, and Apple's way is Manage Backups in the Apple Devices app or iTunes.
 - **Undo:** Restore a recycled file from the Recycle Bin.
-- **Command line:** `fusionpc-cli space [PATH] [--top N] [--min-file-kb KB] [--not-changed-for-a-year] [--json]`
+- **Command line:** `fusionpc-cli space [PATH] [--top N] [--min-file-kb KB] [--not-changed-for-a-year] [--json]; fusionpc-cli device-backups`
 - **Administrator rights:** Folders you cannot read are reported; run as administrator to include them.
 
 ## Duplicates
@@ -78,7 +78,7 @@ Lists installed programs and Windows apps together, with a program's size, when 
 
 ## Registry
 
-Finds registry entries that point at programs and files that no longer exist, in ten places only: startup entries, app paths, shared files, remembered program names, font entries and installed-programs entries whose program is gone, components (COM classes), file types and right-click or shell extensions whose files are gone, and empty keys directly under HKCU\Software. Anything under the Windows folder is never judged. The components, file types and extensions are marked Check first: they start unselected in the app and are left out of fusionpc-cli registry fix unless --check-first is given. You can tell it to ignore an entry, and delete old backups.
+Finds registry entries that point at programs and files that no longer exist, in eleven places only: startup entries, app paths, shared files, remembered program names, font entries and installed-programs entries whose program is gone, components (COM classes), file types and right-click or shell extensions whose files are gone, empty keys directly under HKCU\Software, and folders on the PATH (yours and the one for everyone) that no longer exist: only that folder is taken out, and putting it back puts it where it was and keeps what was added since. Folders written with %VARIABLES% are never judged. Anything under the Windows folder is never judged. The components, file types and extensions are marked Check first: they start unselected in the app and are left out of fusionpc-cli registry fix unless --check-first is given. You can tell it to ignore an entry, and delete old backups.
 
 - **It never:** Guess. It only offers an entry when the file is proven missing (a disconnected drive is never judged), changes anything else in the registry, or changes anything without saving a backup first.
 - **Undo:** Every change is saved to a backup file first; restore it from the Registry page or with fusionpc-cli registry restore.
@@ -177,12 +177,12 @@ Lists the extensions installed in Chrome, Edge, Brave and Firefox, whether each 
 
 ## Software updates
 
-Shows programs that have a newer version, and updates them one at a time (one, or all after a single question), using Windows Package Manager (winget) when it is installed.
+Shows programs that have a newer version and where it comes from, and updates them one at a time through Windows Package Manager (winget) when it is installed, with a result for each. Update all takes every one but the Microsoft Store's apps, which the Store updates itself, and names each program before it starts.
 
-- **It never:** Download or run an installer itself, update anything you did not ask for, or use any source besides winget's own.
+- **It never:** Download an installer itself, run one except the one exception under administrator rights below, update anything you did not ask for, or use any source besides winget's own and, for a Store app you select yourself, the Microsoft Store's.
 - **Undo:** An update is the program's own installer; uninstall or reinstall an older version from the program's maker if needed.
-- **Command line:** `fusionpc-cli updates list|apply <ID>`
-- **Administrator rights:** Some updates ask for it themselves.
+- **Command line:** `fusionpc-cli updates list|apply <ID>|apply --all`
+- **Administrator rights:** Some updates ask for it themselves. When FusionPC runs as administrator and an update of a program installed for everyone fails, FusionPC runs that update's Windows Installer package for everyone itself, but only the version you reviewed, newer than the one installed and signed by the same maker; otherwise it shows the command to run as administrator. If Windows needs a restart to finish, it says so.
 
 ## Game profile
 
@@ -249,11 +249,11 @@ A reviewed list of well-known free programs by category, with ready-made sets (l
 
 ## Security
 
-What protects this PC, read from Windows, with a switch for each: the firewall for each kind of network, Microsoft Defender (real-time protection, unwanted apps, sample submission, ransomware and network protection, cloud protection, its definitions and scans), SmartScreen, the vulnerable driver blocklist, LSA protection, memory integrity, AutoPlay, User Account Control, Remote Desktop, safer DNS, and whether you sign in with a Microsoft account.
+What protects this PC, read from Windows, with a switch for each: the firewall for each kind of network, Microsoft Defender (real-time protection, unwanted apps, sample submission, ransomware and network protection, cloud protection, its definitions and scans), SmartScreen, the vulnerable driver blocklist, LSA protection, memory integrity, AutoPlay, User Account Control, Remote Desktop, safer DNS, and whether you sign in with a Microsoft account. Safer DNS points the connected adapters at an encrypted public resolver, and its Test speed button times each one, and what the PC asks now, from this PC first (a few lookups each; nothing changes).
 
 - **It never:** Leave the PC open without asking: turning off the firewall, real-time protection or memory integrity, turning Remote Desktop on, or setting User Account Control to never notify each asks first (on the command line, needs --yes). It never switches memory integrity on itself; Windows Security does, after checking the drivers. It never turns off tamper protection. For a Microsoft account it only opens the Settings page where you can switch to a local one.
 - **Undo:** Move the same switch back, on the page or with `fusionpc-cli security`.
-- **Command line:** `fusionpc-cli health --security, fusionpc-cli security`
+- **Command line:** `fusionpc-cli health --security, fusionpc-cli security, fusionpc-cli dns [speed]`
 - **Administrator rights:** Reading, no. Switching, yes.
 
 ## Windows features
@@ -267,12 +267,12 @@ The optional parts of Windows from a short reviewed list (.NET Framework 3.5, Wi
 
 ## Repair
 
-Four repairs for when something is not working, each with when to use it: repair Windows' own files (DISM and the system file check), reset Windows Update, reset the network, and set the clock right. They are Microsoft's own documented commands. A repair keeps going if you close FusionPC; the Repair page shows which step it is on and how far, and the last result in Windows' own words, also after FusionPC was closed and opened again. If Windows is already repairing its files on its own, the page says so.
+Four repairs for when something is not working, each with when to use it: repair Windows' own files (DISM and the system file check), reset Windows Update, reset the network, and set the clock right. They are Microsoft's own documented commands. A repair keeps going if you close FusionPC; the Repair page shows which step it is on and how far, and the last result in Windows' own words, also after FusionPC was closed and opened again. If Windows is already repairing its files on its own, the page says so. When WinGet stops working, Repair WinGet on the Catalog and Updates tabs (or the command line) registers App Installer, which brings WinGet, again for your account, from FusionPC run without administrator rights. When App Installer is not on the PC, select Open in the Microsoft Store (on the command line: open the Microsoft Store and install App Installer).
 
 - **It never:** Delete anything (Windows Update's download folders are renamed and kept), run anything off its fixed list of steps, or start without a second click.
 - **Undo:** Windows Update rebuilds its folders by itself; the old ones stay beside them. A network reset needs a restart, and a VPN may need setting up again, as the page says first.
-- **Command line:** `fusionpc-cli repair list|run <NAME> [--dry-run]`
-- **Administrator rights:** Yes.
+- **Command line:** `fusionpc-cli repair list|run <NAME> [--dry-run]|winget`
+- **Administrator rights:** Yes, except Repair WinGet.
 
 ## Restore points
 

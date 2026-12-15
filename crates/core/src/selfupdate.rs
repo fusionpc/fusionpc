@@ -724,17 +724,18 @@ mod tests {
     }
     use crate::testutil::TempDir;
 
+    /// A release far ahead of any real version, so it is always the newer one.
     const FEED_JSON: &str = r#"{
-      "tag_name": "v0.3.0", "html_url": "https://example.org/releases/v0.3.0", "prerelease": false,
+      "tag_name": "v99.0.0", "html_url": "https://example.org/releases/v99.0.0", "prerelease": false,
       "assets": [
-        {"name": "FusionPC-0.3.0-arm64.msi", "browser_download_url": "https://example.org/a.msi", "size": 5,
+        {"name": "FusionPC-99.0.0-arm64.msi", "browser_download_url": "https://example.org/a.msi", "size": 5,
          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
-        {"name": "FusionPC-0.3.0-x64.exe", "browser_download_url": "https://example.org/b.exe", "size": 6,
+        {"name": "FusionPC-99.0.0-x64.exe", "browser_download_url": "https://example.org/b.exe", "size": 6,
          "digest": "sha256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"},
-        {"name": "FusionPC-0.3.0-x64.msi", "browser_download_url": "https://example.org/c.msi", "size": 7,
+        {"name": "FusionPC-99.0.0-x64.msi", "browser_download_url": "https://example.org/c.msi", "size": 7,
          "digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},
-        {"name": "FusionPC-0.3.0-x64-nodigest.msi", "browser_download_url": "https://example.org/d.msi", "size": 8},
-        {"name": "FusionPC-0.3.0-x64-plain.msi", "browser_download_url": "http://example.org/e.msi", "size": 9,
+        {"name": "FusionPC-99.0.0-x64-nodigest.msi", "browser_download_url": "https://example.org/d.msi", "size": 8},
+        {"name": "FusionPC-99.0.0-x64-plain.msi", "browser_download_url": "http://example.org/e.msi", "size": 9,
          "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}
       ]
     }"#;
@@ -749,10 +750,10 @@ mod tests {
         )
         .expect("zip");
         let root = dir.path().join("Portable");
-        let program = unpack_version(&zip, &root, "0.3.0").expect("unpacks");
-        assert_eq!(program, root.join("0.3.0").join("fusionpc.exe"));
-        assert!(root.join("0.3.0").join("a").join("b.dll").is_file());
-        assert_eq!(unpack_version(&zip, &root, "0.3.0"), Ok(program), "reused");
+        let program = unpack_version(&zip, &root, "99.0.0").expect("unpacks");
+        assert_eq!(program, root.join("99.0.0").join("fusionpc.exe"));
+        assert!(root.join("99.0.0").join("a").join("b.dll").is_file());
+        assert_eq!(unpack_version(&zip, &root, "99.0.0"), Ok(program), "reused");
         for bad in ["", "..", "../x", "1.0\\x", ".hidden"] {
             assert!(unpack_version(&zip, &root, bad).is_err(), "{bad}");
         }
@@ -848,7 +849,7 @@ mod tests {
             InstallKind::Installed
         );
         assert_eq!(
-            kind(r"c:\users\a\appdata\local\fusionpc\portable\0.3.0\fusionpc.exe"),
+            kind(r"c:\users\a\appdata\local\fusionpc\portable\99.0.0\fusionpc.exe"),
             InstallKind::OneLineStart
         );
         assert_eq!(
@@ -869,10 +870,10 @@ mod tests {
     #[test]
     fn the_feed_gives_the_version_and_this_pcs_checked_installer() {
         let release = parse_release(FEED_JSON, "x64").expect("parses");
-        assert_eq!(release.version, "0.3.0");
+        assert_eq!(release.version, "99.0.0");
         let asset = release.asset.expect("an installer");
         assert_eq!(
-            asset.name, "FusionPC-0.3.0-x64.msi",
+            asset.name, "FusionPC-99.0.0-x64.msi",
             "MSI first, with a digest, over HTTPS"
         );
         assert_eq!(asset.sha256, "c".repeat(64));
@@ -880,7 +881,7 @@ mod tests {
             .expect("parses")
             .asset
             .expect("arm");
-        assert_eq!(arm.name, "FusionPC-0.3.0-arm64.msi");
+        assert_eq!(arm.name, "FusionPC-99.0.0-arm64.msi");
         assert!(parse_release("{}", "x64").is_err());
         assert!(
             parse_release(r#"{"tag_name":"1.0","assets":[]}"#, "x64")
@@ -989,7 +990,7 @@ mod tests {
         assert_eq!(status.state, State::ReadyToDownload);
         assert_eq!(
             status.available().map(|r| r.version.as_str()),
-            Some("0.3.0")
+            Some("99.0.0")
         );
         assert!(!status.due(10 + 3600) && status.due(10 + CHECK_EVERY_SECONDS));
 
@@ -997,7 +998,7 @@ mod tests {
             Err(io::Error::other("no network"))
         });
         assert!(matches!(offline.state, State::NetworkError(_)));
-        assert_eq!(offline.release.map(|r| r.version), Some("0.3.0".into()));
+        assert_eq!(offline.release.map(|r| r.version), Some("99.0.0".into()));
 
         let same = check(Some(&feed), dir.path(), 30, &|_| {
             Ok(br#"{"tag_name":"0.0.1","assets":[]}"#.to_vec())

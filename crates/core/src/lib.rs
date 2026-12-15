@@ -27,6 +27,7 @@ pub mod deadentries;
 pub mod defender;
 pub mod delete;
 pub mod describe;
+pub mod devicebackups;
 pub mod disk;
 pub mod diskpage;
 pub mod dns;
@@ -54,6 +55,7 @@ pub mod junk;
 pub mod lastignition;
 pub mod launch;
 pub mod leftover;
+pub mod msi_update;
 pub mod music;
 pub mod optimizations;
 pub mod optimize;
@@ -98,6 +100,7 @@ pub mod unzip;
 pub mod updatepage;
 pub mod updater;
 pub mod winget;
+pub mod winget_repair;
 pub mod wipe;
 
 #[cfg(test)]

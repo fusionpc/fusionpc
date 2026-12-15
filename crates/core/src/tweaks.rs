@@ -99,10 +99,24 @@ pub struct Change {
     pub key: &'static str,
     pub name: &'static str,
     pub setting: Setting,
+    /// A value other settings and tools also set (`shared` in the file), like Windows Update's
+    /// install schedule: it alone never makes the tweak count as on, and switching off without
+    /// FusionPC's record of what was there leaves it in place.
+    pub shared: bool,
 }
 
 /// How much a tweak can cost the person, from least to most. Every tweak has one, chosen by a
 /// person in `config/tweaks.json`, never guessed.
+/// What a change needs before it shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Finish {
+    /// Signing out and back in (or Explorer restarting).
+    SignOut,
+    /// Restarting the PC.
+    Restart,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Risk {
@@ -160,6 +174,11 @@ pub struct Tweak {
     pub group: &'static str,
     pub changes: &'static [Change],
     pub needs_admin: bool,
+    /// A setting Windows locks until it is activated (Personalization): FusionPC never changes it
+    /// on a Windows that is not, and asks Windows again each time it would.
+    pub needs_activation: bool,
+    /// What it needs before it shows, when it does not show at once.
+    pub finish: Option<Finish>,
     /// Needs at least this Windows build.
     pub min_build: Option<u32>,
     /// Does not apply to builds after this one.
@@ -208,6 +227,9 @@ struct FileTweak {
     warning: Option<String>,
     #[serde(default)]
     needs_admin: bool,
+    #[serde(default)]
+    needs_activation: bool,
+    finish: Option<Finish>,
     min_build: Option<u32>,
     max_build: Option<u32>,
     #[serde(default)]
@@ -232,6 +254,8 @@ struct FileChange {
     string: Option<String>,
     #[serde(default)]
     blank_icon: bool,
+    #[serde(default)]
+    shared: bool,
 }
 
 #[derive(Deserialize)]
@@ -329,6 +353,7 @@ pub fn from_json(text: &str) -> Result<TweakCatalog, String> {
                 key: leak(c.key.clone()),
                 name: leak(c.name.clone()),
                 setting,
+                shared: c.shared,
             });
         }
         let mut created_keys = Vec::new();
@@ -358,6 +383,8 @@ pub fn from_json(text: &str) -> Result<TweakCatalog, String> {
             group: leak(t.group),
             changes: Box::leak(changes.into_boxed_slice()),
             needs_admin: t.needs_admin,
+            needs_activation: t.needs_activation,
+            finish: t.finish,
             min_build: t.min_build,
             max_build: t.max_build,
             created_keys: Box::leak(created_keys.into_boxed_slice()),
@@ -499,6 +526,11 @@ pub fn markdown() -> String {
             if t.needs_admin {
                 out.push_str("- **Needs administrator rights:** yes\n");
             }
+            if t.needs_activation {
+                out.push_str(
+                    "- **Needs an activated Windows:** yes, Windows locks this setting until it is activated\n",
+                );
+            }
             if let Some(note) = t.note {
                 out.push_str(&format!("- **Good to know:** {note}\n"));
             }
@@ -546,6 +578,12 @@ pub struct PresetPlan {
 }
 
 pub fn plan_preset(preset: &Preset, build: Option<u32>, elevated: bool) -> PresetPlan {
+    plan_for(preset, build, elevated, true)
+}
+
+/// What switching a preset on (`switching_on`) or off would do. Off is never stopped by
+/// Windows' activation: putting back what was there is always allowed.
+fn plan_for(preset: &Preset, build: Option<u32>, elevated: bool, switching_on: bool) -> PresetPlan {
     let mut plan = PresetPlan {
         apply: Vec::new(),
         skip: Vec::new(),
@@ -557,6 +595,8 @@ pub fn plan_preset(preset: &Preset, build: Option<u32>, elevated: bool) -> Prese
                 .push((tweak, "does not apply to this version of Windows"));
         } else if tweak.needs_admin && !elevated {
             plan.skip.push((tweak, "needs administrator rights"));
+        } else if switching_on && tweak.needs_activation && !activated() {
+            plan.skip.push((tweak, "needs an activated Windows"));
         } else {
             plan.apply.push(tweak);
         }
@@ -602,7 +642,7 @@ pub fn revert_preset(
     build: Option<u32>,
     elevated: bool,
 ) -> PresetOutcome {
-    let plan = plan_preset(preset, build, elevated);
+    let plan = plan_for(preset, build, elevated, false);
     let mut outcome = PresetOutcome {
         skipped: plan.skip.iter().map(|(t, why)| (t.id, *why)).collect(),
         ..PresetOutcome::default()
@@ -629,19 +669,24 @@ pub enum State {
 }
 
 pub fn state(reg: &dyn Registry, tweak: &Tweak) -> State {
-    let on = tweak
+    let set = |c: &&Change| {
+        reg.get(c.hive, View::Native, c.key, c.name)
+            .ok()
+            .flatten()
+            .is_some_and(|found| c.setting.matches(&found))
+    };
+    // A shared value may have been set by someone else, so only the tweak's own values say
+    // whether it is on at all.
+    let own = tweak
         .changes
         .iter()
-        .filter(|c| {
-            reg.get(c.hive, View::Native, c.key, c.name)
-                .ok()
-                .flatten()
-                .is_some_and(|found| c.setting.matches(&found))
-        })
+        .filter(|c| !c.shared)
+        .filter(set)
         .count();
-    match on {
-        0 => State::Off,
-        n if n == tweak.changes.len() => State::On,
+    let all = tweak.changes.iter().filter(set).count();
+    match (own, all) {
+        (0, _) => State::Off,
+        (_, n) if n == tweak.changes.len() => State::On,
         _ => State::Partly,
     }
 }
@@ -737,6 +782,41 @@ fn save_undo(dir: &Path, undo: &UndoFile) -> io::Result<()> {
 
 /// Refuses a tweak with a per-user setting while FusionPC runs as another account than the person
 /// at the desktop ([`crate::elevation`]): it would change that account's settings.
+/// Why a setting Windows locks until it is activated is not changed.
+pub const NEEDS_ACTIVATION: &str =
+    "Needs an activated Windows: Windows locks this setting until it is activated.";
+
+#[cfg(test)]
+thread_local! {
+    /// What [`activated`] says in tests, whatever the PC running them.
+    pub(crate) static ACTIVATED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Whether Windows says it is activated, asked now: it changes when the person activates it. A
+/// Windows that cannot say counts as not activated, so nothing it locks is changed.
+pub fn activated() -> bool {
+    #[cfg(test)]
+    {
+        ACTIVATED.with(std::cell::Cell::get)
+    }
+    #[cfg(not(test))]
+    {
+        fusionpc_win::is_activated() == Some(true)
+    }
+}
+
+/// Switching on what Windows locks without activation is refused, asked of Windows right before
+/// anything is written. Switching it off stays allowed: that only puts back what was there.
+fn refuse_without_activation(tweak: &Tweak) -> io::Result<()> {
+    if tweak.needs_activation && !activated() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            NEEDS_ACTIVATION,
+        ));
+    }
+    Ok(())
+}
+
 fn refuse_for_another_account(tweak: &Tweak) -> io::Result<()> {
     let per_user = tweak.changes.iter().any(|c| c.hive == Hive::CurrentUser);
     match crate::elevation::current().note() {
@@ -751,6 +831,7 @@ fn refuse_for_another_account(tweak: &Tweak) -> io::Result<()> {
 /// did not have when it was switched on), so switching off still puts back every value.
 pub fn apply(reg: &dyn Registry, tweak: &Tweak, undo_dir: &Path) -> io::Result<()> {
     refuse_for_another_account(tweak)?;
+    refuse_without_activation(tweak)?;
     let mut undo = load_undo(undo_dir)?;
     let index = match undo.tweaks.iter().position(|(id, _)| id == tweak.id) {
         Some(index) => index,
@@ -828,7 +909,8 @@ pub fn revert(reg: &dyn Registry, tweak: &Tweak, undo_dir: &Path) -> io::Result<
             }
         }
         None => {
-            for change in tweak.changes {
+            // Without a record, a shared value may not be FusionPC's: it stays.
+            for change in tweak.changes.iter().filter(|c| !c.shared) {
                 reg.delete_value(change.hive, View::Native, change.key, change.name)?;
             }
             // With no record of what was there, the keys the tweak declares it creates go too,
@@ -937,6 +1019,8 @@ pub fn what_changes(reg: &dyn Registry, tweak: &Tweak, undo_dir: Option<&Path>) 
                         PutBack::Saved(s.previous.as_ref().map(crate::registry::describe))
                     }),
                 (Ok(_), None) if off => PutBack::SavedWhenOn,
+                // As `revert` does: without a record, a shared value stays.
+                (Ok(_), None) if c.shared => PutBack::Left,
                 (Ok(_), None) => PutBack::Removed,
             };
             ValueChange {
@@ -1075,6 +1159,176 @@ mod tests {
     }
 
     #[test]
+    fn edge_ai_policies_are_switched_off_for_the_whole_pc() {
+        // Microsoft's Edge policy pages: disabling BuiltInAIAPIsEnabled blocks websites from the
+        // built-in AI APIs; disabling AIGenThemesEnabled takes away AI-made themes.
+        for (id, name) in [
+            ("no-edge-ai-model", "BuiltInAIAPIsEnabled"),
+            ("no-ai-themes-in-edge", "AIGenThemesEnabled"),
+        ] {
+            let t = tweak(id);
+            let c = t
+                .changes
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("{id} sets {name}"));
+            assert_eq!(c.hive, Hive::LocalMachine, "{id}");
+            assert_eq!(c.key, r"SOFTWARE\Policies\Microsoft\Edge", "{id}");
+            assert!(matches!(c.setting, Setting::Dword(0)), "{id}");
+            assert!(t.needs_admin, "{id}");
+        }
+        assert!(
+            presets()
+                .iter()
+                .any(|p| p.id == "no-ai" && p.tweaks.contains(&"no-ai-themes-in-edge"))
+        );
+    }
+
+    #[test]
+    fn no_restart_while_signed_in_also_schedules_the_installs() {
+        // Microsoft: NoAutoRebootWithLoggedOnUsers "applies only when automatic updates are
+        // configured to perform scheduled installations of updates" (AUOptions 4). Alone, it
+        // does nothing.
+        let t = tweak("no-restart-while-signed-in");
+        let dword = |name: &str| {
+            t.changes
+                .iter()
+                .find(|c| c.name == name)
+                .and_then(|c| match c.setting {
+                    Setting::Dword(n) => Some(n),
+                    _ => None,
+                })
+        };
+        assert_eq!(dword("AUOptions"), Some(4));
+        assert_eq!(dword("NoAutoRebootWithLoggedOnUsers"), Some(1));
+        assert!(
+            t.changes
+                .iter()
+                .all(|c| c.hive == Hive::LocalMachine && c.key.ends_with(r"WindowsUpdate\AU"))
+        );
+    }
+
+    #[test]
+    fn an_edge_policy_that_skips_personal_accounts_says_so() {
+        // Microsoft's policy pages: "Applies to a profile that is signed in with a Microsoft
+        // account: No". Such a switch can read On while that profile still has the feature.
+        const SKIP_PERSONAL: [&str; 5] = [
+            "AIGenThemesEnabled",
+            "BuiltInAIAPIsEnabled",
+            "EdgeHistoryAISearchEnabled",
+            "HubsSidebarEnabled",
+            "CopilotPageContext",
+        ];
+        for t in all() {
+            if t.changes.iter().any(|c| SKIP_PERSONAL.contains(&c.name)) {
+                assert!(
+                    t.note
+                        .is_some_and(|n| n.contains("personal Microsoft account")),
+                    "{}: the note must say Edge ignores it there",
+                    t.id
+                );
+            }
+        }
+        let no_ai = presets().iter().find(|p| p.id == "no-ai").expect("preset");
+        assert!(no_ai.description.contains("personal Microsoft account"));
+    }
+
+    #[test]
+    fn a_schedule_fusionpc_did_not_set_neither_counts_as_on_nor_goes_on_switching_off() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let t = tweak("no-restart-while-signed-in");
+        let au = r"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU";
+        let schedule = || {
+            reg.get(Hive::LocalMachine, View::Native, au, "AUOptions")
+                .expect("get")
+                .and_then(|v| v.as_dword())
+        };
+        // The person's IT (or another tool) set the same schedule.
+        reg.set(
+            Hive::LocalMachine,
+            View::Native,
+            au,
+            "AUOptions",
+            &Value::dword(4),
+        )
+        .expect("set");
+        assert_eq!(state(&reg, t), State::Off);
+        revert(&reg, t, dir.path()).expect("nothing to switch off");
+        assert_eq!(schedule(), Some(4));
+        // Both set by someone else: the preview says what switching off does, which leaves the
+        // schedule and removes the other.
+        let reboot = "NoAutoRebootWithLoggedOnUsers";
+        reg.set(
+            Hive::LocalMachine,
+            View::Native,
+            au,
+            reboot,
+            &Value::dword(1),
+        )
+        .expect("set");
+        let shown = what_changes(&reg, t, Some(dir.path()));
+        let put_back = |name: &str| {
+            shown
+                .values
+                .iter()
+                .find(|v| v.name == name)
+                .map(|v| v.put_back.clone())
+        };
+        assert_eq!(put_back("AUOptions"), Some(PutBack::Left));
+        assert_eq!(put_back(reboot), Some(PutBack::Removed));
+        revert(&reg, t, dir.path()).expect("switched off");
+        assert_eq!(schedule(), Some(4));
+        assert_eq!(
+            reg.get(Hive::LocalMachine, View::Native, au, reboot)
+                .expect("get"),
+            None
+        );
+        // Switched on and off by FusionPC, the record puts back what was there.
+        apply(&reg, t, dir.path()).expect("applied");
+        assert_eq!(state(&reg, t), State::On);
+        revert(&reg, t, dir.path()).expect("reverted");
+        assert_eq!(schedule(), Some(4));
+        assert_eq!(state(&reg, t), State::Off);
+    }
+
+    #[test]
+    fn least_diagnostics_also_stops_app_telemetry_and_feedback_questions() {
+        // Microsoft's Policy CSP: "Turn off Application Telemetry" is AppCompat\AITEnable = 0;
+        // "Do not show feedback notifications" is DataCollection\DoNotShowFeedbackNotifications = 1.
+        let t = tweak("minimal-diagnostics");
+        for (key, name, want) in [
+            (
+                r"SOFTWARE\Policies\Microsoft\Windows\DataCollection",
+                "AllowTelemetry",
+                0,
+            ),
+            (
+                r"SOFTWARE\Policies\Microsoft\Windows\DataCollection",
+                "DoNotShowFeedbackNotifications",
+                1,
+            ),
+            (
+                r"SOFTWARE\Policies\Microsoft\Windows\AppCompat",
+                "AITEnable",
+                0,
+            ),
+        ] {
+            let c = t
+                .changes
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("minimal-diagnostics sets {name}"));
+            assert_eq!((c.hive, c.key), (Hive::LocalMachine, key), "{name}");
+            assert!(
+                matches!(c.setting, Setting::Dword(n) if n == want),
+                "{name}"
+            );
+        }
+        assert!(t.needs_admin);
+    }
+
+    #[test]
     fn no_two_tweaks_change_the_same_value() {
         // Registry names ignore case. Two owners of one value undo each other: switching both
         // off in turn could leave the first one's value behind.
@@ -1128,6 +1382,115 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn click_to_do_is_off_for_the_whole_pc_and_recall_only_for_the_person() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let places = [
+            (
+                Hive::CurrentUser,
+                r"Software\Policies\Microsoft\Windows\WindowsAI",
+            ),
+            (
+                Hive::LocalMachine,
+                r"SOFTWARE\Policies\Microsoft\Windows\WindowsAI",
+            ),
+        ];
+        let click = tweak("no-click-to-do");
+        apply(&reg, click, dir.path()).expect("applied");
+        for (hive, key) in places {
+            let set = reg.get(hive, View::Native, key, "DisableClickToDo");
+            assert_eq!(set.expect("read"), Some(Value::dword(1)), "{hive:?}");
+        }
+        revert(&reg, click, dir.path()).expect("reverted");
+        for (hive, key) in places {
+            let left = reg.get(hive, View::Native, key, "DisableClickToDo");
+            assert_eq!(left.expect("read"), None, "{hive:?}");
+        }
+        // Windows deletes saved snapshots when this policy comes on, and no undo brings them
+        // back, so it never reaches other accounts on the PC (the review of PR #14).
+        let recall = tweak("no-recall-snapshots");
+        assert!(recall.changes.iter().all(|c| c.hive == Hive::CurrentUser));
+        let note = recall.note.expect("note");
+        assert!(
+            note.contains("deletes the snapshots already saved"),
+            "{note}"
+        );
+    }
+
+    #[test]
+    fn what_windows_locks_without_activation_is_only_switched_off_there() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let t = tweak("dark-mode");
+        assert!(t.needs_activation);
+        // On before Windows lost its activation: switching off still puts back what was there.
+        apply(&reg, t, dir.path()).expect("applied while activated");
+        ACTIVATED.with(|a| a.set(false));
+        revert(&reg, t, dir.path()).expect("switching off is allowed");
+        let refused = apply(&reg, t, dir.path()).expect_err("refused");
+        assert_eq!(refused.to_string(), NEEDS_ACTIVATION);
+        assert_eq!(state(&reg, t), State::Off, "nothing was written");
+        // Not locked by Windows: changed as ever.
+        apply(&reg, tweak("faster-menus"), dir.path()).expect("not locked");
+        ACTIVATED.with(|a| a.set(true));
+        apply(&reg, t, dir.path()).expect("activated now, asked again");
+    }
+
+    #[test]
+    fn a_preset_puts_back_what_windows_locks_even_without_activation() {
+        let reg = FakeRegistry::default();
+        let dir = TempDir::new();
+        let preset = Preset {
+            id: "looks",
+            name: "Looks",
+            description: "Dark mode, for a test of switching a preset off.",
+            tweaks: &["dark-mode"],
+        };
+        let done = apply_preset(&reg, &preset, dir.path(), None, true);
+        assert_eq!(done.done, ["dark-mode"]);
+        ACTIVATED.with(|a| a.set(false));
+        let refused = apply_preset(&reg, &preset, dir.path(), None, true);
+        assert_eq!(
+            refused.skipped,
+            [("dark-mode", "needs an activated Windows")]
+        );
+        let back = revert_preset(&reg, &preset, dir.path(), None, true);
+        ACTIVATED.with(|a| a.set(true));
+        assert_eq!(back.done, ["dark-mode"], "switching off is never stopped");
+        assert_eq!(state(&reg, tweak("dark-mode")), State::Off);
+    }
+
+    #[test]
+    fn what_a_change_needs_before_it_shows_matches_its_note() {
+        for t in all() {
+            let note = t
+                .note
+                .unwrap_or_default()
+                .to_lowercase()
+                .replace("signing out", "sign out");
+            match t.finish {
+                Some(Finish::SignOut) => assert!(note.contains("sign out"), "{}", t.id),
+                Some(Finish::Restart) => assert!(note.contains("restart"), "{}", t.id),
+                None => assert!(
+                    !note.contains("sign out") && !note.contains("takes effect after"),
+                    "{}: its note says it needs a sign-out or a restart; say which in finish",
+                    t.id
+                ),
+            }
+        }
+    }
+
+    #[test]
+    fn only_personalization_settings_need_activation() {
+        let locked: Vec<_> = all()
+            .iter()
+            .filter(|t| t.needs_activation)
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(locked, ["dark-mode", "accent-on-taskbar"]);
     }
 
     #[test]

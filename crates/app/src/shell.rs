@@ -41,6 +41,8 @@ enum Asker {
     /// Remove a browser extension's registry entry.
     Extensions,
     Bundle,
+    /// A bundle's Details with a box per optimization.
+    BundleMembers,
     ClearRuns,
     RemoveRestorePoint,
     RemoveForGood,
@@ -188,6 +190,9 @@ impl Shell {
             .unwrap_or_default();
         let hwnd = window_handle(cc);
         if let Some(hwnd) = hwnd {
+            // The taskbar's icon, which Windows does not take from the exe when FusionPC runs as
+            // administrator.
+            let _ = window::set_exe_icon(hwnd);
             // Open where the window was last; the first run (or a damaged file) keeps the default.
             if let Some(saved) = settings.window.filter(SavedWindow::is_usable) {
                 let _ = window::place(hwnd, &from_saved(saved));
@@ -731,6 +736,7 @@ impl Shell {
                 (Asker::Update, Answer::Yes) => self.apps.update(ctx),
                 (Asker::Notice, _)
                 | (Asker::Bundle, Answer::Cancel)
+                | (Asker::BundleMembers, Answer::Cancel)
                 | (Asker::ClearRuns, Answer::Cancel)
                 | (Asker::RemoveForGood, Answer::Cancel)
                 | (Asker::RemoveRule, Answer::Cancel)
@@ -794,6 +800,11 @@ impl Shell {
                 (Asker::RemoveRestorePoint, Answer::Yes) => self.restore.remove_asked(ctx),
                 (Asker::RemoveRestorePoint, Answer::Cancel) => self.restore.cancelled(),
                 (Asker::ClearRuns, Answer::Yes) => self.activity.clear_runs(ctx),
+                (Asker::BundleMembers, Answer::Yes) => {
+                    if self.optimizations.save_members(&question.choices) {
+                        self.overview.check(ctx);
+                    }
+                }
                 (Asker::Bundle, Answer::Yes) => {
                     if self.optimizations.run_bundle() {
                         self.overview.check(ctx);
@@ -1216,6 +1227,11 @@ impl Shell {
             self.menu_over_page(ui.ctx(), &t, &mut go_back, can_go_back);
         }
         self.self_update.poll();
+        // WinGet's answer reaches Ignite even when Applications was left before it came.
+        self.apps.take_in_answer();
+        if let Some((asked, list)) = self.apps.take_fresh_updates() {
+            self.overview.take_updates(list, asked);
+        }
         // Keys and the mouse's back button go back too, but never from an open question.
         let asked = self.question.is_none() && crate::back::Back::asked(ui.ctx());
         // On Space the keys and the mouse go back a folder first, as in File Explorer.
@@ -1422,6 +1438,10 @@ impl Shell {
                                     Some(crate::optimizations::Action::Ask(q)) => {
                                         self.question = Some(q);
                                         self.asked_by = Asker::Bundle;
+                                    }
+                                    Some(crate::optimizations::Action::Members(q)) => {
+                                        self.question = Some(q);
+                                        self.asked_by = Asker::BundleMembers;
                                     }
                                     Some(crate::optimizations::Action::Details(q)) => {
                                         self.question = Some(q);

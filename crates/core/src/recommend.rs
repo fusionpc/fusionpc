@@ -259,6 +259,14 @@ fn step(fix: &Fix, found_junk: Option<u64>) -> (&'static str, String, String) {
             format!("Switch to {to}"),
             format!("Faster than {from}."),
         ),
+        Fix::Hibernation { bytes, drive } => (
+            "\u{E708}",
+            "Switch off the hibernation file".to_string(),
+            format!(
+                "Frees {} on {drive}, which is short of space; a desktop with an SSD does not need it.",
+                human(*bytes)
+            ),
+        ),
         Fix::Services(list) => (
             "\u{E912}",
             format!(

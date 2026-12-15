@@ -53,6 +53,8 @@ impl Sandbox {
             .env("USERPROFILE", self.dir.join("profile"))
             // No events in the real Application log from a test.
             .env("FUSIONPC_NO_EVENTS", "1")
+            // Nor the PC's machine-wide backups, found through Windows and not these folders.
+            .env("FUSIONPC_SANDBOX", "1")
             .stdin(Stdio::null());
         command
     }
@@ -918,6 +920,17 @@ fn repairs_are_listed_a_dry_run_only_prints_and_a_real_run_never_reaches_windows
     // Windows programs, so nothing can start either way.
     let out = sb.sandboxed(&["repair", "run", "clock", "--force"]);
     assert_ne!(code(&out), 0, "{}", text(&out));
+    // Repair WinGet: the dry run says what it would do; without --force and nobody to answer,
+    // it asks and so does nothing.
+    let out = sb.sandboxed(&["repair", "winget", "--dry-run"]);
+    assert_eq!(code(&out), 0, "{}", errors(&out));
+    assert!(
+        text(&out).contains("Would register App Installer"),
+        "{}",
+        text(&out)
+    );
+    let out = sb.sandboxed(&["repair", "winget"]);
+    assert_ne!(code(&out), 0, "{}", text(&out));
 }
 
 #[test]
@@ -934,8 +947,9 @@ fn install_lists_searches_and_dry_runs_only_catalog_programs_and_never_reaches_w
     assert!(text(&out).contains("Mozilla.Firefox from the winget source"));
     let out = sb.sandboxed(&["install", "run", "--set", "gaming", "--dry-run"]);
     assert_eq!(code(&out), 0, "{}", errors(&out));
-    // The Gaming set: Steam, Epic Games, Discord and Playnite, one dry-run line each.
-    assert_eq!(text(&out).lines().count(), 4, "{}", text(&out));
+    // The Gaming set: its stores, Discord, Playnite, the runtimes and MSI Afterburner, one dry-run
+    // line each.
+    assert_eq!(text(&out).lines().count(), 9, "{}", text(&out));
     // Anything outside the list is refused before winget is even looked for.
     let out = sb.sandboxed(&["install", "run", "Evil.Package", "--dry-run"]);
     assert_ne!(code(&out), 0);
@@ -1023,6 +1037,15 @@ fn updates_need_a_plain_package_id() {
     let out = sb.sandboxed(&["updates", "apply", "x; calc", "--force"]);
     assert_ne!(code(&out), 0);
     assert!(errors(&out).contains("package id"), "{}", errors(&out));
+    // `apply` takes one id or --all, never both and never neither. --all itself is never run
+    // here: it would update this PC's real programs.
+    for args in [
+        &["updates", "apply"][..],
+        &["updates", "apply", "7zip.7zip", "--all"],
+    ] {
+        let out = sb.sandboxed(args);
+        assert_eq!(code(&out), 2, "{args:?}: {}", errors(&out));
+    }
 }
 
 #[test]
@@ -1084,6 +1107,7 @@ fn tweak_presets_are_listed_and_unknown_ones_are_refused_before_anything_changes
         "privacy-first",
         "tidy-explorer",
         "no-ai",
+        "gaming",
     ] {
         assert!(text(&out).contains(id), "{id}: {}", text(&out));
     }
@@ -1766,4 +1790,37 @@ fn features_refuse_what_is_not_listed_and_never_reach_windows_in_the_sandbox() {
     assert_ne!(code(&out), 0);
     // A listed one is allowed, and still never reaches Windows from a sandbox.
     assert_ne!(code(&sb.sandboxed(&["features", "on", "dotnet35"])), 0);
+}
+
+#[test]
+fn device_backups_are_listed_from_apples_folders_and_never_deleted() {
+    let sb = Sandbox::new();
+    let none = sb.sandboxed(&["device-backups"]);
+    assert_eq!(code(&none), 0, "{}", errors(&none));
+    assert!(text(&none).contains("No iPhone or iPad backups"));
+
+    let info = sb.write(
+        r"profile\Apple\MobileSync\Backup\00008110-0001\Info.plist",
+        br#"<?xml version="1.0"?><plist><dict><key>Device Name</key><string>Test iPhone</string><key>Last Backup Date</key><date>2026-10-01T08:00:00Z</date></dict></plist>"#,
+    );
+    sb.write(
+        r"profile\Apple\MobileSync\Backup\00008110-0001\ab\data",
+        &[7; 3000],
+    );
+    sb.write(
+        r"appdata\Apple Computer\MobileSync\Backup\old\ff\data",
+        &[7; 10],
+    );
+    let out = sb.sandboxed(&["device-backups"]);
+    assert_eq!(code(&out), 0, "{}", errors(&out));
+    let said = text(&out);
+    assert!(said.contains("Test iPhone: "), "{said}");
+    assert!(said.contains("last backed up 2026-10-01"), "{said}");
+    assert!(said.contains("A device backup: "), "{said}");
+    assert!(said.contains("Manage Backups"), "{said}");
+    assert!(
+        said.find("Test iPhone").unwrap_or(usize::MAX) < said.find("A device backup").unwrap_or(0),
+        "largest first: {said}"
+    );
+    assert!(info.exists(), "nothing is deleted");
 }

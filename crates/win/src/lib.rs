@@ -14,6 +14,7 @@ pub mod eventlog;
 pub mod features;
 pub mod icon;
 pub mod monitor;
+pub mod msi;
 pub mod net;
 pub mod packages;
 pub mod picker;
@@ -97,6 +98,12 @@ pub fn windows_folder() -> Option<std::path::PathBuf> {
 /// cannot say; callers should then not refuse work on that basis.
 pub fn is_elevated() -> Option<bool> {
     imp::is_elevated()
+}
+
+/// Whether this copy of Windows is activated, asked of Windows' licensing on every call: it
+/// changes when the person activates Windows. `None` if Windows cannot say.
+pub fn is_activated() -> Option<bool> {
+    imp::is_activated()
 }
 
 /// Starts this program again with `arguments`, asking Windows for administrator rights (the UAC
@@ -425,12 +432,20 @@ pub fn shell_open(file: &str, parameters: &str) -> io::Result<()> {
     imp::shell_open(file, parameters)
 }
 
-/// Starts the program `file` (a shortcut or an `.exe`) as the person signed in, the way the Start
-/// menu does: from an elevated FusionPC it goes through Explorer, so the program does not inherit
-/// administrator rights (Slack, among others, quits at once when started elevated). Otherwise as
-/// [`shell_open`].
+/// Whether `file` starts a program: a shortcut or an `.exe` that is there, or a Windows app's
+/// `shell:AppsFolder\<family>!<app>`.
+fn starts_a_program(file: &str) -> bool {
+    file.get(..17)
+        .is_some_and(|start| start.eq_ignore_ascii_case(r"shell:AppsFolder\"))
+        || std::path::Path::new(file).is_file()
+}
+
+/// Starts the program `file` (a shortcut, an `.exe` or a Windows app's `shell:AppsFolder\…`) as
+/// the person signed in, the way the Start menu does: from an elevated FusionPC it goes through
+/// Explorer, so the program does not inherit administrator rights (Slack, among others, quits at
+/// once when started elevated). Otherwise as [`shell_open`].
 pub fn open_as_user(file: &str) -> io::Result<()> {
-    if is_elevated() == Some(true) && std::path::Path::new(file).is_file() {
+    if is_elevated() == Some(true) && starts_a_program(file) {
         imp::open_through_explorer(file)
     } else {
         shell_open(file, "")
@@ -470,6 +485,14 @@ pub fn shell_open_process(file: &str, parameters: &str) -> io::Result<Option<Lau
     imp::shell_open_process(file, parameters)
 }
 
+/// Like [`shell_open_process`], through Windows' "Run as administrator": Windows asks the person
+/// first. For a program that needs administrator rights but does not ask for them itself (some
+/// uninstallers of programs installed for everyone end at once, reporting success, without them).
+/// A declined prompt is error 1223.
+pub fn shell_open_process_as_admin(file: &str, parameters: &str) -> io::Result<Option<Launched>> {
+    imp::shell_open_process_verb("runas", file, parameters)
+}
+
 /// Every running process as (its id, the id of the process that started it). A process whose
 /// starter has ended still names it, which is how the programs an uninstaller started in turn are
 /// followed.
@@ -486,6 +509,15 @@ pub fn process_names() -> io::Result<Vec<(u32, String)>> {
     Ok(imp::processes()?
         .into_iter()
         .map(|(pid, _, name)| (pid, name))
+        .collect())
+}
+
+/// Every running process whose program file Windows tells this account: (its id, its program's
+/// file name, its full path). Processes of other accounts, or protected ones, are left out.
+pub fn process_paths() -> io::Result<Vec<(u32, String, std::path::PathBuf)>> {
+    Ok(imp::processes()?
+        .into_iter()
+        .filter_map(|(pid, _, name)| imp::image_path(pid).map(|path| (pid, name, path)))
         .collect())
 }
 
@@ -537,6 +569,40 @@ pub fn remove_restore_point(number: u32) -> io::Result<()> {
 /// purpose, because the alternative is deleting it for good without asking.
 pub fn move_to_recycle_bin(path: &Path) -> io::Result<()> {
     imp::move_to_recycle_bin(path)
+}
+
+/// Whether a path may still be there after looking it up: only "not found" proves it is gone. A
+/// lookup that failed otherwise (a folder above it that cannot be read) says nothing.
+fn may_be_there<T>(lookup: &io::Result<T>) -> bool {
+    !matches!(lookup, Err(e) if e.kind() == io::ErrorKind::NotFound)
+}
+
+/// The error for `SHFileOperationW`'s nonzero `code` when moving a path to the Recycle Bin;
+/// `still_there` says whether the path exists after the call. 0x2 and 0x3 (file or path not
+/// found) and the DE_* values 0x7C and 0x402 (bad path) mean there was nothing there only when
+/// nothing is: Windows gives them for paths that exist too, and a path still there was not moved.
+fn recycle_error(code: i32, still_there: bool) -> io::Error {
+    // 0x78 is access denied: something in it can only be changed as administrator.
+    if code == 0x78 {
+        return io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "needs administrator rights (run FusionPC as administrator and try again)",
+        );
+    }
+    // On a folder still there, 0x7C means files in it are in use (an uninstaller leaves its
+    // loaded DLLs as `.to_delete` for a restart).
+    if code == 0x7C && still_there {
+        return io::Error::other(format!("{FILES_IN_USE} (code 0x{code:X})"));
+    }
+    let kind = if !still_there && matches!(code, 0x2 | 0x3 | 0x7C | 0x402) {
+        io::ErrorKind::NotFound
+    } else {
+        io::ErrorKind::Other
+    };
+    io::Error::new(
+        kind,
+        format!("Windows would not move it to the Recycle Bin (code 0x{code:X})"),
+    )
 }
 
 #[cfg(windows)]
@@ -659,6 +725,19 @@ mod imp {
             as usize;
         (len > 0 && len < buffer.len())
             .then(|| std::path::PathBuf::from(String::from_utf16_lossy(&buffer[..len])))
+    }
+
+    pub fn is_activated() -> Option<bool> {
+        use windows_sys::Win32::Security::Authentication::Identity::{
+            SL_GEN_STATE_IS_GENUINE, SL_GENUINE_STATE, SLIsGenuineLocal,
+        };
+        use windows_sys::core::GUID;
+        // Windows' own application id in the Software Licensing service.
+        const WINDOWS: GUID = GUID::from_u128(0x55c9_2734_d682_4d71_983e_d6ec_3f16_059f);
+        let mut state: SL_GENUINE_STATE = 0;
+        // SAFETY: the id and the state are valid for the call; the UI options may be null.
+        let result = unsafe { SLIsGenuineLocal(&WINDOWS, &raw mut state, std::ptr::null_mut()) };
+        (result >= 0).then_some(state == SL_GEN_STATE_IS_GENUINE)
     }
 
     pub fn is_elevated() -> Option<bool> {
@@ -1534,8 +1613,14 @@ mod imp {
         let first = shell_open_process_direct(file, parameters);
         // The refusal of `shell_open` (access denied, which can also come back as "cancelled",
         // 1223, once Windows has shown its own error), but Explorer cannot take arguments, so they
-        // go in a shortcut it opens. Any failed start of a file that is there gets this one try.
-        if first.is_err() && std::path::Path::new(file).exists() {
+        // go in a shortcut it opens. Only that refusal of a file that is there gets this one try:
+        // a file Windows cannot run (193) or a missing one stays an error, not a start.
+        let refused = first
+            .as_ref()
+            .err()
+            .and_then(io::Error::raw_os_error)
+            .is_some_and(|code| code == 5 || code == 1223);
+        if refused && std::path::Path::new(file).exists() {
             return start_by_shortcut(file, parameters).map(|()| None);
         }
         first
@@ -1545,12 +1630,20 @@ mod imp {
         file: &str,
         parameters: &str,
     ) -> io::Result<Option<super::Launched>> {
+        shell_open_process_verb("open", file, parameters)
+    }
+
+    pub fn shell_open_process_verb(
+        verb: &str,
+        file: &str,
+        parameters: &str,
+    ) -> io::Result<Option<super::Launched>> {
         use windows_sys::Win32::System::Threading::GetProcessId;
         use windows_sys::Win32::UI::Shell::{
             SEE_MASK_FLAG_NO_UI, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
         };
 
-        let verb = wide("open");
+        let verb = wide(verb);
         let file = wide(file);
         let params = wide(parameters);
         // SAFETY: all-zero is a valid SHELLEXECUTEINFOW (numbers and null pointers).
@@ -1578,6 +1671,36 @@ mod imp {
             return Ok(None);
         }
         Ok(Some(super::Launched { pid, handle }))
+    }
+
+    pub fn image_path(pid: u32) -> Option<std::path::PathBuf> {
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+            QueryFullProcessImageNameW,
+        };
+        // SAFETY: a plain request for a handle that may only query; no pointers.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if process.is_null() {
+            return None;
+        }
+        let mut buffer = [0u16; 1024];
+        let mut length = buffer.len() as u32;
+        // SAFETY: `process` is a live handle; `buffer` holds `length` characters.
+        let ok = unsafe {
+            QueryFullProcessImageNameW(
+                process,
+                PROCESS_NAME_WIN32,
+                buffer.as_mut_ptr(),
+                &raw mut length,
+            )
+        };
+        // SAFETY: the handle came from OpenProcess above and is closed once.
+        unsafe { CloseHandle(process) };
+        if ok == 0 {
+            return None;
+        }
+        let path = String::from_utf16_lossy(buffer.get(..length as usize)?);
+        Some(std::path::PathBuf::from(path))
     }
 
     pub fn processes() -> io::Result<Vec<(u32, u32, String)>> {
@@ -1723,29 +1846,9 @@ mod imp {
                 "the move to the Recycle Bin was cancelled",
             ))
         } else {
-            // 0x2 and 0x3 (file or path not found) and the DE_* values 0x7C and 0x402 (bad path)
-            // all mean there was nothing there.
-            // 0x78 is access denied: something in it can only be changed as administrator.
-            if code == 0x78 {
-                return Err(io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    "needs administrator rights (run FusionPC as administrator and try again)",
-                ));
-            }
-            // But a folder that is still there is not "nothing there": 0x7C then means files in it
-            // are in use (an uninstaller leaves its loaded DLLs as `.to_delete` for a restart).
-            if code == 0x7C && path.exists() {
-                return Err(io::Error::other(super::FILES_IN_USE));
-            }
-            let kind = if matches!(code, 0x2 | 0x3 | 0x7C | 0x402) {
-                io::ErrorKind::NotFound
-            } else {
-                io::ErrorKind::Other
-            };
-            Err(io::Error::new(
-                kind,
-                format!("moving to the Recycle Bin failed (code 0x{code:X})"),
-            ))
+            // Asked after the call: what is still there was not removed, whatever the code says.
+            let still_there = super::may_be_there(&std::fs::symlink_metadata(path));
+            Err(super::recycle_error(code, still_there))
         }
     }
 
@@ -1993,6 +2096,10 @@ mod imp {
         None
     }
 
+    pub fn is_activated() -> Option<bool> {
+        None
+    }
+
     pub fn is_elevated() -> Option<bool> {
         None
     }
@@ -2085,6 +2192,14 @@ mod imp {
         unsupported()
     }
 
+    pub fn shell_open_process_verb(
+        _verb: &str,
+        _file: &str,
+        _parameters: &str,
+    ) -> io::Result<Option<super::Launched>> {
+        unsupported()
+    }
+
     pub fn exit_code(_handle: usize) -> Option<u32> {
         None
     }
@@ -2093,6 +2208,10 @@ mod imp {
 
     pub fn processes() -> io::Result<Vec<(u32, u32, String)>> {
         unsupported()
+    }
+
+    pub fn image_path(_pid: u32) -> Option<std::path::PathBuf> {
+        None
     }
 
     pub fn allow_ctrl_c_in_children() -> bool {
@@ -2139,6 +2258,56 @@ mod imp {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn this_test_runs_from_its_own_file() {
+        let own = std::process::id();
+        let exe = std::env::current_exe().expect("own path");
+        let paths = process_paths().expect("listed");
+        let (_, name, path) = paths
+            .iter()
+            .find(|(pid, _, _)| *pid == own)
+            .expect("this one");
+        assert!(
+            path.to_string_lossy()
+                .eq_ignore_ascii_case(&exe.to_string_lossy())
+                || path.ends_with(exe.file_name().expect("name"))
+        );
+        assert!(!name.is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[allow(clippy::disallowed_methods)] // test-only cleanup of its own scratch folder
+    fn a_file_windows_cannot_run_is_an_error_not_a_start() {
+        let dir = std::env::temp_dir().join(format!("fusionpc-badexe-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let fake = dir.join("uninstall.exe");
+        let _ = std::fs::write(&fake, b"plain text, not a program");
+        let started = shell_open_process(&fake.display().to_string(), "/uninstall");
+        assert!(started.is_err(), "{started:?}");
+        // Missing: an error too, also through "Run as administrator" (Windows finds no file to
+        // ask about, so nothing is shown).
+        let missing = dir.join("missing.exe").display().to_string();
+        assert!(shell_open_process(&missing, "").is_err());
+        assert!(shell_open_process_as_admin(&missing, "").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_windows_app_counts_as_a_program_to_start_as_the_person() {
+        assert!(starts_a_program(
+            r"shell:AppsFolder\com.tinyspeck.slackdesktop_8yrtsj140pw4g!Slack"
+        ));
+        assert!(starts_a_program(
+            r"SHELL:appsfolder\MSTeams_8wekyb3d8bbwe!MSTeams"
+        ));
+        assert!(!starts_a_program("https://slack.com"));
+        assert!(!starts_a_program(r"C:\nowhere-fusionpc-test\x.lnk"));
+        assert!(!starts_a_program("shell:AppsFolde"));
+        assert!(!starts_a_program("ééééééééé"));
+    }
+
     /// A STORAGE_DEVICE_DESCRIPTOR with the vendor and product at the end and the bus type set.
     fn descriptor(vendor: &str, product: &str, bus: u32) -> Vec<u8> {
         let mut bytes = vec![0_u8; 40];
@@ -2154,6 +2323,42 @@ mod tests {
         bytes[16..20].copy_from_slice(&(product_at as u32).to_le_bytes());
         bytes[28..32].copy_from_slice(&bus.to_le_bytes());
         bytes
+    }
+
+    #[test]
+    fn a_path_still_there_is_never_reported_as_already_gone() {
+        for code in [0x2, 0x3, 0x7C, 0x402] {
+            assert_eq!(
+                recycle_error(code, false).kind(),
+                io::ErrorKind::NotFound,
+                "0x{code:X}"
+            );
+        }
+        // Windows gave these for files that were still in Downloads afterwards.
+        for code in [0x2, 0x3, 0x402] {
+            let error = recycle_error(code, true);
+            assert_ne!(error.kind(), io::ErrorKind::NotFound, "0x{code:X}");
+            assert!(
+                error.to_string().contains(&format!("0x{code:X}")),
+                "{error}"
+            );
+        }
+        // Still there after 0x7C: files in it are in use, and the code is said too.
+        assert_eq!(
+            recycle_error(0x7C, true).to_string(),
+            format!("{FILES_IN_USE} (code 0x7C)")
+        );
+        assert_eq!(
+            recycle_error(0x78, true).kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(recycle_error(0x10, false).kind(), io::ErrorKind::Other);
+        // Only a lookup that says "not found" proves the path is gone.
+        assert!(may_be_there(&Ok(())));
+        assert!(!may_be_there::<()>(&Err(io::ErrorKind::NotFound.into())));
+        assert!(may_be_there::<()>(&Err(
+            io::ErrorKind::PermissionDenied.into()
+        )));
     }
 
     #[test]

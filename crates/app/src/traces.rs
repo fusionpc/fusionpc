@@ -166,7 +166,7 @@ impl TracesPage {
                 ui.add_space(20.0);
                 text.label(ui, "Backups", Role::BodyStrong, ink, None);
                 let said =
-                    "Each clear saves what it removed first. Restoring puts those entries back.";
+                    "Each clear saves what it removed first. Put back returns those entries.";
                 text.label(ui, said, Role::Body, quiet, Some(wrap));
                 ui.add_space(8.0);
                 ui.spacing_mut().item_spacing.y = row::SPACING;
@@ -176,7 +176,7 @@ impl TracesPage {
                         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
                     let title = format!("Saved {}", traces::date(*created));
                     Row::new("\u{E777}", &title, &name).show(ui, text, t, |ui, text| {
-                        if Button::new("Restore").show(ui, text, t).clicked() {
+                        if Button::new("Put back").show(ui, text, t).clicked() {
                             restore = Some(index);
                         }
                     });

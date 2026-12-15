@@ -762,7 +762,9 @@ pub fn uninstall_program(name: &str, quiet: bool, force: bool) -> Result<(), Str
             program.name
         ),
     )?;
-    let started = fusionpc_win::shell_open(&file, &arguments).map_err(|e| e.to_string());
+    let started = uninstall::open_uninstaller(program, &file, &arguments)
+        .map(|_| ())
+        .map_err(|e| uninstall::refused_in_words(&e));
     uninstall::record_start(program, &file, &arguments, &started);
     started?;
     if let Some(path) = uninstall::log_path() {
@@ -1482,6 +1484,9 @@ pub fn ignite(yes: bool) -> Result<(), String> {
         slow: slow.unwrap_or_default(),
         plans,
         battery,
+        // The hibernation step needs administrator rights and the system drive.
+        elevated,
+        drive: ignite::read_system_drive(),
         ..Ground::default()
     };
     let steps = ignite::steps(&ground);
@@ -1561,6 +1566,7 @@ fn ignition_record(elevated: bool) -> fusionpc_core::lastignition::Record {
         start_after: None,
         done: Vec::new(),
         put_back: None,
+        restored: Vec::new(),
     }
 }
 
@@ -1727,6 +1733,8 @@ pub fn tweaks(command: &TweakCommand) -> Result<(), String> {
         TweakCommand::List { risk } => {
             let highest = risk.map_or(tweaks::Risk::Caution, RiskArg::level);
             let mut group = "";
+            // Asked once for the list; switching one on asks Windows again.
+            let activated = tweaks::activated();
             for tweak in tweaks::available(build)
                 .into_iter()
                 .filter(|t| t.risk <= highest)
@@ -1750,8 +1758,13 @@ pub fn tweaks(command: &TweakCommand) -> Result<(), String> {
                 } else {
                     ""
                 };
+                let locked = if tweak.needs_activation && !activated {
+                    " (needs an activated Windows)"
+                } else {
+                    ""
+                };
                 println!(
-                    "  {state} {:<8} {:<28} {}{admin}{warned}",
+                    "  {state} {:<8} {:<28} {}{admin}{warned}{locked}",
                     tweak.risk.label(),
                     tweak.id,
                     tweak.name
@@ -2197,11 +2210,38 @@ pub enum RepairCommand {
         #[arg(long)]
         force: bool,
     },
+    /// When WinGet stops working (Catalog and Updates cannot reach it): registers App Installer,
+    /// which brings WinGet, again for this account. No administrator rights needed.
+    Winget {
+        /// Say what it would do without doing it.
+        #[arg(long)]
+        dry_run: bool,
+        /// Do it without asking first.
+        #[arg(long)]
+        force: bool,
+    },
 }
 
 pub fn repair(command: &RepairCommand) -> Result<(), String> {
     use fusionpc_core::repair::{self, Repair};
     match command {
+        RepairCommand::Winget { dry_run, force } => {
+            use fusionpc_core::winget_repair;
+            if *dry_run {
+                println!(
+                    "Would register App Installer ({}) again for this account, then check that WinGet answers.",
+                    winget_repair::FAMILY
+                );
+                return Ok(());
+            }
+            ask(
+                *force,
+                "Register App Installer, which brings WinGet, again for this account?",
+            )?;
+            let said = winget_repair::repair()?;
+            println!("{said}");
+            Ok(())
+        }
         RepairCommand::List { json } => {
             if *json {
                 let list: Vec<serde_json::Value> = Repair::ALL
@@ -3139,12 +3179,18 @@ pub fn dns(words: &[String]) -> Result<(), String> {
         );
         return Ok(());
     }
+    if words == ["speed"] {
+        let timings = dns::speed_test_here().map_err(|e| e.to_string())?;
+        println!("{}", dns::speed_line(&timings));
+        println!("{}", dns::SPEED_NOTE);
+        return Ok(());
+    }
     let mut args = vec!["dns".to_string()];
     args.extend(words.iter().map(|w| (*w).to_string()));
     let as_str: Vec<&str> = args.iter().map(String::as_str).collect();
     if !dns::allowed(&as_str) {
         return Err(
-            "use `fusionpc-cli dns use cloudflare|quad9|google` or `fusionpc-cli dns automatic`"
+            "use `fusionpc-cli dns use cloudflare|quad9|google`, `fusionpc-cli dns automatic` or `fusionpc-cli dns speed`"
                 .into(),
         );
     }
@@ -3303,6 +3349,32 @@ pub fn defender_scan(kind: &str) -> Result<(), String> {
     }
 }
 
+pub fn device_backups() -> Result<(), String> {
+    use fusionpc_core::devicebackups;
+    let devicebackups::Found { backups, problems } = devicebackups::on_this_pc();
+    if backups.is_empty() && problems.is_empty() {
+        println!("No iPhone or iPad backups on this PC.");
+        return Ok(());
+    }
+    for backup in &backups {
+        println!(
+            "{}: {}\n  {}",
+            devicebackups::title(backup),
+            devicebackups::detail(backup),
+            backup.folder.display()
+        );
+    }
+    if !backups.is_empty() {
+        println!();
+        println!("{}", devicebackups::HOW_TO_DELETE);
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("\n"))
+    }
+}
+
 pub fn reserves(words: &[String]) -> Result<(), String> {
     use fusionpc_core::reserves;
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
@@ -3425,9 +3497,14 @@ pub enum UpdatesCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Update one program by its id (as shown by `list`). winget does the download.
+    /// Update one program by its id (as shown by `list`), or every one with --all (but the
+    /// Microsoft Store's apps, which the Store updates). winget does the download.
     Apply {
-        id: String,
+        #[arg(required_unless_present = "all", conflicts_with = "all")]
+        id: Option<String>,
+        /// Every program with a newer version, one after another, with a result for each.
+        #[arg(long)]
+        all: bool,
         #[arg(long)]
         force: bool,
     },
@@ -3453,7 +3530,14 @@ pub fn updates(command: &UpdatesCommand) -> Result<(), String> {
             println!("\n{}", plural(list.len(), "update", "updates"));
             Ok(())
         }
-        UpdatesCommand::Apply { id, force } => {
+        UpdatesCommand::Apply {
+            id: None, force, ..
+        } => update_all(*force),
+        UpdatesCommand::Apply {
+            id: Some(id),
+            force,
+            ..
+        } => {
             if !fusionpc_core::updater::valid_id(id) {
                 return Err(format!(
                     "{id:?} is not a package id; see `fusionpc-cli updates list`"
@@ -3467,6 +3551,76 @@ pub fn updates(command: &UpdatesCommand) -> Result<(), String> {
             println!("Updated.");
             Ok(())
         }
+    }
+}
+
+/// `updates apply --all`: the review, a question, then each program in turn with its result.
+fn update_all(force: bool) -> Result<(), String> {
+    let list = fusionpc_core::updater::list().map_err(|e| e.to_string())?;
+    update_all_with(
+        &list,
+        &mut io::stdout().lock(),
+        &|prompt| ask(force, prompt),
+        &|update| fusionpc_core::updater::upgrade_reviewed(update).map_err(|e| e.to_string()),
+    )
+}
+
+/// [`update_all`] with the listing given and the question and the updating passed in, so tests
+/// ask nothing and update nothing.
+fn update_all_with(
+    list: &[fusionpc_core::updater::Update],
+    out: &mut dyn io::Write,
+    ask: &dyn Fn(&str) -> Result<(), String>,
+    upgrade: &dyn Fn(&fusionpc_core::updater::Update) -> Result<(), String>,
+) -> Result<(), String> {
+    use fusionpc_core::updater;
+    let every = updater::update_all(list);
+    let mut said = Vec::new();
+    if every.is_empty() {
+        said.push("Nothing to update.".to_string());
+    } else {
+        said.push("Will update, one after another:".to_string());
+        said.extend(
+            updater::review_lines(&every)
+                .iter()
+                .map(|l| format!("  {l}")),
+        );
+    }
+    said.extend(updater::left_out_lines(list));
+    for line in said {
+        writeln!(out, "{line}").map_err(|e| e.to_string())?;
+    }
+    if every.is_empty() {
+        return Ok(());
+    }
+    ask("\nUpdate them through WinGet? Updates cannot be put back.")?;
+    let mut done = Vec::new();
+    for (at, update) in every.iter().enumerate() {
+        writeln!(
+            out,
+            "Updating {} ({} of {})...",
+            update.name,
+            at + 1,
+            every.len()
+        )
+        .map_err(|e| e.to_string())?;
+        done.push((update.name.clone(), upgrade(update)));
+    }
+    let (headline, lines) = updater::done_lines(&done, every.len());
+    for (line, _) in &lines {
+        writeln!(out, "  {line}").map_err(|e| e.to_string())?;
+    }
+    if let Some(headline) = headline {
+        writeln!(out, "{headline}").map_err(|e| e.to_string())?;
+    }
+    let failed = lines.iter().filter(|(_, failed)| *failed).count();
+    if failed == 0 {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} could not be updated",
+            plural(failed, "program", "programs")
+        ))
     }
 }
 
@@ -3884,6 +4038,67 @@ pub(crate) fn ask(force: bool, prompt: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn update_all_reviews_asks_then_updates_each_and_says_how_each_went() {
+        use fusionpc_core::updater::Update;
+        let update = |name: &str, id: &str, source: &str| Update {
+            name: name.into(),
+            id: id.into(),
+            version: "1.0".into(),
+            available: "2.0".into(),
+            source: source.into(),
+        };
+        let list = [
+            update("Firefox", "Mozilla.Firefox", "winget"),
+            update("7-Zip", "7zip.7zip", "winget"),
+            update("Teams", "9WZDNCRFJ3QQ", "msstore"),
+        ];
+        let tried = std::cell::RefCell::new(Vec::new());
+        let upgrade = |u: &Update| {
+            tried.borrow_mut().push(u.id.clone());
+            if u.id == "7zip.7zip" {
+                Err("WinGet says no".to_string())
+            } else {
+                Ok(())
+            }
+        };
+        let mut out = Vec::new();
+        let result = update_all_with(&list, &mut out, &|_| Ok(()), &upgrade);
+        let said = String::from_utf8(out).expect("text");
+        assert_eq!(
+            result,
+            Err("1 program could not be updated".into()),
+            "{said}"
+        );
+        assert!(
+            said.contains("Firefox: 1.0 \u{2192} 2.0 (from winget)"),
+            "{said}"
+        );
+        assert!(said.contains("Microsoft Store"), "{said}");
+        assert!(said.contains("Updating 7-Zip (2 of 2)..."), "{said}");
+        // The Store's app is never tried.
+        assert_eq!(tried.into_inner(), ["Mozilla.Firefox", "7zip.7zip"]);
+
+        // A No to the question updates nothing.
+        let mut out = Vec::new();
+        let no = update_all_with(&list, &mut out, &|_| Err("cancelled".into()), &|_| {
+            panic!("nothing is updated after a No")
+        });
+        assert_eq!(no, Err("cancelled".into()));
+
+        // Nothing to update: no question at all.
+        let mut out = Vec::new();
+        let none = update_all_with(&list[2..], &mut out, &|_| panic!("no question"), &|_| {
+            panic!("nothing to update")
+        });
+        assert_eq!(none, Ok(()));
+        assert!(
+            String::from_utf8(out)
+                .expect("text")
+                .contains("Nothing to update.")
+        );
+    }
 
     #[test]
     fn a_failed_force_delete_reads_like_every_other_error_line() {

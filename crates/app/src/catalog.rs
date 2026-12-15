@@ -42,6 +42,12 @@ enum Run {
     Finished,
 }
 
+/// What Open and Details are worked out from, read in the background: FusionPC's install records,
+/// the Start menu's shortcuts and the Windows apps.
+/// The install records, the Start menu's shortcuts and the Windows apps (`None` when Windows
+/// could not list them).
+type Starters = (Vec<Record>, Vec<PathBuf>, Option<Vec<launch::WindowsApp>>);
+
 pub struct Catalog {
     catalog: Programs,
     categories: Vec<String>,
@@ -52,6 +58,8 @@ pub struct Catalog {
     pick: Option<usize>,
     selected: BTreeSet<String>,
     has_winget: bool,
+    /// Repair WinGet, offered while WinGet is missing.
+    winget_fix: crate::wingetfix::WingetFix,
     /// The catalog programs on this PC by lower-case id, with the name Windows lists them under;
     /// what WinGet said last time until it answers again.
     on_pc: Option<BTreeMap<String, String>>,
@@ -83,7 +91,13 @@ pub struct Catalog {
     /// what Open and Details need.
     records: Vec<Record>,
     shortcuts: Vec<PathBuf>,
-    reading: Option<Receiver<(Vec<Record>, Vec<PathBuf>)>>,
+    /// The Windows apps (Slack or Teams from the Store) and how each starts: they have no
+    /// shortcut file to find.
+    apps: Vec<launch::WindowsApp>,
+    reading: Option<Receiver<Starters>>,
+    /// A recheck came while a read was still out: once it lands, the records, shortcuts and
+    /// Windows apps are read again, as that read may have missed what changed.
+    reread: bool,
     read: bool,
     /// What is known about each program on this PC, by id, worked out once per change of what
     /// is installed (it looks at files).
@@ -117,6 +131,7 @@ impl Default for Catalog {
             pick: None,
             selected: BTreeSet::new(),
             has_winget: fusionpc_win::winget::available(),
+            winget_fix: Default::default(),
             on_pc,
             asking: None,
             recorded: recorded(),
@@ -130,7 +145,9 @@ impl Default for Catalog {
             changed: false,
             records: Vec::new(),
             shortcuts: Vec::new(),
+            apps: Vec::new(),
             reading: None,
+            reread: false,
             read: false,
             found: HashMap::new(),
             found_for: 0,
@@ -188,10 +205,47 @@ impl Catalog {
         std::mem::take(&mut self.changed)
     }
 
+    /// WinGet was repaired (on this tab or Updates): whether it is there now, and what is on
+    /// this PC, are asked again.
+    pub fn winget_repaired(&mut self) {
+        self.has_winget = fusionpc_win::winget::available();
+        self.recheck();
+    }
+
+    /// Whether WinGet is to be asked again what is on this PC, for tests.
+    #[cfg(test)]
+    pub fn rechecking(&self) -> bool {
+        self.recheck
+    }
+
     /// Asks WinGet again what is on this PC, the next time the tab is drawn: a program was
     /// uninstalled or installed elsewhere in FusionPC.
     pub fn recheck(&mut self) {
         self.recheck = true;
+    }
+
+    /// Asks WinGet what is on this PC the first time and after [`Catalog::recheck`]. A recheck
+    /// also reads the records, shortcuts and Windows apps again: a program installed elsewhere
+    /// (Slack from the Store) has its Open only from them.
+    fn ask_if_due(&mut self, ctx: &egui::Context) {
+        if !self.has_winget
+            || self.asking.is_some()
+            || !(self.on_pc.is_none() || self.recheck)
+            || self.run.is_some()
+        {
+            return;
+        }
+        if self.recheck {
+            // WinGet is asked at once. A read started before the change may miss what changed:
+            // it is read again once that read lands.
+            if self.reading.is_some() {
+                self.reread = true;
+            } else {
+                self.read_records(ctx);
+            }
+            self.recheck = false;
+        }
+        self.ask_winget(ctx);
     }
 
     fn ask_winget(&mut self, ctx: &egui::Context) {
@@ -213,7 +267,8 @@ impl Catalog {
                 .and_then(|p| fusionpc_core::installed::load(&p).ok())
                 .unwrap_or_default();
             let shortcuts = fusionpc_core::installed::start_menu_shortcuts(&env);
-            let _ = send.send((records, shortcuts));
+            let apps = launch::windows_apps();
+            let _ = send.send((records, shortcuts, apps));
             ctx.request_repaint();
         });
         self.reading = Some(receive);
@@ -229,7 +284,7 @@ impl Catalog {
         let program = self.catalog.find(id)?;
         let record = self.records.iter().find(|r| r.id.eq_ignore_ascii_case(id));
         let names = [program.name.as_str(), listed.as_str()];
-        let found = launch::about(programs, record, &self.shortcuts, &names);
+        let found = launch::about(programs, record, &self.shortcuts, &self.apps, &names);
         self.found.insert(id.to_string(), found.clone());
         Some(found)
     }
@@ -336,13 +391,25 @@ impl Catalog {
     }
 
     fn take_in(&mut self, ctx: &egui::Context) {
-        if let Some(reading) = &self.reading
-            && let Ok((records, shortcuts)) = reading.try_recv()
-        {
-            self.records = records;
-            self.shortcuts = shortcuts;
-            self.reading = None;
-            self.found.clear();
+        let landed = self.reading.as_ref().map(Receiver::try_recv);
+        match landed {
+            Some(Ok((records, shortcuts, apps))) => {
+                self.records = records;
+                self.shortcuts = shortcuts;
+                // When Windows could not list its apps, the last list stays: an app's Open is
+                // not lost to a failed read.
+                if let Some(apps) = apps {
+                    self.apps = apps;
+                }
+                self.reading = None;
+                self.found.clear();
+            }
+            // The read ended without an answer: what was known stays.
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => self.reading = None,
+            Some(Err(std::sync::mpsc::TryRecvError::Empty)) | None => {}
+        }
+        if self.reading.is_none() && std::mem::take(&mut self.reread) {
+            self.read_records(ctx);
         }
         if let Some(loading) = &self.loading {
             while let Ok((id, image)) = loading.try_recv() {
@@ -411,22 +478,20 @@ impl Catalog {
             self.found.clear();
             self.found_for = programs.len();
         }
-        if self.has_winget
-            && self.asking.is_none()
-            && (self.on_pc.is_none() || self.recheck)
-            && self.run.is_none()
-        {
-            self.recheck = false;
-            self.ask_winget(ui.ctx());
-        }
+        self.ask_if_due(ui.ctx());
         self.take_in(ui.ctx());
         let ground = t.window;
         let ink = Ink::new(t.text, ground);
         let quiet = Ink::new(t.secondary, ground);
         let wrap = ui.available_width();
         if !self.has_winget {
-            let said = "Windows Package Manager (WinGet) is not installed. Get \u{201c}App Installer\u{201d} from the Microsoft Store to install programs here.";
+            let said = "Windows Package Manager (WinGet) is not installed or not registered for this account. Repair WinGet, or get \u{201c}App Installer\u{201d} from the Microsoft Store, to install programs here.";
             text.label(ui, said, Role::Body, ink, Some(wrap));
+            if self.winget_fix.show(ui, text, t) {
+                self.winget_repaired();
+                // The Updates tab asks WinGet again too.
+                self.changed = true;
+            }
             return None;
         }
         let said = format!(
@@ -506,6 +571,7 @@ impl Catalog {
                 let stopping = self.stop.load(Ordering::Relaxed);
                 let label = if stopping { "Stopping\u{2026}" } else { "Stop" };
                 if Button::new(label)
+                    .fits(&["Stop", "Stopping\u{2026}"])
                     .enabled(!stopping)
                     .show(ui, text, t)
                     .clicked()
@@ -627,6 +693,7 @@ impl Catalog {
             let by_us = self.recorded.contains(&program.id);
             let found = self.found(&program.id, programs);
             let start = found.as_ref().and_then(|f| f.start.clone());
+            let command = found.as_ref().and_then(|f| f.command.clone());
             let mut pressed = Pressed::default();
             Row::new(
                 category_glyph(&program.category),
@@ -640,7 +707,15 @@ impl Catalog {
                 (true, false) => "Installed",
             })
             .show(ui, text, t, |ui, text| {
-                pressed = buttons(ui, text, t, &program, here, start.is_some());
+                pressed = buttons(
+                    ui,
+                    text,
+                    t,
+                    &program,
+                    here,
+                    start.is_some(),
+                    command.as_deref(),
+                );
                 if !here {
                     let name = format!("Select {}", program.name);
                     CheckBox::new(&mut on, "")
@@ -703,6 +778,7 @@ impl Catalog {
                     let mut on = self.selected.contains(&program.id);
                     let found = self.found(&program.id, programs);
                     let start = found.as_ref().and_then(|f| f.start.clone());
+                    let command = found.as_ref().and_then(|f| f.command.clone());
                     let (rect, response) = ui
                         .allocate_exact_size(egui::vec2(width, CARD_HEIGHT), egui::Sense::click());
                     if !lay_out_now(
@@ -800,7 +876,15 @@ impl Catalog {
                             .layout(egui::Layout::right_to_left(egui::Align::Center)),
                     );
                     bottom_ui.spacing_mut().item_spacing.x = 4.0;
-                    let pressed = buttons(&mut bottom_ui, text, t, &program, here, start.is_some());
+                    let pressed = buttons(
+                        &mut bottom_ui,
+                        text,
+                        t,
+                        &program,
+                        here,
+                        start.is_some(),
+                        command.as_deref(),
+                    );
                     let status = match (here, by_us, start.is_some()) {
                         (false, _, _) | (true, _, true) => "",
                         (true, true, false) => "Installed by FusionPC",
@@ -1013,7 +1097,8 @@ const WEBSITE: &str = "\u{E71B}";
 const DETAILS: &str = "\u{E946}";
 
 /// A program's buttons, laid out from the right: the website, Details when it is on this PC,
-/// and Open when something starts it.
+/// and Open when something starts it; for a command-line tool (`command`), Copy command instead,
+/// since started from here it would only flash a console window.
 fn buttons(
     ui: &mut Ui,
     text: &mut Text,
@@ -1021,6 +1106,7 @@ fn buttons(
     program: &Program,
     here: bool,
     starts: bool,
+    command: Option<&str>,
 ) -> Pressed {
     let mut pressed = Pressed::default();
     let website = format!("{} website", program.name);
@@ -1034,7 +1120,18 @@ fn buttons(
             .glyph(DETAILS)
             .show(ui, text, t)
             .clicked();
-        if starts {
+        if let Some(command) = command {
+            let said = format!("Copy the command {command}");
+            let copy = Button::new("Copy command").spoken(&said).show(ui, text, t);
+            let tip = format!(
+                "A command-line tool: in a terminal (Windows Terminal or PowerShell), type \
+                 {command}. Copy command puts it on the clipboard."
+            );
+            crate::widgets::Tooltip::new(&tip).show(ui, &copy, text, t);
+            if copy.clicked() {
+                ui.ctx().copy_text(command.to_string());
+            }
+        } else if starts {
             let said = format!("Open {}", program.name);
             pressed.open = Button::new("Open")
                 .spoken(&said)
@@ -1059,13 +1156,13 @@ fn details_question(program: &Program, found: &Found, busy: bool) -> Question {
             |f| f.display().to_string()
         )
     ));
-    lines.push(format!(
-        "Starts from: {}",
-        found.start.as_ref().map_or_else(
-            || "no Start menu shortcut found".to_string(),
-            |s| s.display().to_string()
-        )
-    ));
+    lines.push(match (&found.command, &found.start) {
+        (Some(command), _) => format!(
+            "A command-line tool: type {command} in a terminal (Windows Terminal or PowerShell)."
+        ),
+        (None, Some(start)) => format!("Starts from: {}", start.display()),
+        (None, None) => "Starts from: no Start menu shortcut found".to_string(),
+    });
     lines.push(format!("WinGet id: {}", program.id));
     lines.push(format!("Website: {}", program.homepage));
     if let Some(record) = &found.record {
@@ -1307,6 +1404,80 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_recheck_reads_the_windows_apps_again_so_a_new_one_gets_open() {
+        let ctx = egui::Context::default();
+        let mut page = Catalog {
+            has_winget: true,
+            on_pc: Some(Default::default()),
+            read: true,
+            ..Catalog::default()
+        };
+        // Already answered and read: nothing is asked again until something changes.
+        page.ask_if_due(&ctx);
+        assert!(page.asking.is_none() && page.reading.is_none());
+        // Slack installed elsewhere: WinGet is asked, and the apps are read again.
+        page.recheck();
+        page.ask_if_due(&ctx);
+        assert!(page.asking.is_some(), "WinGet asked again");
+        assert!(page.reading.is_some(), "apps and shortcuts read again");
+
+        // A recheck while an older read is still out asks WinGet at once, and reads again
+        // once the older read lands.
+        let (send, older) = channel();
+        let mut page = Catalog {
+            has_winget: true,
+            on_pc: Some(Default::default()),
+            read: true,
+            reading: Some(older),
+            ..Catalog::default()
+        };
+        page.recheck();
+        page.ask_if_due(&ctx);
+        assert!(page.asking.is_some(), "WinGet not held back by the read");
+        assert!(page.reread && !page.recheck);
+        send.send(Default::default()).expect("sent");
+        page.take_in(&ctx);
+        assert!(page.reading.is_some() && !page.reread, "read again");
+
+        // A read that ends without an answer still lets the waiting read start.
+        let (send, lost) = channel::<Starters>();
+        page.reading = Some(lost);
+        page.reread = true;
+        drop(send);
+        page.take_in(&ctx);
+        assert!(page.reading.is_some() && !page.reread);
+    }
+
+    #[test]
+    fn a_failed_read_of_the_windows_apps_keeps_the_last_list() {
+        let ctx = egui::Context::default();
+        let slack = launch::WindowsApp {
+            name: "Slack".into(),
+            start: "com.squirrel.slack.slack_8yrtsj140pw4g!Slack".into(),
+        };
+        let (send, receive) = channel::<Starters>();
+        let mut page = Catalog {
+            apps: vec![slack.clone()],
+            reading: Some(receive),
+            ..Catalog::default()
+        };
+        send.send((Vec::new(), Vec::new(), None)).expect("sent");
+        page.take_in(&ctx);
+        assert_eq!(
+            page.apps,
+            vec![slack],
+            "Open kept when Windows could not list its apps"
+        );
+
+        let (send, receive) = channel::<Starters>();
+        page.reading = Some(receive);
+        send.send((Vec::new(), Vec::new(), Some(Vec::new())))
+            .expect("sent");
+        page.take_in(&ctx);
+        assert!(page.apps.is_empty(), "an app removed is gone from the list");
+    }
+
+    #[test]
     fn a_failed_open_is_told_when_it_arrives_and_a_started_one_is_not() {
         let mut page = Catalog::default();
         let (send, receive) = std::sync::mpsc::channel();
@@ -1418,6 +1589,7 @@ mod tests {
             folder: Some(PathBuf::from(r"C:\Program Files\7-Zip")),
             facts: vec![("Version", "26.05".to_string())],
             record: None,
+            command: None,
         };
         let q = details_question(&program, &found, false);
         assert_eq!(q.title, "7-Zip");
@@ -1436,6 +1608,20 @@ mod tests {
                 q.lines
             );
         }
+        // A command-line tool says how to run it instead of where it starts from.
+        let tool = Found {
+            start: Some(PathBuf::from(r"C:\Tools\uv\uv.exe")),
+            command: Some("uv".into()),
+            ..Found::default()
+        };
+        let q = details_question(&program, &tool, false);
+        assert!(
+            q.lines.iter().any(|l| l
+                == "A command-line tool: type uv in a terminal (Windows Terminal or PowerShell)."),
+            "{:?}",
+            q.lines
+        );
+        assert!(!q.lines.iter().any(|l| l.starts_with("Starts from")));
         // While installs run, nothing installs again; without a folder there is none to open.
         let q = details_question(&program, &Found::default(), true);
         assert_eq!(q.yes, None);
@@ -1542,7 +1728,7 @@ mod tests {
         // Two by two: one opaque red pixel, three clear black ones.
         let rgba = [255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         let image = shrink(2, 2, &rgba, 1).expect("an image");
-        let pixel = image.pixels[0];
+        let pixel = image.pixels()[0];
         let back = pixel.to_srgba_unmultiplied();
         assert_eq!(back[0], 255, "red stays red: {back:?}");
         assert!((60..=68).contains(&back[3]), "a quarter covered: {back:?}");

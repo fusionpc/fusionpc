@@ -535,6 +535,17 @@ pub fn still_running(pid: u32) -> bool {
 /// `devmgr.dll`, Task Scheduler's the second in `miguiresource.dll`, and Event Viewer's points at
 /// a folder that does not exist, so its program is used). A Control Panel item (`.cpl`) carries
 /// its own icons.
+/// The places in [`CLASSIC_TOOLS`] of the tools this Windows has: those whose file is in
+/// `system32` (Windows Server, for one, has no Security and Maintenance).
+pub fn tools_here(system32: &Path) -> Vec<usize> {
+    CLASSIC_TOOLS
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, _, _, target))| system32.join(target).is_file())
+        .map(|(index, _)| index)
+        .collect()
+}
+
 pub fn tool_icon_source(target: &str) -> (&'static str, i32) {
     match target {
         "devmgmt.msc" => ("devmgr.dll", -201),
@@ -547,6 +558,14 @@ pub fn tool_icon_source(target: &str) -> (&'static str, i32) {
         "ncpa.cpl" => ("ncpa.cpl", 0),
         "control.exe" => ("control.exe", 0),
         "msinfo32.exe" => ("msinfo32.exe", 0),
+        "compmgmt.msc" => ("mycomput.dll", 0),
+        "mmsys.cpl" => ("mmsys.cpl", 0),
+        "powercfg.cpl" => ("powercfg.cpl", 0),
+        "firewall.cpl" => ("FirewallControlPanel.dll", 0),
+        "timedate.cpl" => ("timedate.cpl", 0),
+        "intl.cpl" => ("intl.cpl", 0),
+        "main.cpl" => ("main.cpl", 0),
+        "wscui.cpl" => ("wscui.cpl", 0),
         _ => ("", 0),
     }
 }
@@ -695,67 +714,26 @@ pub fn verb(chosen: Repair) -> &'static str {
 }
 
 /// Windows' classic tools: icon, name, what it is for, and what the Run box would be given.
-pub const CLASSIC_TOOLS: [(&str, &str, &str, &str); 10] = [
-    (
-        "\u{E80F}",
-        "Control Panel",
-        "The classic settings Windows Settings does not have yet.",
-        "control.exe",
-    ),
-    (
-        "\u{E7F8}",
-        "Device Manager",
-        "Hardware and its drivers: update, roll back or switch off a device.",
-        "devmgmt.msc",
-    ),
-    (
-        "\u{EDA2}",
-        "Disk Management",
-        "Drives and partitions: letters, sizes, new and removed volumes.",
-        "diskmgmt.msc",
-    ),
-    (
-        "\u{E71D}",
-        "Programs and Features",
-        "The classic list of installed programs, and Windows features.",
-        "appwiz.cpl",
-    ),
-    (
-        "\u{E7F4}",
-        "System Properties",
-        "Computer name, remote access, performance and System Protection.",
-        "sysdm.cpl",
-    ),
-    (
-        "\u{E839}",
-        "Network Connections",
-        "Network adapters: switch one off and on, or change its settings.",
-        "ncpa.cpl",
-    ),
-    (
-        "\u{E8A5}",
-        "Event Viewer",
-        "Windows' own logs: what went wrong, and when.",
-        "eventvwr.msc",
-    ),
-    (
-        "\u{E912}",
-        "Services",
-        "Every Windows service and how it starts.",
-        "services.msc",
-    ),
-    (
-        "\u{E787}",
-        "Task Scheduler",
-        "Everything Windows and programs run on a schedule.",
-        "taskschd.msc",
-    ),
-    (
-        "\u{E946}",
-        "System Information",
-        "A full report of the hardware and Windows on this PC.",
-        "msinfo32.exe",
-    ),
+#[rustfmt::skip]
+pub const CLASSIC_TOOLS: [(&str, &str, &str, &str); 18] = [
+    ("\u{E80F}", "Control Panel", "The classic settings Windows Settings does not have yet.", "control.exe"),
+    ("\u{E7F8}", "Device Manager", "Hardware and its drivers: update, roll back or switch off a device.", "devmgmt.msc"),
+    ("\u{EDA2}", "Disk Management", "Drives and partitions: letters, sizes, new and removed volumes.", "diskmgmt.msc"),
+    ("\u{E71D}", "Programs and Features", "The classic list of installed programs, and Windows features.", "appwiz.cpl"),
+    ("\u{E7F4}", "System Properties", "Computer name, remote access, performance and System Protection.", "sysdm.cpl"),
+    ("\u{E839}", "Network Connections", "Network adapters: switch one off and on, or change its settings.", "ncpa.cpl"),
+    ("\u{E8A5}", "Event Viewer", "Windows' own logs: what went wrong, and when.", "eventvwr.msc"),
+    ("\u{E912}", "Services", "Every Windows service and how it starts.", "services.msc"),
+    ("\u{E787}", "Task Scheduler", "Everything Windows and programs run on a schedule.", "taskschd.msc"),
+    ("\u{E946}", "System Information", "A full report of the hardware and Windows on this PC.", "msinfo32.exe"),
+    ("\u{E7EF}", "Computer Management", "Disks, services, event logs, local users and shared folders in one window.", "compmgmt.msc"),
+    ("\u{E767}", "Sound", "Playback and recording devices, their levels and the sounds Windows plays.", "mmsys.cpl"),
+    ("\u{E7E8}", "Power Options", "Power plans and what the power button and closing the lid do.", "powercfg.cpl"),
+    ("\u{EA18}", "Windows Defender Firewall", "Which programs may use the network, and the firewall's own settings.", "firewall.cpl"),
+    ("\u{E823}", "Date and Time", "The clock, the time zone, extra clocks and the time server.", "timedate.cpl"),
+    ("\u{E909}", "Region", "Date, time and number formats, and the language for older programs.", "intl.cpl"),
+    ("\u{E962}", "Mouse", "Buttons, double-click speed, pointer speed and pointers.", "main.cpl"),
+    ("\u{E8A1}", "Security and Maintenance", "Windows' messages about security and upkeep, and its recovery tools.", "wscui.cpl"),
 ];
 
 /// The sentence with its first letter lowered, so it reads on after "When" ("the internet does
@@ -829,6 +807,35 @@ mod tests {
     use std::cell::RefCell;
 
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn every_windows_tool_here_opens_with_its_icon_and_each_is_named_once() {
+        let system32 = std::path::PathBuf::from(std::env::var("SystemRoot").expect("SystemRoot"))
+            .join("System32");
+        let here = tools_here(&system32);
+        // The ten every Windows has; the others depend on the edition.
+        assert!(here.len() >= 10, "{here:?}");
+        let mut names = std::collections::HashSet::new();
+        for (index, (_, name, detail, target)) in CLASSIC_TOOLS.iter().enumerate() {
+            assert!(names.insert(name), "{name} twice");
+            assert!(!detail.is_empty() && detail.ends_with('.'), "{name}");
+            if !here.contains(&index) {
+                continue;
+            }
+            let (icon, at) = tool_icon_source(target);
+            assert!(!icon.is_empty(), "{target} has no icon");
+            let icon = system32.join(icon);
+            assert!(
+                fusionpc_win::icon::resource_icon(&icon, at).is_ok(),
+                "{} has no icon at {at}",
+                icon.display()
+            );
+        }
+        // A folder without them lists none.
+        let empty = crate::testutil::TempDir::new();
+        assert!(tools_here(empty.path()).is_empty());
+    }
     use crate::commands::arguments_allowed;
     use crate::process::ProgramOutput;
     use crate::testutil::TempDir;

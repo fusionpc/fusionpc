@@ -40,6 +40,7 @@
       "description": "Use the complete right-click menu in Windows 11 instead of the short one with Show more options.",
       "note": "Takes effect after Explorer restarts or you sign out.",
       "min_build": 22000,
+      "finish": "sign_out",
       "created_keys": [
         {
           "hive": "current_user",
@@ -82,12 +83,30 @@
       ]
     },
     {
+      "id": "taskbar-last-active-click",
+      "name": "Taskbar opens the last window",
+      "group": "Taskbar",
+      "risk": "cosmetic",
+      "description": "Clicking a taskbar button with several windows brings back the one you used last, instead of showing them all. Click again to go through the others; pointing at the button still shows them.",
+      "note": "Takes effect after you sign out. Microsoft does not document this setting and Settings has no switch for it; it is the value File Explorer reads for this, and switching it off removes it.",
+      "finish": "sign_out",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "LastActiveClick",
+          "dword": 1
+        }
+      ]
+    },
+    {
       "id": "faster-menus",
       "name": "Faster menus",
       "group": "Speed",
       "risk": "safe",
       "description": "Open menus after 100 ms instead of the default 400 ms.",
       "note": "Takes effect after you sign out.",
+      "finish": "sign_out",
       "changes": [
         {
           "hive": "current_user",
@@ -104,6 +123,7 @@
       "risk": "safe",
       "description": "Windows waits a few seconds after sign-in, and until it is idle, before starting your startup apps. This starts them right away.",
       "note": "Takes effect after you sign out. On a slow or older PC, Windows can feel sluggish for the first minute after sign-in.",
+      "finish": "sign_out",
       "changes": [
         {
           "hive": "current_user",
@@ -242,6 +262,7 @@
       "description": "Stop Start search from sending what you type to the web for suggestions.",
       "note": "Also hides the small search highlights picture in the taskbar search box. Sign out and back in to see a change either way. Needs administrator rights, because Windows protects policy settings.",
       "needs_admin": true,
+      "finish": "sign_out",
       "changes": [
         {
           "hive": "current_user",
@@ -391,6 +412,7 @@
       "description": "Give every open window its own labelled taskbar button, as in Windows 7, instead of grouping them under one icon.",
       "note": "Takes effect after Explorer restarts or you sign out.",
       "min_build": 22631,
+      "finish": "sign_out",
       "changes": [
         {
           "hive": "current_user",
@@ -407,6 +429,7 @@
       "risk": "cosmetic",
       "description": "Windows snap open and closed instead of sliding, which feels quicker.",
       "note": "Takes effect after you sign out.",
+      "finish": "sign_out",
       "changes": [
         {
           "hive": "current_user",
@@ -423,6 +446,7 @@
       "risk": "moderate",
       "description": "Close stuck apps after 2 seconds instead of 5 and 20 when shutting down or signing out.",
       "note": "An app that is slow to save may lose unsaved work when you shut down. Save first. Takes effect after you sign out.",
+      "finish": "sign_out",
       "changes": [
         {
           "hive": "current_user",
@@ -451,6 +475,7 @@
       "risk": "cosmetic",
       "description": "Switch to the Adjust for best performance profile: fewer animations, no fading or shadows in lists, no taskbar animations.",
       "note": "Sign out and back in to see all of it. Fonts stay smooth.",
+      "finish": "sign_out",
       "changes": [
         {
           "hive": "current_user",
@@ -508,6 +533,7 @@
       "note": "Needs a recent graphics card and driver. Restart to apply. Switch it off if a game misbehaves.",
       "needs_admin": true,
       "min_build": 19041,
+      "finish": "restart",
       "changes": [
         {
           "hive": "local_machine",
@@ -612,14 +638,26 @@
       "name": "Send the least diagnostic data",
       "group": "Privacy",
       "risk": "safe",
-      "description": "Ask Windows to send only the required diagnostic data to Microsoft.",
-      "note": "Needs administrator rights. Home and Pro editions still send the basic required level; this asks for the least Windows allows.",
+      "description": "Ask Windows to send only the required diagnostic data to Microsoft, stop recording how apps use parts of Windows, and stop feedback questions from Microsoft for everyone on this PC.",
+      "note": "Needs administrator rights. Home and Pro editions still send the basic required level; this asks for the least Windows allows. Microsoft documents the app usage and feedback parts for Pro, Education and Enterprise. Restart so every app stops recording.",
       "needs_admin": true,
       "changes": [
         {
           "hive": "local_machine",
           "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection",
           "name": "AllowTelemetry",
+          "dword": 0
+        },
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection",
+          "name": "DoNotShowFeedbackNotifications",
+          "dword": 1
+        },
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\AppCompat",
+          "name": "AITEnable",
           "dword": 0
         }
       ]
@@ -743,6 +781,7 @@
       "risk": "cosmetic",
       "description": "Switch windows with the plain Windows 10 style Alt+Tab, without Edge tabs mixed in.",
       "note": "Takes effect after you sign out.",
+      "finish": "sign_out",
       "changes": [
         {
           "hive": "current_user",
@@ -758,6 +797,7 @@
       "group": "Explorer",
       "risk": "cosmetic",
       "description": "Use the dark theme for Windows and apps.",
+      "needs_activation": true,
       "changes": [
         {
           "hive": "current_user",
@@ -780,6 +820,7 @@
       "risk": "cosmetic",
       "description": "Colour the taskbar and Start with your accent colour.",
       "note": "Needs dark mode to show.",
+      "needs_activation": true,
       "changes": [
         {
           "hive": "current_user",
@@ -842,6 +883,7 @@
       "risk": "cosmetic",
       "description": "Remove Cast to Device, Give access to and Include in library from the right-click menu.",
       "note": "Takes effect after Explorer restarts or you sign out.",
+      "finish": "sign_out",
       "changes": [
         {
           "hive": "current_user",
@@ -1074,7 +1116,7 @@
       "group": "AI",
       "risk": "moderate",
       "description": "Stop Recall from taking and keeping pictures of your screen to search later.",
-      "note": "Recall is only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. Snapshots already saved stay until you delete them in Settings > Privacy & security > Recall & snapshots.",
+      "note": "Recall is only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. Windows deletes the snapshots already saved when this is switched on, and switching it off does not bring them back. It is set only for you, so other accounts' snapshots are left alone.",
       "needs_admin": true,
       "min_build": 26100,
       "changes": [
@@ -1087,18 +1129,89 @@
       ]
     },
     {
+      "id": "no-edge-ai-model",
+      "name": "No AI model downloaded by Edge",
+      "group": "AI",
+      "risk": "moderate",
+      "description": "Stop Microsoft Edge from downloading its AI model, which takes several gigabytes, and delete the one already downloaded. Websites can no longer use Edge's built-in AI to write or summarize, and Edge's history search finds exact words only.",
+      "note": "The model is stopped for every profile. Microsoft says the website AI and history search settings are ignored in a profile signed in with a personal Microsoft account. Needs administrator rights, because Windows protects policy settings. Restart Edge to see a change.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "GenAILocalFoundationalModelSettings",
+          "dword": 1
+        },
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "EdgeHistoryAISearchEnabled",
+          "dword": 0
+        },
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "BuiltInAIAPIsEnabled",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-ai-themes-in-edge",
+      "name": "No AI-made themes in Edge",
+      "group": "AI",
+      "risk": "safe",
+      "description": "Take away Microsoft Edge's option to make a browser theme with AI. Themes you already use and Edge's other themes stay.",
+      "note": "Microsoft says Edge ignores this setting in a profile signed in with a personal Microsoft account; it works in other profiles. Needs administrator rights, because Windows protects policy settings. Restart Edge to see a change.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+          "name": "AIGenThemesEnabled",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "remove-recall",
+      "name": "Remove Recall",
+      "group": "AI",
+      "risk": "moderate",
+      "description": "Remove Recall from this PC for everyone, so it cannot be switched on. Its saved snapshots are deleted.",
+      "note": "Recall is only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. Takes effect after a restart. Switching this off allows Recall again, but Windows may need to install it again from Settings, System, Optional features.",
+      "needs_admin": true,
+      "min_build": 26100,
+      "finish": "restart",
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+          "name": "AllowRecallEnablement",
+          "dword": 0
+        }
+      ]
+    },
+    {
       "id": "no-click-to-do",
       "name": "Turn off Click to Do",
       "group": "AI",
       "risk": "moderate",
       "description": "Stop Click to Do from looking at what is on your screen to suggest actions.",
-      "note": "Only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings.",
+      "note": "Only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. It is set for you and for the whole PC, so other accounts on it get it too.",
       "needs_admin": true,
       "min_build": 26100,
       "changes": [
         {
           "hive": "current_user",
           "key": "Software\\Policies\\Microsoft\\Windows\\WindowsAI",
+          "name": "DisableClickToDo",
+          "dword": 1
+        },
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
           "name": "DisableClickToDo",
           "dword": 1
         }
@@ -1113,6 +1226,7 @@
       "note": "The newer Copilot is an app: remove it on the Applications page. Sign out and back in to see a change. Needs administrator rights, because Windows protects policy settings.",
       "needs_admin": true,
       "min_build": 22621,
+      "finish": "sign_out",
       "changes": [
         {
           "hive": "current_user",
@@ -1141,11 +1255,11 @@
     },
     {
       "id": "no-copilot-in-edge",
-      "name": "Turn off Copilot in Edge",
+      "name": "Copilot in Edge stops reading your pages",
       "group": "AI",
       "risk": "moderate",
-      "description": "Hide Copilot in Microsoft Edge and stop it from reading the page you are on.",
-      "note": "This hides Edge's whole sidebar, which holds Copilot. Restart Edge to see a change. Needs administrator rights, because Windows protects policy settings.",
+      "description": "Copilot in Microsoft Edge can no longer read the page you are on, also with a work or school account, and Edge's sidebar is hidden.",
+      "note": "Edge still shows its Copilot button: Windows offers no setting to hide it for a personal account, but Edge's own settings can (search them for Copilot). Microsoft says Edge ignores this setting in a profile signed in with a personal Microsoft account; it works in other profiles. Restart Edge to see a change. Needs administrator rights, because Windows protects policy settings.",
       "needs_admin": true,
       "changes": [
         {
@@ -1158,6 +1272,12 @@
           "hive": "current_user",
           "key": "Software\\Policies\\Microsoft\\Edge",
           "name": "CopilotPageContext",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\Microsoft\\Edge",
+          "name": "EdgeEntraCopilotPageContext",
           "dword": 0
         }
       ]
@@ -1303,6 +1423,7 @@
       "risk": "safe",
       "description": "Move the pointer the same distance however fast the mouse moves (\"Enhance pointer precision\" off), which games and drawing prefer.",
       "note": "Takes effect after signing out and in again.",
+      "finish": "sign_out",
       "changes": [
         {
           "hive": "current_user",
@@ -1321,6 +1442,22 @@
           "key": "Control Panel\\Mouse",
           "name": "MouseThreshold2",
           "string": "0"
+        }
+      ]
+    },
+    {
+      "id": "no-game-bar-on-controller-button",
+      "name": "Controller button does not open Game Bar",
+      "group": "Gaming",
+      "risk": "moderate",
+      "description": "Pressing the Xbox button on a controller no longer opens Game Bar, so it does not pop up over a game or another app.",
+      "note": "Windows key + G still opens Game Bar.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\GameBar",
+          "name": "UseNexusForGameBarEnabled",
+          "dword": 0
         }
       ]
     },
@@ -1364,6 +1501,7 @@
       "description": "Remove the Widgets board (news, weather, stocks) and its button from the taskbar.",
       "note": "The Widgets board, with its news, weather and stocks, is gone until you switch this off. Takes effect after signing out and in again.",
       "needs_admin": true,
+      "finish": "sign_out",
       "changes": [
         {
           "hive": "local_machine",
@@ -1418,6 +1556,7 @@
       "description": "Remove the small arrow Windows draws on shortcut icons, on the desktop and in folders.",
       "note": "Sign out to see it. FusionPC puts a transparent icon in ProgramData for it.",
       "needs_admin": true,
+      "finish": "sign_out",
       "changes": [
         {
           "hive": "local_machine",
@@ -1439,6 +1578,39 @@
           "hive": "current_user",
           "key": "Software\\Classes\\CLSID\\{018D5C66-4533-4307-9B53-224DE2ED1FE6}",
           "name": "System.IsPinnedToNameSpaceTree",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-sync-ads-in-explorer",
+      "name": "No OneDrive offers in File Explorer",
+      "group": "Explorer",
+      "risk": "safe",
+      "description": "Stop File Explorer from showing notices from OneDrive and other sync apps at the top of its window, such as offers of more storage.",
+      "note": "Their icon in the notification area still says when something does not sync.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "ShowSyncProviderNotifications",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-office-files-in-explorer-home",
+      "name": "No Microsoft 365 files in File Explorer Home",
+      "group": "Explorer",
+      "risk": "safe",
+      "description": "Show only files from this PC in File Explorer's Home, not recent and recommended files from your Microsoft 365 or work account online.",
+      "note": "The same switch as Include account-based insights, recent, favorite, and recommended files in Folder Options.",
+      "min_build": 22000,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer",
+          "name": "ShowCloudFilesInQuickAccess",
           "dword": 0
         }
       ]
@@ -1485,6 +1657,52 @@
           "hive": "current_user",
           "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
           "name": "NavPaneShowAllFolders",
+          "dword": 1
+        }
+      ]
+    },
+    {
+      "id": "drive-letters-first",
+      "name": "Drive letters before drive names",
+      "group": "Explorer",
+      "risk": "cosmetic",
+      "description": "File Explorer shows (C:) Local Disk instead of Local Disk (C:), so drives line up by letter.",
+      "note": "Shows in File Explorer windows opened after the change.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer",
+          "name": "ShowDriveLettersFirst",
+          "dword": 4
+        }
+      ]
+    },
+    {
+      "id": "show-empty-drives",
+      "name": "Show empty drives",
+      "group": "Explorer",
+      "risk": "cosmetic",
+      "description": "Card readers and other drives with nothing in them show in This PC, so you can see the slot is there.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "HideDrivesWithNoMedia",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "reopen-folders-at-sign-in",
+      "name": "Reopen folder windows at sign-in",
+      "group": "Explorer",
+      "risk": "cosmetic",
+      "description": "The File Explorer windows you had open when you signed out or restarted open again when you sign in.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "PersistBrowsers",
           "dword": 1
         }
       ]
@@ -1546,6 +1764,7 @@
       "description": "Keep the PC's hardware clock in UTC, as Linux does, so the time stops jumping when you switch between Windows and Linux.",
       "note": "Only for PCs that also start Linux. Restart afterwards.",
       "needs_admin": true,
+      "finish": "restart",
       "changes": [
         {
           "hive": "local_machine",
@@ -1595,6 +1814,172 @@
       ]
     },
     {
+      "id": "edge-closes-fully",
+      "name": "Edge closes fully",
+      "group": "Speed",
+      "risk": "safe",
+      "description": "Microsoft Edge stops when you close its last window, and does not start in the background when you sign in. Frees the memory it would keep.",
+      "note": "Edge opens a little slower the first time after sign-in. Restart Edge to see a change. Needs administrator rights, because Windows protects policy settings.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\Microsoft\\Edge",
+          "name": "StartupBoostEnabled",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\Microsoft\\Edge",
+          "name": "BackgroundModeEnabled",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "quiet-brave",
+      "name": "Brave without Rewards, Wallet, VPN or Leo",
+      "group": "Behaviour",
+      "risk": "moderate",
+      "description": "Turn off Brave's Rewards, crypto Wallet, VPN, Leo AI, News and Talk, and the usage reports it sends to Brave.",
+      "note": "Anyone using Brave Wallet, Brave VPN or Leo loses them while this is on; switching it off brings them back. Brave's private windows with Tor stay. Restart Brave to see a change. Needs administrator rights, because Windows protects policy settings.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveRewardsDisabled",
+          "dword": 1
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveWalletDisabled",
+          "dword": 1
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveVPNDisabled",
+          "dword": 1
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveAIChatEnabled",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveNewsDisabled",
+          "dword": 1
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveTalkDisabled",
+          "dword": 1
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveStatsPingEnabled",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\BraveSoftware\\Brave",
+          "name": "BraveP3AEnabled",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\BraveSoftware\\Brave",
+          "name": "MetricsReportingEnabled",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "keep-classic-outlook",
+      "name": "Keep the classic Outlook",
+      "group": "Behaviour",
+      "risk": "safe",
+      "description": "Stop Microsoft from switching classic Outlook to the new Outlook by itself, and hide the Try the new Outlook switch.",
+      "note": "For Outlook from Microsoft 365 or Office. Restart Outlook to see a change. Needs administrator rights, because Windows protects policy settings.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\Microsoft\\Office\\16.0\\Outlook\\Options\\General",
+          "name": "DoNewOutlookAutoMigration",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\Microsoft\\Office\\16.0\\Outlook\\Preferences",
+          "name": "NewOutlookMigrationUserSetting",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Office\\16.0\\Outlook\\Options\\General",
+          "name": "HideNewOutlookToggle",
+          "dword": 1
+        }
+      ]
+    },
+    {
+      "id": "clipboard-history",
+      "name": "Clipboard history",
+      "group": "Behaviour",
+      "risk": "safe",
+      "description": "Windows keeps the last things you copied: press Windows key + V to paste one of them.",
+      "note": "The history is emptied when you restart the PC or clear it, except items you pinned, which stay until you delete them. With sync across devices switched on in Clipboard settings, what you copy is also sent to your other devices. Passwords copied from a password manager can be kept too.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Clipboard",
+          "name": "EnableClipboardHistory",
+          "dword": 1
+        }
+      ]
+    },
+    {
+      "id": "keep-my-default-printer",
+      "name": "Windows does not change my default printer",
+      "group": "Behaviour",
+      "risk": "moderate",
+      "description": "The printer you chose as default stays the default. Windows no longer switches it to the last printer you used.",
+      "note": "Windows no longer picks the printer for you when you move between places, such as home and office: choose the default yourself in Printers & scanners.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows NT\\CurrentVersion\\Windows",
+          "name": "LegacyDefaultPrinterMode",
+          "dword": 1
+        }
+      ]
+    },
+    {
+      "id": "battery-percentage",
+      "name": "Battery percentage on the taskbar",
+      "group": "Taskbar",
+      "risk": "cosmetic",
+      "description": "Show how full the battery is, in percent, beside the battery icon on the taskbar.",
+      "note": "Only on a PC with a battery, and only on Windows 11 versions that have the option.",
+      "min_build": 26100,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "IsBatteryPercentageEnabled",
+          "dword": 1
+        }
+      ]
+    },
+    {
       "id": "no-consumer-features",
       "name": "No suggested apps installed by Windows",
       "group": "Privacy",
@@ -1607,6 +1992,246 @@
           "hive": "local_machine",
           "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\CloudContent",
           "name": "DisableWindowsConsumerFeatures",
+          "dword": 1
+        }
+      ]
+    },
+    {
+      "id": "no-promoted-apps-for-you",
+      "name": "No promoted apps installed for you",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop Windows from quietly installing promoted apps and games in your account, including the ones your PC's maker suggests.",
+      "note": "Works without administrator rights and on every edition. Apps already installed stay; remove them on the Applications page.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "SilentInstalledAppsEnabled",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "PreInstalledAppsEnabled",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+          "name": "OemPreInstalledAppsEnabled",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-account-notifications",
+      "name": "No account reminders in Start and Settings",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop Start and the Settings app from nudging you to sign in with a Microsoft account, back up or finish setting up.",
+      "min_build": 22621,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\SystemSettings\\AccountNotifications",
+          "name": "EnableAccountNotifications",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "Start_AccountNotifications",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-store-suggestions-in-search",
+      "name": "No Microsoft Store suggestions in search",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop Windows search from suggesting apps from the Microsoft Store for what you type.",
+      "note": "The same switch as Microsoft Store under Show suggested search results in Settings, Privacy & security, Search.",
+      "min_build": 26100,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings",
+          "name": "IsStoreSuggestionsEnabled",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-suggested-apps-in-share",
+      "name": "No suggested apps when sharing",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop the Share window from suggesting apps you do not have, so it lists only the ones you can share to.",
+      "note": "The same switch as Show me suggested apps in share experience in Settings, System, Share.",
+      "min_build": 26100,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\CDP",
+          "name": "EnablePromotionalAppsForShare",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-cloud-results-in-search",
+      "name": "No cloud results in search",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop Windows search from showing files, mail and other content from your Microsoft account and your work or school account online.",
+      "note": "Files on this PC are still found.",
+      "min_build": 22000,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings",
+          "name": "IsMSACloudSearchEnabled",
+          "dword": 0
+        },
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings",
+          "name": "IsAADCloudSearchEnabled",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-search-history",
+      "name": "No search history on this PC",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop Windows search from keeping what you searched for on this PC to suggest it again.",
+      "note": "Searches already kept stay until you clear them in Settings, Privacy & security, Search.",
+      "min_build": 22000,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings",
+          "name": "IsDeviceSearchHistoryEnabled",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-notifications-on-lock-screen",
+      "name": "No notifications on the lock screen",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Keep messages and other notifications off the lock screen, where anyone near the PC could read them.",
+      "note": "Needs administrator rights, because Windows protects policy settings. Alarms and calls are left to each app.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Policies\\Microsoft\\Windows\\CurrentVersion\\PushNotifications",
+          "name": "NoToastApplicationNotificationOnLockScreen",
+          "dword": 1
+        }
+      ]
+    },
+    {
+      "id": "no-recent-items",
+      "name": "No recent files in Start and jump lists",
+      "group": "Privacy",
+      "risk": "moderate",
+      "description": "Stop Windows from keeping a list of the files you opened for Start, jump lists and File Explorer.",
+      "note": "Right-clicking a taskbar button no longer lists the files you opened recently with that app.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "Start_TrackDocs",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-typing-insights",
+      "name": "No typing insights",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop Windows from keeping statistics on your typing, such as how many words it corrected or suggested.",
+      "min_build": 22000,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Input\\Settings",
+          "name": "InsightsEnabled",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-voice-activation",
+      "name": "Apps do not listen for a wake word",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop voice assistants such as Copilot from listening for their wake word (\"Hey Copilot\").",
+      "note": "You can still start them with a click or a key.",
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Speech_OneCore\\Settings\\VoiceActivation\\UserPreferenceForAllApps",
+          "name": "AgentActivationEnabled",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-error-reporting",
+      "name": "No error reports to Microsoft",
+      "group": "Privacy",
+      "risk": "moderate",
+      "description": "Stop Windows from sending reports about programs that crash or stop responding to Microsoft.",
+      "note": "Needs administrator rights, because Windows protects policy settings. Microsoft uses the reports to find and fix crashes, and some solutions are offered only through them.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Error Reporting",
+          "name": "Disabled",
+          "dword": 1
+        }
+      ]
+    },
+    {
+      "id": "no-remote-assistance",
+      "name": "No Remote Assistance invitations",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop this PC from accepting Windows Remote Assistance, where someone you invite can see and control your screen.",
+      "note": "Needs administrator rights, because Windows protects policy settings. Remote Desktop has its own switch on the Security page.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services",
+          "name": "fAllowToGetHelp",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-onedrive-folder-backup",
+      "name": "OneDrive does not take over your folders",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop OneDrive from offering to move your Desktop, Documents and Pictures into OneDrive.",
+      "note": "Needs administrator rights, because Windows protects policy settings. Folders OneDrive already backs up stay there, and while this is on OneDrive cannot change its backup: to stop backing them up, switch this off first, then use Sync and backup in OneDrive's settings.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\OneDrive",
+          "name": "KFMBlockOptIn",
           "dword": 1
         }
       ]
@@ -1640,6 +2265,38 @@
           "hive": "current_user",
           "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
           "name": "TaskbarBadges",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "taskbar-no-flashing",
+      "name": "No flashing taskbar buttons",
+      "group": "Taskbar",
+      "risk": "cosmetic",
+      "description": "Apps that want your attention no longer make their taskbar button flash.",
+      "min_build": 22621,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "TaskbarFlashing",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "taskbar-smaller-buttons",
+      "name": "Smaller taskbar buttons",
+      "group": "Taskbar",
+      "risk": "cosmetic",
+      "description": "Taskbar buttons are always shown smaller, so more of them fit.",
+      "min_build": 26200,
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "IconSizePreference",
           "dword": 0
         }
       ]
@@ -1752,13 +2409,54 @@
       "group": "Updates",
       "risk": "moderate",
       "description": "Windows waits for you to restart after installing updates instead of restarting by itself while someone is signed in.",
-      "note": "Restart now and then so updates can finish.",
+      "note": "For everyone on this PC. Needs administrator rights. Windows only waits like this when it installs updates on a schedule, so this also sets that schedule: updates download and install on their own, at 3 AM every day by default, and Windows Update's settings say some settings are managed by your organization. Switching it off puts back the schedule that was there before; a schedule FusionPC did not set stays. Restart now and then so updates can finish.",
       "needs_admin": true,
       "changes": [
         {
           "hive": "local_machine",
           "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU",
+          "name": "AUOptions",
+          "dword": 4,
+          "shared": true
+        },
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU",
           "name": "NoAutoRebootWithLoggedOnUsers",
+          "dword": 1
+        }
+      ]
+    },
+    {
+      "id": "restart-notice",
+      "name": "Tell me when a restart is needed",
+      "group": "Updates",
+      "risk": "safe",
+      "description": "Windows shows a notice when an update needs a restart to finish, so a restart never comes as a surprise.",
+      "note": "For everyone on this PC. Needs administrator rights. The same switch as Notify me when a restart is required in Windows Update's advanced options.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings",
+          "name": "RestartNotificationsAllowed2",
+          "dword": 1
+        }
+      ]
+    },
+    {
+      "id": "no-drivers-from-windows-update",
+      "name": "No drivers from Windows Update",
+      "group": "Updates",
+      "risk": "moderate",
+      "description": "Windows Update stops sending drivers with its regular updates, so a driver you installed from your PC's or graphics card's maker is not replaced by an older or generic one.",
+      "note": "For everyone on this PC. Needs administrator rights, because Windows protects policy settings. Drivers that come inside a big Windows update or a security fix still install. Get drivers from the maker's website or app instead, and switch this off if a new device does not work.",
+      "needs_admin": true,
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate",
+          "name": "ExcludeWUDriversInQualityUpdate",
           "dword": 1
         }
       ]
@@ -1792,7 +2490,13 @@
         "no-web-search-in-start",
         "no-tailored-experiences",
         "no-feedback-prompts",
-        "no-welcome-experience"
+        "no-welcome-experience",
+        "no-promoted-apps-for-you",
+        "no-account-notifications",
+        "no-store-suggestions-in-search",
+        "no-suggested-apps-in-share",
+        "no-sync-ads-in-explorer",
+        "taskbar-no-flashing"
       ]
     },
     {
@@ -1828,32 +2532,50 @@
         "no-steps-recorder",
         "no-update-sharing",
         "no-settings-sync",
-        "no-personal-data-for-apps"
+        "no-personal-data-for-apps",
+        "no-cloud-results-in-search",
+        "no-search-history",
+        "no-typing-insights",
+        "no-voice-activation"
       ]
     },
     {
       "id": "tidy-explorer",
       "name": "Tidy Explorer",
-      "description": "File extensions shown, Explorer opens to This PC with the full path in the title, and no recent-files lists.",
+      "description": "File extensions shown, Explorer opens to This PC with the full path in the title, drive letters first, empty drives shown, and no recent-files lists.",
       "tweaks": [
         "show-file-extensions",
         "open-explorer-to-this-pc",
         "full-path-in-title",
-        "no-recent-in-quick-access"
+        "no-recent-in-quick-access",
+        "drive-letters-first",
+        "show-empty-drives"
       ]
     },
     {
       "id": "no-ai",
       "name": "No AI",
-      "description": "Recall, Click to Do, Copilot (in Windows and Edge), and the AI in Paint and Notepad, all off.",
+      "description": "Recall, Click to Do, Copilot in Windows, Copilot reading pages in Edge, Edge's AI-made themes, and the AI in Paint and Notepad, all off. Edge ignores its two in a profile signed in with a personal Microsoft account.",
       "tweaks": [
         "no-recall-snapshots",
         "no-click-to-do",
         "no-windows-copilot",
         "hide-copilot-button",
         "no-copilot-in-edge",
+        "no-ai-themes-in-edge",
         "no-ai-in-paint",
         "no-ai-in-notepad"
+      ]
+    },
+    {
+      "id": "gaming",
+      "name": "Gaming",
+      "description": "Game Mode and hardware-accelerated GPU scheduling on, no background game recording, and the controller's Xbox button does not open Game Bar.",
+      "tweaks": [
+        "game-mode-on",
+        "gpu-scheduling",
+        "no-game-recording",
+        "no-game-bar-on-controller-button"
       ]
     }
   ]

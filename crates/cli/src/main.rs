@@ -252,7 +252,8 @@ enum Command {
     /// System Restore points: list, create, remove the oldest.
     #[command(subcommand)]
     RestorePoints(RestorePointCommand),
-    /// Repairs for when something is not working: Windows files, Windows Update, network, clock.
+    /// Repairs for when something is not working: Windows files, Windows Update, network, clock,
+    /// WinGet.
     #[command(subcommand)]
     Repair(RepairCommand),
     /// Windows (Store) apps that came with Windows: list them and remove the safe ones.
@@ -307,7 +308,8 @@ enum Command {
     #[command(subcommand)]
     Updates(UpdatesCommand),
     /// Safer DNS: show what this PC uses, switch to an encrypted public resolver
-    /// (`use cloudflare|quad9|google`), or put it back (`automatic`). Needs administrator rights.
+    /// (`use cloudflare|quad9|google`), or put it back (`automatic`); switching needs administrator
+    /// rights. `speed` times each from this PC (a few lookups each, nothing changed).
     Dns { words: Vec<String> },
     /// Windows features from FusionPC's reviewed list (.NET 3.5, Windows Sandbox, Hyper-V and others):
     /// list them (no words), or `on ID` / `off ID`. Both need administrator rights.
@@ -329,6 +331,9 @@ enum Command {
     /// Space Windows keeps for itself: show the hibernation file and reserved storage, or switch one
     /// (`hibernation on|off`, `reserved-storage on|off`). Switching needs administrator rights.
     Reserves { words: Vec<String> },
+    /// iPhone and iPad backups kept on this PC: the device, the last backup's day, the size and
+    /// the folder. Read-only; FusionPC never deletes them.
+    DeviceBackups,
     /// The entries programs add to the right-click menu: list them (no words), or
     /// `hide NAME` / `show NAME` (the name or id the list shows). Machine-wide entries need
     /// administrator rights.
@@ -341,6 +346,12 @@ enum Command {
     WingetCall {
         op: String,
         id: Option<String>,
+        /// For `upgrade`: exactly this version, never a newer one.
+        #[arg(long)]
+        version: Option<String>,
+        /// With `--version`: from this catalog.
+        #[arg(long)]
+        source: Option<String>,
         #[arg(long)]
         out: PathBuf,
     },
@@ -366,6 +377,11 @@ fn main() -> ExitCode {
     // Everything this run changes goes to the audit log.
     // Tests set FUSIONPC_NO_EVENTS so they never write to the real Application log.
     fusionpc_core::audit::enable(std::env::var_os("FUSIONPC_NO_EVENTS").is_none());
+    // And FUSIONPC_SANDBOX so they never see or put back the PC's machine-wide backups, which are
+    // found through Windows, not the folders a test swaps (it can only hide them).
+    if std::env::var_os("FUSIONPC_SANDBOX").is_some() {
+        fusionpc_core::regclean::hide_machine_data();
+    }
     if fusionpc_win::is_elevated() == Some(true) {
         let _ =
             fusionpc_core::audit::register_event_source(&fusionpc_core::registry::SystemRegistry);
@@ -535,11 +551,24 @@ fn main() -> ExitCode {
         Command::Features { words, json } => report(tools_cmd::features(&words, json)),
         Command::Security { words, yes } => report(tools_cmd::security(&words, yes)),
         Command::Reserves { words } => report(tools_cmd::reserves(&words)),
+        Command::DeviceBackups => report(tools_cmd::device_backups()),
         Command::ContextMenu { words } => report(tools_cmd::context_menu(&words)),
         Command::DefenderScan { kind } => report(tools_cmd::defender_scan(&kind)),
-        Command::WingetCall { op, id, out } => report(
-            fusionpc_core::winget::answer_call(&op, id.as_deref(), &out).map_err(|e| e.to_string()),
-        ),
+        Command::WingetCall {
+            op,
+            id,
+            version,
+            source,
+            out,
+        } => {
+            let to = version
+                .as_deref()
+                .map(|version| (version, source.as_deref().unwrap_or("")));
+            report(
+                fusionpc_core::winget::answer_call(&op, id.as_deref(), to, &out)
+                    .map_err(|e| e.to_string()),
+            )
+        }
         Command::Extensions { json } => report(tools_cmd::extensions(json)),
         Command::ExtensionEntries(command) => report(tools_cmd::extension_entries(&command)),
         Command::Exclude(command) => match exclude_cmd::run(&command) {

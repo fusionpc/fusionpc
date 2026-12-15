@@ -48,6 +48,8 @@ pub enum Action {
 enum Arrived {
     Reading(Reading),
     Power(Vec<fusionpc_core::power::Plan>, Option<bool>),
+    /// The system drive, for the hibernation step.
+    Drive(Option<ignite::SystemDrive>),
     /// The reviewed Windows services, read when FusionPC runs as administrator.
     Services(Vec<fusionpc_core::tuning::Status>),
     /// One Ignite step's outcome and, when it went well, what it did; then the end of the run.
@@ -69,10 +71,35 @@ fn area_of(reading: &Reading) -> Category {
 /// How many readings each area waits for, in `Category::ALL`'s order.
 const WAITS: [usize; 5] = [2, 2, 1, 2, 1];
 
+/// What Ignite says when its record could not be kept: Put back cannot undo this run, and where
+/// each change can still be undone.
+fn unsaved_record(e: &std::io::Error) -> String {
+    format!(
+        "The record of this ignition could not be kept ({e}), so Put back cannot undo it. Each          change can still be undone on its own page: Startup Apps, Power, Services, and Space for          the hibernation file."
+    )
+}
+
+/// What Put back says when what it did could not be saved.
+fn unsaved_put_back(e: &std::io::Error) -> String {
+    format!(
+        "What was put back could not be saved ({e}). FusionPC keeps it while it is open and saves \
+         it again before the next Put back."
+    )
+}
+
+/// How many readings of what Ignite acts on come besides the score's: Power and Drive, and
+/// Services for an administrator.
+fn context_readings(elevated: bool) -> usize {
+    if elevated { 3 } else { 2 }
+}
+
 pub struct Overview {
     inputs: Inputs,
     /// Readings still to come, per area.
     waiting: [usize; 5],
+    /// What Ignite acts on that is still to come on the same channel: Power, Drive, and Services
+    /// for an administrator. The channel stays open until these are in too.
+    context_left: usize,
     arrived: Option<Receiver<Arrived>>,
     started: Instant,
     /// How long the whole check took, once it is done.
@@ -98,6 +125,9 @@ pub struct Overview {
     /// Putting the last ignition back, and what it said.
     putting_back: Option<Receiver<PutBackDone>>,
     put_back_said: Vec<Result<String, String>>,
+    /// What Put back did could not be saved: the page's copy is newer than the kept one, and is
+    /// saved again before the next Put back.
+    unsaved_put_back: bool,
     /// The full Health check, run with each check, and whether to bring its card into view
     /// (a recommendation that only it explains).
     health: crate::checkup::Health,
@@ -123,6 +153,9 @@ pub struct Overview {
     /// WinGet's newer versions; `None` while it is asked.
     programs: Option<Result<Vec<fusionpc_core::updater::Update>, String>>,
     programs_arriving: Option<Receiver<Result<Vec<fusionpc_core::updater::Update>, String>>>,
+    /// When the reading `programs` holds, or the one arriving, was asked: an answer asked
+    /// earlier is older and never replaces it.
+    programs_since: Option<Instant>,
 }
 
 /// What arrives from the jobs' thread.
@@ -225,6 +258,7 @@ impl Overview {
         let mut page = Self {
             inputs: blank(),
             waiting: WAITS,
+            context_left: 0,
             arrived: None,
             started: Instant::now(),
             took: None,
@@ -243,6 +277,7 @@ impl Overview {
             after_pending: false,
             putting_back: None,
             put_back_said: Vec::new(),
+            unsaved_put_back: false,
             health: crate::checkup::Health::default(),
             health_into_view: false,
             errands_offered: Vec::new(),
@@ -259,6 +294,7 @@ impl Overview {
             measured_arriving: None,
             programs: None,
             programs_arriving: None,
+            programs_since: None,
         };
         page.check(ctx);
         // Slow and still while the PC is used, so once per start.
@@ -270,6 +306,22 @@ impl Overview {
         });
         page.measured_arriving = Some(receive);
         page
+    }
+
+    /// The program updates WinGet offers now, as the Updates tab just heard them, so Ignite never
+    /// offers an update made since the Overview last asked (in a terminal, or on that tab).
+    /// An answer asked before the Overview's own reading is older and is left out.
+    pub fn take_updates(
+        &mut self,
+        list: Result<Vec<fusionpc_core::updater::Update>, String>,
+        asked: Instant,
+    ) {
+        if self.programs_since.is_some_and(|since| asked < since) {
+            return;
+        }
+        self.programs = Some(list);
+        self.programs_arriving = None;
+        self.programs_since = Some(asked);
     }
 
     /// Reads the PC again, as after a clean on another page.
@@ -348,13 +400,15 @@ impl Overview {
         });
         self.programs = None;
         self.programs_arriving = Some(programs_receive);
+        self.programs_since = Some(Instant::now());
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let (plans, battery) = ignite::read_power();
             let _ = send.send(Arrived::Power(plans, battery));
+            let _ = send.send(Arrived::Drive(ignite::read_system_drive()));
             ctx.request_repaint();
             // The reviewed Windows services, which Ignite offers only to an administrator.
-            if fusionpc_win::is_elevated() == Some(true) {
+            if elevated {
                 let suggested = fusionpc_core::bgpage::read().2.unwrap_or_default();
                 let _ = send.send(Arrived::Services(suggested));
                 ctx.request_repaint();
@@ -363,6 +417,7 @@ impl Overview {
         self.ground = Ground::default();
         self.inputs = blank();
         self.waiting = WAITS;
+        self.context_left = context_readings(elevated);
         self.arrived = Some(receive);
         self.started = Instant::now();
         self.took = None;
@@ -373,17 +428,34 @@ impl Overview {
         let Some(arrived) = &self.arrived else {
             return;
         };
-        while let Ok(arrived) = arrived.try_recv() {
+        let mut gone = false;
+        loop {
+            let arrived = match arrived.try_recv() {
+                Ok(arrived) => arrived,
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                // Every reader is done; nothing more can come.
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    gone = true;
+                    break;
+                }
+            };
             let reading = match arrived {
                 Arrived::Reading(reading) => reading,
                 Arrived::Power(plans, battery) => {
                     self.ground.plans = plans;
                     self.ground.battery = battery;
+                    self.context_left = self.context_left.saturating_sub(1);
+                    continue;
+                }
+                Arrived::Drive(drive) => {
+                    self.ground.drive = drive;
+                    self.context_left = self.context_left.saturating_sub(1);
                     continue;
                 }
                 Arrived::Services(suggested) => {
                     self.ground.suggested = suggested;
                     self.ground.elevated = true;
+                    self.context_left = self.context_left.saturating_sub(1);
                     continue;
                 }
                 Arrived::Step(..) | Arrived::IgnitionDone => continue,
@@ -406,8 +478,12 @@ impl Overview {
             let took = self.started.elapsed();
             crate::applog::info(&format!("Overview read in {} ms", took.as_millis()));
             self.took = Some(took);
-            self.arrived = None;
             self.note_today();
+        }
+        // The score can be complete before what Ignite acts on is in, so the channel stays open
+        // until both are.
+        if gone || (self.took.is_some() && self.context_left == 0) {
+            self.arrived = None;
         }
     }
 
@@ -441,18 +517,21 @@ impl Overview {
             self.igniting = None;
             if let Some(record) = self.running.take() {
                 self.last = Some(record);
-                self.save_last();
+                if let Err(e) = self.try_save_last() {
+                    // Put back needs this record, so its loss is said like a failed step.
+                    self.said.push(Err(unsaved_record(&e)));
+                }
                 self.after_pending = true;
             }
         }
         done
     }
 
-    /// Keeps the last ignition; a failed save is ignored (the card is a convenience, and every
-    /// change can still be put back from its page).
-    fn save_last(&self) {
-        if let (Some(record), Some(path)) = (&self.last, &self.last_path) {
-            let _ = lastignition::save(path, record);
+    /// Keeps the last ignition in `last_path`, for Put back and the Last ignition card.
+    fn try_save_last(&self) -> std::io::Result<()> {
+        match (&self.last, &self.last_path) {
+            (Some(record), Some(path)) => lastignition::save(path, record),
+            _ => Ok(()),
         }
     }
 
@@ -478,8 +557,12 @@ impl Overview {
                 changed = true;
             }
         }
-        if changed {
-            self.save_last();
+        if changed
+            && let (Some(record), Some(path)) = (&self.last, &self.last_path)
+            && let Ok(kept) = lastignition::save_notes(path, record)
+        {
+            // What the command line saved meanwhile stays; the page takes it.
+            self.last = Some(kept);
         }
     }
 
@@ -502,13 +585,13 @@ impl Overview {
 
     /// Puts the last ignition back in the background; then the PC is checked again.
     pub fn put_back(&mut self, ctx: &egui::Context) {
-        let Some(mut record) = self.last.clone() else {
+        if self.putting_back.is_some() || self.igniting.is_some() {
+            return;
+        }
+        let Some(mut record) = self.current_last() else {
             return;
         };
-        if self.putting_back.is_some()
-            || self.igniting.is_some()
-            || !lastignition::can_put_back(&record)
-        {
+        if !lastignition::can_put_back(&record) {
             return;
         }
         let (send, receive) = channel();
@@ -667,6 +750,36 @@ impl Overview {
         finished
     }
 
+    /// The last ignition as it is kept now, not as this page last read it: the command line may
+    /// have put it back meanwhile. When the kept one differs, the page takes it and says so, and
+    /// nothing is put back until the person looks again.
+    fn current_last(&mut self) -> Option<Record> {
+        let cached = self.last.clone()?;
+        let Some(path) = self.last_path.clone() else {
+            return Some(cached);
+        };
+        // The page's copy holds a Put back that could not be saved: save it now, or put nothing
+        // back, since the kept copy would undo steps that are already back.
+        if self.unsaved_put_back {
+            if let Err(e) = lastignition::save(&path, &cached) {
+                self.put_back_said = vec![Err(unsaved_put_back(&e))];
+                return None;
+            }
+            self.unsaved_put_back = false;
+        }
+        let path = &path;
+        let kept = lastignition::load(path);
+        if kept.as_ref() == Some(&cached) {
+            return Some(cached);
+        }
+        self.last = kept;
+        self.put_back_said = vec![Err(
+            "The last ignition changed since this page read it, perhaps put back from the command              line. Nothing was changed; look at it again before putting it back."
+                .to_string(),
+        )];
+        None
+    }
+
     /// Takes in what putting the ignition back said; then checks the PC again.
     fn take_in_put_back(&mut self, ctx: &egui::Context) {
         let Some((record, said)) = self.putting_back.as_ref().and_then(|r| r.try_recv().ok())
@@ -674,10 +787,19 @@ impl Overview {
             return;
         };
         self.putting_back = None;
-        self.last = Some(record);
-        self.save_last();
-        self.put_back_said = said;
+        self.took_put_back(record, said);
         self.check(ctx);
+    }
+
+    /// Keeps what Put back did and what it said; a save that fails is said too, and the page's
+    /// copy is saved again before the next Put back.
+    fn took_put_back(&mut self, record: Record, said: Vec<Result<String, String>>) {
+        self.last = Some(record);
+        self.put_back_said = said;
+        if let Err(e) = self.try_save_last() {
+            self.unsaved_put_back = true;
+            self.put_back_said.push(Err(unsaved_put_back(&e)));
+        }
     }
 
     /// The review: a box per step, how to put each kind back.
@@ -819,6 +941,7 @@ impl Overview {
             start_after: None,
             done: Vec::new(),
             put_back: None,
+            restored: Vec::new(),
         });
         self.after_pending = false;
         self.put_back_said.clear();
@@ -856,7 +979,8 @@ impl Overview {
             .and_then(|before| changes(&note, before).health)
             .map(|(words, _)| words);
         self.history.record(note);
-        if let Some(path) = default_path() {
+        // Tests never write the person's score history.
+        if let Some(path) = default_path().filter(|_| !cfg!(test)) {
             let _ = save(&path, &self.history);
         }
     }
@@ -1843,6 +1967,161 @@ mod tests {
     }
 
     #[test]
+    fn what_ignite_acts_on_still_arrives_after_the_score_is_complete() {
+        use fusionpc_core::disk::DiskUsage;
+        use fusionpc_core::hardware::Media;
+        let mut page = quiet_page();
+        // Only Up to date is still to come; Power and Drive come later on the same channel.
+        page.waiting = [0, 0, 0, 0, 1];
+        page.context_left = context_readings(false);
+        let (send, receive) = channel();
+        page.arrived = Some(receive);
+        send.send(Arrived::Reading(Reading::UpToDate(vec![])))
+            .unwrap();
+        page.take_in();
+        assert!(page.took.is_some(), "the score is complete");
+        assert!(page.arrived.is_some(), "the drive is still to come");
+        let drive = ignite::SystemDrive {
+            letter: "C:".into(),
+            media: Some(Media::Ssd),
+            usage: DiskUsage::new(100, 10),
+            hiberfil: Some(8),
+        };
+        send.send(Arrived::Drive(Some(drive.clone()))).unwrap();
+        send.send(Arrived::Power(Vec::new(), None)).unwrap();
+        page.take_in();
+        assert_eq!(page.ground.drive, Some(drive));
+        assert!(page.arrived.is_none(), "everything is in");
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_kept_is_said_as_a_failure() {
+        let mut page = quiet_page();
+        // A folder where the file should be: the save fails.
+        let path =
+            std::env::temp_dir().join(format!("fusionpc-unsaved-record-{}", std::process::id()));
+        std::fs::create_dir_all(&path).unwrap();
+        page.last_path = Some(path.clone());
+        page.running = Some(Record {
+            at: 1,
+            before: lastignition::Measure {
+                score: None,
+                free: None,
+                startup_on: None,
+            },
+            after: None,
+            start_before: None,
+            start_after: None,
+            done: Vec::new(),
+            put_back: None,
+            restored: Vec::new(),
+        });
+        let (send, receive) = channel();
+        send.send(Arrived::Step(Ok("done".into()), None)).unwrap();
+        send.send(Arrived::IgnitionDone).unwrap();
+        page.igniting = Some(receive);
+        assert!(page.take_in_steps());
+        let failed = ignite_failures(&page.said);
+        assert_eq!(failed.len(), 1, "{:?}", page.said);
+        assert!(failed.iter().any(|f| {
+            f.as_ref()
+                .err()
+                .is_some_and(|e| e.contains("Put back cannot undo it"))
+        }));
+    }
+
+    #[test]
+    fn put_back_acts_on_the_kept_record_not_the_page_s_copy() {
+        let mut page = quiet_page();
+        let path =
+            std::env::temp_dir().join(format!("fusionpc-stale-record-{}.json", std::process::id()));
+        let record = Record {
+            at: 1,
+            before: lastignition::Measure {
+                score: None,
+                free: None,
+                startup_on: None,
+            },
+            after: None,
+            start_before: None,
+            start_after: None,
+            done: vec![lastignition::Done::Hibernation { bytes: 1 }],
+            put_back: None,
+            restored: Vec::new(),
+        };
+        page.last = Some(record.clone());
+        page.last_path = Some(path.clone());
+        // The command line put it back after the page read it.
+        let kept = Record {
+            put_back: Some(2),
+            restored: record.done.clone(),
+            ..record.clone()
+        };
+        lastignition::save(&path, &kept).unwrap();
+        assert_eq!(page.current_last(), None, "the page's copy is stale");
+        assert_eq!(page.last, Some(kept.clone()), "the page takes the kept one");
+        assert_eq!(ignite_failures(&page.put_back_said).len(), 1);
+        // Now they agree, so the kept record is the one acted on.
+        assert_eq!(page.current_last(), Some(kept));
+    }
+
+    #[test]
+    fn a_put_back_that_cannot_be_saved_is_said_and_saved_before_the_next() {
+        let mut page = quiet_page();
+        let base =
+            std::env::temp_dir().join(format!("fusionpc-unsaved-put-back-{}", std::process::id()));
+        // A folder where the file should be: the save fails.
+        let blocked = base.join("blocked");
+        std::fs::create_dir_all(&blocked).unwrap();
+        page.last_path = Some(blocked);
+        let done = Record {
+            at: 1,
+            before: lastignition::Measure {
+                score: None,
+                free: None,
+                startup_on: None,
+            },
+            after: None,
+            start_before: None,
+            start_after: None,
+            done: vec![lastignition::Done::Hibernation { bytes: 1 }],
+            put_back: Some(2),
+            restored: vec![lastignition::Done::Hibernation { bytes: 1 }],
+        };
+        page.took_put_back(done.clone(), vec![Ok("on again".into())]);
+        assert!(page.unsaved_put_back);
+        assert!(page.put_back_said.iter().any(|s| {
+            s.as_ref()
+                .err()
+                .is_some_and(|e| e.contains("could not be saved"))
+        }));
+        // Still blocked: nothing is put back from the older kept copy.
+        assert_eq!(page.current_last(), None);
+        assert!(page.unsaved_put_back);
+        // Once it can be saved, the page's copy goes first, and is the one acted on.
+        let path = base.join("last-ignition.json");
+        page.last_path = Some(path.clone());
+        assert_eq!(page.current_last(), Some(done.clone()));
+        assert!(!page.unsaved_put_back);
+        assert_eq!(lastignition::load(&path), Some(done));
+    }
+
+    #[test]
+    fn the_channel_closes_when_every_reader_is_gone() {
+        let mut page = quiet_page();
+        page.waiting = [0; 5];
+        page.took = Some(std::time::Duration::from_secs(1));
+        page.context_left = context_readings(true);
+        let (send, receive) = channel::<Arrived>();
+        page.arrived = Some(receive);
+        page.take_in();
+        assert!(page.arrived.is_some(), "Services may still come");
+        drop(send);
+        page.take_in();
+        assert!(page.arrived.is_none(), "no reader is left to send it");
+    }
+
+    #[test]
     fn every_reading_belongs_to_one_area_and_the_counts_match() {
         let all = [
             Reading::Memory(0.0),
@@ -1880,6 +2159,7 @@ mod tests {
         Overview {
             inputs: blank(),
             waiting: WAITS,
+            context_left: 0,
             arrived: None,
             started: Instant::now(),
             took: None,
@@ -1896,6 +2176,7 @@ mod tests {
             after_pending: false,
             putting_back: None,
             put_back_said: Vec::new(),
+            unsaved_put_back: false,
             health: crate::checkup::Health::default(),
             health_into_view: false,
             errands_offered: Vec::new(),
@@ -1912,6 +2193,7 @@ mod tests {
             measured_arriving: None,
             programs: None,
             programs_arriving: None,
+            programs_since: None,
         }
     }
 
@@ -1953,6 +2235,7 @@ mod tests {
             start_after: None,
             done: Vec::new(),
             put_back: None,
+            restored: Vec::new(),
         });
         let (send, receive) = channel();
         let did = lastignition::Done::Cleaned { bytes: 5 };
@@ -1995,6 +2278,74 @@ mod tests {
         let question = page.put_back_question().unwrap();
         assert!(question.final_step);
         assert_eq!(question.notes, ["The junk it removed is gone for good."]);
+    }
+
+    #[test]
+    fn an_answer_asked_before_the_overview_s_own_reading_is_left_out() {
+        let update = |id: &str| fusionpc_core::updater::Update {
+            name: id.into(),
+            id: id.into(),
+            version: "1".into(),
+            available: "2".into(),
+            source: "winget".into(),
+        };
+        let older = Instant::now();
+        let mut page = quiet_page();
+        // Rescan asked after the Updates tab did, and Rescan's answer came first.
+        page.programs = Some(Ok(vec![update("Git.Git")]));
+        page.programs_since = Some(Instant::now());
+        page.take_updates(Ok(vec![update("Microsoft.WSL"), update("Git.Git")]), older);
+        assert_eq!(
+            page.programs,
+            Some(Ok(vec![update("Git.Git")])),
+            "WSL stays out"
+        );
+        // Rescan still reading: its answer is still waited for.
+        let (_send, receive) = channel();
+        page.programs = None;
+        page.programs_arriving = Some(receive);
+        page.take_updates(Ok(Vec::new()), older);
+        assert!(
+            page.programs_arriving.is_some(),
+            "the newer reading is kept"
+        );
+        assert_eq!(page.programs, None);
+    }
+
+    #[test]
+    fn ignite_offers_only_the_updates_winget_offers_now() {
+        let update = |id: &str| fusionpc_core::updater::Update {
+            name: id.into(),
+            id: id.into(),
+            version: "1".into(),
+            available: "2".into(),
+            source: "winget".into(),
+        };
+        let mut page = quiet_page();
+        page.programs = Some(Ok(vec![update("Microsoft.WSL"), update("Git.Git")]));
+        let (_send, receive) = channel();
+        page.programs_arriving = Some(receive);
+        page.take_updates(Ok(vec![update("Git.Git")]), Instant::now());
+        let offered: Vec<_> = page
+            .ignite_steps()
+            .into_iter()
+            .filter_map(|fix| match fix {
+                ignite::Fix::Updates(list) => Some(list),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(offered, [vec![update("Git.Git")]]);
+        assert!(
+            page.programs_arriving.is_none(),
+            "an older reading is not waited for"
+        );
+        page.take_updates(Ok(Vec::new()), Instant::now());
+        assert!(
+            !page
+                .ignite_steps()
+                .iter()
+                .any(|fix| matches!(fix, ignite::Fix::Updates(_)))
+        );
     }
 
     #[test]

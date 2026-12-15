@@ -61,6 +61,7 @@ impl Sandbox {
             .env("ProgramData", self.dir.join("programdata"))
             // No events in the real Application log from a test.
             .env("FUSIONPC_NO_EVENTS", "1")
+            .env("FUSIONPC_SANDBOX", "1")
             .stdin(Stdio::null())
             .output()
             .expect("run fusionpc")
@@ -318,6 +319,7 @@ fn a_relative_exclude_path_is_resolved_against_the_current_directory() {
         .env("ProgramData", sb.dir.join("programdata"))
         // No events in the real Application log from a test.
         .env("FUSIONPC_NO_EVENTS", "1")
+        .env("FUSIONPC_SANDBOX", "1")
         .stdin(Stdio::null())
         .output()
         .expect("run");

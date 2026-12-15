@@ -34,6 +34,8 @@
         "note": { "type": "string", "description": "What the person gives up or has to know." },
         "warning": { "type": "string", "description": "Why FusionPC does not recommend it. The switch then says Not recommended, and no preset may include it." },
         "needs_admin": { "type": "boolean", "default": false },
+        "finish": { "enum": ["sign_out", "restart"], "description": "What the change needs before it shows: signing out and back in (or Explorer restarting), or restarting the PC. Its note says the same in words." },
+        "needs_activation": { "type": "boolean", "default": false, "description": "Windows locks this setting until it is activated (Personalization). FusionPC never switches it on where Windows is not activated; switching it off stays allowed." },
         "min_build": { "type": "integer", "minimum": 1, "description": "Needs at least this Windows build." },
         "max_build": { "type": "integer", "minimum": 1, "description": "Does not apply to builds after this one." },
         "created_keys": {
@@ -62,7 +64,8 @@
               "key": { "type": "string", "minLength": 1 },
               "name": { "type": "string", "description": "The value name; empty means the key's default value." },
               "dword": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
-              "string": { "type": "string" }
+              "string": { "type": "string" },
+              "shared": { "type": "boolean", "default": false, "description": "A value other settings and tools also set: alone it never makes the tweak count as on, and switching off without FusionPC's record of what was there leaves it in place." }
             },
             "oneOf": [{ "required": ["dword"] }, { "required": ["string"] }]
           }

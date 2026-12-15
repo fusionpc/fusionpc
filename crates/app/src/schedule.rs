@@ -302,6 +302,7 @@ impl SchedulePage {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 let label = if scheduled { "Save changes" } else { "Turn on" };
                 save = Button::new(label)
+                    .fits(&["Save changes", "Turn on"])
                     .accent()
                     .enabled(ready)
                     .show(ui, text, t)

@@ -22,6 +22,22 @@ pub fn admin_command(error: &str) -> Option<&str> {
 }
 
 /// What `winget` would be run with to do the same, for a person to run it themselves.
+/// The `winget upgrade` command to copy for an update, to exactly `to`'s version and catalog when
+/// one is given (a catalog `""` is any), so running it never installs a newer one.
+fn upgrade_command(id: &str, to: Option<(&str, &str)>) -> String {
+    match to {
+        None => command_for("upgrade", id, &[]),
+        Some((version, catalog)) => {
+            let version = format!("\"{version}\"");
+            let mut extra = vec!["--version", version.as_str()];
+            if !catalog.is_empty() {
+                extra.extend(["--source", catalog]);
+            }
+            command_for("upgrade", id, &extra)
+        }
+    }
+}
+
 fn command_for(verb: &str, id: &str, extra: &[&str]) -> String {
     let mut words = vec!["winget", verb, "--id", id, "--exact"];
     words.extend_from_slice(extra);
@@ -54,6 +70,25 @@ fn installer_general_error(command: &str) -> String {
     )
 }
 
+/// Windows' "administrator privileges are required" (0x80073D28), which an MSIX package installed
+/// for everyone gives when it is changed at normal rights.
+const ADMIN_REQUIRED: u32 = 0x8007_3D28;
+
+/// Whether Windows refused the install or update for want of administrator rights, as the
+/// installer's exit code (`installer`) or WinGet's own error (`extended`).
+fn needs_admin_rights(installer: u32, extended: u32) -> bool {
+    installer == ADMIN_REQUIRED || extended == ADMIN_REQUIRED
+}
+
+/// The error when Windows refused for want of administrator rights. `command` does the same in a
+/// terminal opened as administrator.
+fn admin_rights_required(command: &str) -> String {
+    format!(
+        "Windows needs administrator rights to change this program, because it is installed for \
+         everyone. {RUN_AS_ADMIN}{command}"
+    )
+}
+
 /// An installer's or uninstaller's (`what`) exit code in plain words, where Windows gives the
 /// code a meaning a person can act on: 1602 (Windows Installer) and 1223 mean the person
 /// cancelled it, 1618 that another installation is running.
@@ -83,6 +118,9 @@ pub struct Installed {
     pub version: String,
     /// The newest version in the catalog, when it is newer than the installed one.
     pub update: Option<String>,
+    /// The catalog that newer version comes from (`winget`, `msstore`), when WinGet says.
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 /// Whether WinGet is on this PC: App Installer, which serves its interface, is installed for this
@@ -126,7 +164,43 @@ pub fn reinstall(id: &str, store: bool) -> Result<(), String> {
 /// silently, with its agreements accepted (what `winget upgrade --id <id> --exact --silent ...`
 /// does). Minutes; waits until WinGet has finished.
 pub fn upgrade(id: &str) -> Result<(), String> {
-    imp::upgrade(id)
+    imp::upgrade(id, None)
+}
+
+/// [`upgrade`], to exactly this version from this catalog (`""`: whichever catalog WinGet has
+/// it from), never a newer one that came out since the person reviewed it (what `winget upgrade
+/// --id <id> --exact --version <version> --source <catalog>` does). An error, and nothing
+/// changed, when WinGet no longer offers it.
+pub fn upgrade_to(id: &str, version: &str, catalog: &str) -> Result<(), String> {
+    imp::upgrade(id, Some((version, catalog)))
+}
+
+/// Downloads the Windows Installer package (`.msi`) of exactly this version of an installed
+/// program, for an install for everyone on the PC, into the folder `into`, without installing it
+/// (what `winget download --id <id> --exact --version <version> --scope machine` does). WinGet
+/// checks the file against the hash in its catalog. The path of the package; [`NOT_MSI`] when
+/// the program's installer for this version is not one.
+pub fn download_msi(
+    id: &str,
+    version: &str,
+    catalog: &str,
+    into: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
+    imp::download_msi(id, version, catalog, into)
+}
+
+/// The error when a program's installer is not a Windows Installer package.
+pub const NOT_MSI: &str = "This program's installer is not a Windows Installer package (.msi).";
+
+/// The `.msi` file among `files`, when there is exactly one.
+fn the_msi(files: &[std::path::PathBuf]) -> Result<std::path::PathBuf, String> {
+    let mut found = files
+        .iter()
+        .filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("msi")));
+    match (found.next(), found.next()) {
+        (Some(one), None) => Ok(one.clone()),
+        _ => Err(NOT_MSI.into()),
+    }
 }
 
 /// Removes the installed program WinGet knows by exactly this id, silently (what `winget uninstall
@@ -162,11 +236,12 @@ mod imp {
     use windows::core::{GUID, HSTRING, Interface};
 
     use super::bindings::{
-        CatalogPackage, CompositeSearchBehavior, ConnectResultStatus,
-        CreateCompositePackageCatalogOptions, FindPackagesOptions, FindPackagesResultStatus,
-        InstallOptions, InstallResult, InstallResultStatus, PackageCatalog,
-        PackageCatalogReference, PackageFieldMatchOption, PackageInstallMode, PackageManager,
-        PackageMatchField, PackageMatchFilter, PackageUninstallMode, UninstallOptions,
+        CatalogPackage, CompareResult, CompositeSearchBehavior, ConnectResultStatus,
+        CreateCompositePackageCatalogOptions, DownloadOptions, DownloadResultStatus,
+        FindPackagesOptions, FindPackagesResultStatus, InstallOptions, InstallResult,
+        InstallResultStatus, PackageCatalog, PackageCatalogReference, PackageFieldMatchOption,
+        PackageInstallMode, PackageInstallScope, PackageManager, PackageMatchField,
+        PackageMatchFilter, PackageUninstallMode, PackageVersionId, UninstallOptions,
         UninstallResult, UninstallResultStatus,
     };
     use super::{Installed, UPDATE_NOT_APPLIED};
@@ -182,6 +257,7 @@ mod imp {
     const INSTALL_OPTIONS: GUID = GUID::from_u128(0x1095F097_EB96_453B_B4E6_1613637F3B14);
     const UNINSTALL_OPTIONS: GUID = GUID::from_u128(0xE1D9A11E_9F85_4D87_9C17_2B93143ADB8D);
     const PACKAGE_MATCH_FILTER: GUID = GUID::from_u128(0xD02C9DAF_99DC_429C_B503_4E504E4AB000);
+    const DOWNLOAD_OPTIONS: GUID = GUID::from_u128(0x4CBABE76_7322_4BE4_9CEA_2589A80682DC);
     /// The access-denied error WinGet's server gives an elevated caller.
     const ACCESS_DENIED: i32 = 0x8007_0005_u32 as i32;
 
@@ -349,8 +425,12 @@ mod imp {
         let old_not_removed = result
             .ExtendedErrorCode()
             .is_ok_and(|code| code.0 as u32 == 0x8A15_0030);
+        let extended_code = result.ExtendedErrorCode().map_or(0, |code| code.0 as u32);
         Err(match status {
             _ if old_not_removed => super::old_version_not_removed(command),
+            _ if super::needs_admin_rights(installer, extended_code) => {
+                super::admin_rights_required(command)
+            }
             // The installer says Windows must restart first (a program removed earlier left files
             // in use): its own exit code means nothing to a person.
             InstallResultStatus::InstallError if result.RebootRequired().unwrap_or(false) => {
@@ -431,17 +511,27 @@ mod imp {
                 .map(|n| n.to_string_lossy())
                 .filter(|n| !n.trim().is_empty())
                 .unwrap_or_else(|| name.to_string_lossy());
-            let update = package
+            let newer = package
                 .IsUpdateAvailable()
                 .unwrap_or(false)
-                .then(|| package.DefaultInstallVersion().and_then(|v| v.Version()))
-                .and_then(Result::ok)
+                .then(|| package.DefaultInstallVersion())
+                .and_then(Result::ok);
+            let update = newer
+                .as_ref()
+                .and_then(|v| v.Version().ok())
                 .map(|v| v.to_string_lossy());
+            let source = newer
+                .as_ref()
+                .and_then(|v| v.PackageCatalog().ok())
+                .and_then(|c| c.Info().ok())
+                .and_then(|i| i.Name().ok())
+                .map(|n| n.to_string_lossy());
             list.push(Installed {
                 id: id.to_string_lossy(),
                 name,
                 version,
                 update,
+                source,
             });
         }
         Ok(list)
@@ -486,26 +576,114 @@ mod imp {
         removed(&result)
     }
 
-    pub fn upgrade(id: &str) -> Result<(), String> {
+    pub fn upgrade(id: &str, to: Option<(&str, &str)>) -> Result<(), String> {
         let manager = manager()?;
         let package = exactly(&installed_catalog(&manager)?, id)?;
         if !package.IsUpdateAvailable().map_err(fail)? {
             return Err("No newer version is available.".into());
         }
+        let options = silent()?;
+        if let Some((version, catalog)) = to {
+            options
+                .SetPackageVersionId(&version_id(&package, version, catalog)?)
+                .map_err(fail)?;
+        }
         let result = manager
-            .UpgradePackageAsync(&package, &silent()?)
+            .UpgradePackageAsync(&package, &options)
             .and_then(|operation| operation.join())
             .map_err(fail)?;
-        outcome(&result, "update", &super::command_for("upgrade", id, &[]))?;
+        outcome(&result, "update", &super::upgrade_command(id, to))?;
         // WinGet can say Ok when Windows refused the new version: an MSIX app (Windows Terminal,
         // say) that is open stops Windows from registering it (0x80073D02), and WinGet still
-        // reports success. So the update counts only once no newer version is waiting.
+        // reports success. So the update counts only once the installed version is the one asked
+        // for, or, without one, once no newer version is waiting.
         let fresh = self::manager()?;
         let after = exactly(&installed_catalog(&fresh)?, id)?;
-        if after.IsUpdateAvailable().map_err(fail)? {
+        let applied = match to {
+            // WinGet's own comparison: `2.0` asked for is `2.0.0` installed.
+            Some((version, _)) => after
+                .InstalledVersion()
+                .and_then(|v| v.CompareToVersion(&HSTRING::from(version)))
+                .is_ok_and(|c| c == CompareResult::Equal),
+            None => !after.IsUpdateAvailable().map_err(fail)?,
+        };
+        if !applied {
             return Err(UPDATE_NOT_APPLIED.into());
         }
         Ok(())
+    }
+
+    pub fn download_msi(
+        id: &str,
+        version: &str,
+        catalog: &str,
+        into: &std::path::Path,
+    ) -> Result<std::path::PathBuf, String> {
+        let manager = manager()?;
+        let package = exactly(&installed_catalog(&manager)?, id)?;
+        let options: DownloadOptions = create(&DOWNLOAD_OPTIONS)?;
+        options
+            .SetPackageVersionId(&version_id(&package, version, catalog)?)
+            .map_err(fail)?;
+        options
+            .SetScope(PackageInstallScope::SystemOrUnknown)
+            .map_err(fail)?;
+        options.SetSkipDependencies(true).map_err(fail)?;
+        options.SetAcceptPackageAgreements(true).map_err(fail)?;
+        options
+            .SetDownloadDirectory(&HSTRING::from(into.as_os_str()))
+            .map_err(fail)?;
+        let result = manager
+            .DownloadPackageAsync(&package, &options)
+            .and_then(|operation| operation.join())
+            .map_err(fail)?;
+        match result.Status().map_err(fail)? {
+            DownloadResultStatus::Ok => {}
+            DownloadResultStatus::NoApplicableInstallers => return Err(super::NOT_MSI.into()),
+            DownloadResultStatus::BlockedByPolicy => {
+                return Err("The PC's policy does not allow WinGet to download it.".into());
+            }
+            DownloadResultStatus::DownloadError => {
+                return Err("WinGet could not download the installer, or it did not match the                             catalog's hash."
+                    .into());
+            }
+            other => return Err(format!("WinGet could not download it ({})", other.0)),
+        }
+        let files: Vec<std::path::PathBuf> = std::fs::read_dir(into)
+            .map_err(|e| format!("could not read {}: {e}", into.display()))?
+            .filter_map(|entry| entry.ok().map(|e| e.path()))
+            .take(64)
+            .collect();
+        super::the_msi(&files)
+    }
+
+    /// WinGet's key for exactly this version of the package from this catalog (`""`: any).
+    fn version_id(
+        package: &CatalogPackage,
+        version: &str,
+        catalog: &str,
+    ) -> Result<PackageVersionId, String> {
+        let versions = package.AvailableVersions().map_err(fail)?;
+        for index in 0..versions.Size().map_err(fail)? {
+            let Ok(key) = versions.GetAt(index) else {
+                continue;
+            };
+            if !key.Version().is_ok_and(|v| v.to_string_lossy() == version) {
+                continue;
+            }
+            let from = package
+                .GetPackageVersionInfo(&key)
+                .and_then(|info| info.PackageCatalog())
+                .and_then(|c| c.Info())
+                .and_then(|info| info.Name())
+                .map(|name| name.to_string_lossy());
+            if catalog.is_empty() || from.is_ok_and(|name| name.eq_ignore_ascii_case(catalog)) {
+                return Ok(key);
+            }
+        }
+        Err(format!(
+            "WinGet no longer offers version {version}; nothing was changed."
+        ))
     }
 }
 
@@ -521,7 +699,16 @@ mod imp {
         Err("WinGet exists only on Windows".into())
     }
 
-    pub fn upgrade(_id: &str) -> Result<(), String> {
+    pub fn download_msi(
+        _id: &str,
+        _version: &str,
+        _catalog: &str,
+        _into: &std::path::Path,
+    ) -> Result<std::path::PathBuf, String> {
+        Err("WinGet is only on Windows".into())
+    }
+
+    pub fn upgrade(_id: &str, _to: Option<(&str, &str)>) -> Result<(), String> {
         Err("WinGet exists only on Windows".into())
     }
 
@@ -533,6 +720,46 @@ mod imp {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_download_of_a_program_winget_does_not_have_fetches_nothing() {
+        let dir = std::env::temp_dir().join(format!("fusionpc-dl-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        assert!(download_msi("FusionPC.No.Such.Program", "1.0", "", &dir).is_err());
+        assert_eq!(std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0), 0);
+        #[allow(clippy::disallowed_methods)] // test-only removal of its own empty scratch folder
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn only_a_single_windows_installer_package_is_taken_from_a_download() {
+        use std::path::PathBuf;
+        let msi = PathBuf::from(r"C:\d\PdfCraft 0.23.2.MSI");
+        let yaml = PathBuf::from(r"C:\d\ArtCraft.PdfCraft_0.23.2.yaml");
+        assert_eq!(the_msi(&[yaml.clone(), msi.clone()]), Ok(msi.clone()));
+        assert_eq!(the_msi(std::slice::from_ref(&yaml)), Err(NOT_MSI.into()));
+        assert_eq!(
+            the_msi(&[PathBuf::from(r"C:\d\setup.exe")]),
+            Err(NOT_MSI.into())
+        );
+        assert_eq!(the_msi(&[msi.clone(), msi]), Err(NOT_MSI.into()));
+    }
+
+    #[test]
+    fn the_command_to_copy_keeps_the_reviewed_version_and_catalog() {
+        assert_eq!(
+            upgrade_command("Mozilla.Firefox", None),
+            "winget upgrade --id Mozilla.Firefox --exact"
+        );
+        assert_eq!(
+            upgrade_command("Mozilla.Firefox", Some(("133.0", "winget"))),
+            "winget upgrade --id Mozilla.Firefox --exact --version \"133.0\" --source winget"
+        );
+        assert_eq!(
+            upgrade_command("Acme.Tool", Some(("2.0 (stable)", ""))),
+            "winget upgrade --id Acme.Tool --exact --version \"2.0 (stable)\""
+        );
+    }
 
     #[test]
     #[ignore = "asks this PC's WinGet; run with --ignored"]
@@ -618,6 +845,24 @@ App B could not be updated: busy"
             "Uninstaller failed with exit code 3."
         );
         assert_eq!(installer_failed("", 3), " failed with exit code 3.");
+    }
+
+    #[test]
+    fn a_refusal_for_want_of_admin_rights_offers_the_admin_command() {
+        // As the Updates page showed it: the installer's exit code 2147958056.
+        assert!(needs_admin_rights(2_147_958_056, 0));
+        assert!(needs_admin_rights(0, 0x8007_3D28));
+        assert!(!needs_admin_rights(1603, 0));
+        assert!(!needs_admin_rights(0, 0));
+        // 0x80073D02, the app is open: not a matter of rights.
+        assert!(!needs_admin_rights(0x8007_3D02, 0x8007_3D02));
+        let said = admin_rights_required(&command_for("upgrade", "Microsoft.WSL", &[]));
+        assert!(said.contains("administrator rights"), "{said}");
+        assert!(!said.contains("2147958056"), "{said}");
+        assert_eq!(
+            admin_command(&said),
+            Some("winget upgrade --id Microsoft.WSL --exact")
+        );
     }
 
     #[test]

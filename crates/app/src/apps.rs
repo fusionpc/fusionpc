@@ -10,8 +10,10 @@
 //!
 //! Updates asks WinGet which programs have a newer version, the first time the tab opens, and
 //! shows them as a table (Name, Installed, Available, Source) with a box per program and one
-//! over them that selects all; Update asks first, then they update one after another through WinGet (FusionPC
-//! never downloads an installer itself); Stop lets the one updating finish and skips the rest.
+//! over them that selects all; Update asks first, naming each program, then they update one after
+//! another through WinGet (FusionPC never downloads an installer itself), with a result for each;
+//! Stop lets the one updating finish and skips the rest. Update all selects every update but the
+//! Microsoft Store's (the Store updates its apps itself) and asks the same way.
 //!
 //! Catalog and Windows features are their own modules (`crate::catalog`, `crate::features`).
 
@@ -19,7 +21,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions, Ui};
 use fusionpc_core::apps::App;
@@ -156,13 +158,22 @@ pub struct AppsPage {
     cleared: Vec<Result<String, String>>,
     /// What WinGet said has a newer version; `None` while it is asked.
     updates: Option<Result<Vec<Update>, String>>,
+    /// WinGet's newest answer, for the Overview, whose Ignite offers the same updates. Taken by
+    /// [`AppsPage::take_fresh_updates`], with when it was asked.
+    fresh_updates: Option<(Instant, Result<Vec<Update>, String>)>,
     asking: Option<Receiver<Result<Vec<Update>, String>>>,
+    /// When the question `asking` waits on was asked.
+    asked_at: Option<Instant>,
+    /// Repair WinGet, offered when WinGet did not answer.
+    winget_fix: crate::wingetfix::WingetFix,
     picked: BTreeSet<String>,
     /// An update run: what it says, how many it has, the one updating now, what each did.
     run: Option<(Receiver<Run>, usize)>,
     stop: Arc<AtomicBool>,
     updating: Option<String>,
     done: Vec<(String, Result<(), String>)>,
+    /// How many the last run was asked to update, so a stopped run says what it never tried.
+    planned: usize,
     catalog: crate::catalog::Catalog,
     /// A dialog is open over the window: the leftover review waits for it to close.
     dialog_open: bool,
@@ -255,6 +266,7 @@ impl AppsPage {
         });
         self.updates = None;
         self.asking = Some(receive);
+        self.asked_at = Some(Instant::now());
     }
 
     /// Whether the person asked for updates since the last call: FusionPC's own feed is asked
@@ -318,7 +330,7 @@ impl AppsPage {
                 }
                 let _ = send.send(Run::Started(update.name.clone()));
                 ctx.request_repaint();
-                let result = updater::upgrade(&update.id).map_err(|e| e.to_string());
+                let result = updater::upgrade_reviewed(&update).map_err(|e| e.to_string());
                 let _ = send.send(Run::Done(update.name, result));
                 ctx.request_repaint();
             }
@@ -326,10 +338,26 @@ impl AppsPage {
             ctx.request_repaint();
         });
         self.done.clear();
+        self.planned = count;
         self.run = Some((receive, count));
     }
 
-    fn take_in_updates(&mut self, ctx: &egui::Context) {
+    /// Whether the last run's results show: once it is over, also when it was stopped before
+    /// any program was tried.
+    fn shows_results(&self) -> bool {
+        self.run.is_none() && (!self.done.is_empty() || self.planned > 0)
+    }
+
+    /// WinGet's answer that arrived since the last call, once, so the Overview offers what the
+    /// Updates tab shows (an update made outside FusionPC drops out of both after Check again).
+    /// Comes with when it was asked, so an older answer never replaces a newer reading.
+    pub fn take_fresh_updates(&mut self) -> Option<(Instant, Result<Vec<Update>, String>)> {
+        self.fresh_updates.take()
+    }
+
+    /// Takes in WinGet's answer, if it came: every frame, so it reaches the Overview even when
+    /// the person left the Applications page before WinGet answered.
+    pub fn take_in_answer(&mut self) {
         if let Some(asking) = &self.asking
             && let Ok(answer) = asking.try_recv()
         {
@@ -337,9 +365,15 @@ impl AppsPage {
             if let Ok(list) = &answer {
                 self.picked.retain(|id| list.iter().any(|u| &u.id == id));
             }
+            let asked = self.asked_at.take().unwrap_or_else(Instant::now);
+            self.fresh_updates = Some((asked, answer.clone()));
             self.updates = Some(answer);
             self.asking = None;
         }
+    }
+
+    fn take_in_updates(&mut self, ctx: &egui::Context) {
+        self.take_in_answer();
         let mut finished = false;
         if let Some((run, _)) = &self.run {
             while let Ok(said) = run.try_recv() {
@@ -906,6 +940,16 @@ impl AppsPage {
             ink,
             Some(wrap),
         );
+        // Once offered, the row stays (with what the repair said), so nothing under it moves.
+        let offered = self
+            .updates
+            .as_ref()
+            .is_some_and(updater::winget_may_need_repair);
+        if (offered || self.winget_fix.active()) && self.winget_fix.show(ui, text, t) {
+            // WinGet answers again: both tabs ask it again.
+            self.updates = None;
+            self.catalog.winget_repaired();
+        }
         // A row of its own, there whether or not FusionPC has a newer version, so nothing under it
         // moves when a check finds one.
         let mut open_about = false;
@@ -936,21 +980,28 @@ impl AppsPage {
                 ProgressBar::new(None).show(ui, t);
             });
         }
-        if self.run.is_none() && !self.done.is_empty() {
-            let (headline, failed) = updater::done_lines(&self.done);
+        if self.shows_results() {
+            let (headline, lines) = updater::done_lines(&self.done, self.planned);
             if let Some(headline) = headline {
                 ui.add_space(8.0);
                 text.label(ui, &headline, Role::Body, ink, Some(wrap));
             }
-            for line in failed {
-                text.label(
-                    ui,
-                    &line,
-                    Role::Body,
-                    Ink::new(t.caution, ground),
-                    Some(wrap),
-                );
-                copy_admin_command(ui, text, t, &line);
+            // However many programs ran, their lines scroll in a box of at most this height, so
+            // the buttons and the table under them stay where they are.
+            if !lines.is_empty() {
+                egui::ScrollArea::vertical()
+                    .id_salt("update-results")
+                    .max_height(RESULTS_HEIGHT)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        for (line, failed) in &lines {
+                            let color = if *failed { t.caution } else { t.text };
+                            text.label(ui, line, Role::Body, Ink::new(color, ground), Some(wrap));
+                            if *failed {
+                                copy_admin_command(ui, text, t, line);
+                            }
+                        }
+                    });
             }
         }
         let Some(Ok(list)) = &self.updates else {
@@ -962,22 +1013,41 @@ impl AppsPage {
         ui.add_space(16.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            let chosen = self.picked.len();
-            let label = match chosen {
+            // What is selected, less the Store's: the run would refuse those, so the button
+            // counts and the question offers only what will be updated.
+            let picked: Vec<Update> = list
+                .iter()
+                .filter(|u| self.picked.contains(&u.id))
+                .cloned()
+                .collect();
+            let (updatable, left_out) = updater::selected_updates(&picked);
+            let label = match updatable.len() {
                 0 => "Update".to_string(),
                 1 => "Update 1 program".to_string(),
                 n => format!("Update {n} programs"),
             };
             let go = Button::new(&label)
                 .accent()
-                .enabled(!busy && !self.catalog.busy() && chosen > 0);
+                .enabled(!busy && !self.catalog.busy() && !updatable.is_empty());
             if go.show(ui, text, t).clicked() {
-                action = Some(Action::AskUpdate(update_question(chosen)));
+                self.picked = updatable.iter().map(|u| u.id.clone()).collect();
+                action = Some(Action::AskUpdate(update_question(&updatable, &left_out)));
+            }
+            // Always there, so the buttons never move; it selects what it will update, so the
+            // table shows it, then asks the same question.
+            let every = updater::update_all(&list);
+            let all = Button::new("Update all")
+                .enabled(!busy && !self.catalog.busy() && !every.is_empty());
+            if all.show(ui, text, t).clicked() {
+                self.picked = every.iter().map(|u| u.id.clone()).collect();
+                let left_out = updater::left_out_lines(&list);
+                action = Some(Action::AskUpdate(update_question(&every, &left_out)));
             }
             if busy {
                 let stopping = self.stop.load(Ordering::Relaxed);
                 let label = if stopping { "Stopping\u{2026}" } else { "Stop" };
                 if Button::new(label)
+                    .fits(&["Stop", "Stopping\u{2026}"])
                     .enabled(!stopping)
                     .show(ui, text, t)
                     .clicked()
@@ -987,6 +1057,7 @@ impl AppsPage {
             } else {
                 if Button::new("Check again").show(ui, text, t).clicked() {
                     self.done.clear();
+                    self.planned = 0;
                     self.ask_updates(ui.ctx());
                     self.asked_updates = true;
                 }
@@ -1046,21 +1117,25 @@ impl AppsPage {
     }
 }
 
-fn update_question(chosen: usize) -> Question {
-    let what = if chosen == 1 {
-        "1 program".to_string()
-    } else {
-        format!("{chosen} programs")
-    };
-    Question::new(
-        format!("Update {what}?"),
-        vec![
-            "Each one is updated through WinGet, one after another; it can take a few minutes."
-                .to_string(),
-            "Updates cannot be put back.".to_string(),
-        ],
+/// The most the update results take before they scroll: about six lines.
+const RESULTS_HEIGHT: f32 = 150.0;
+
+/// The question before updating `chosen`: each program with its versions, and what Update all
+/// left out.
+fn update_question(chosen: &[Update], left_out: &[String]) -> Question {
+    let mut lines = updater::review_lines(chosen);
+    lines.push(
+        "Each one is updated through WinGet, one after another; it can take a few minutes."
+            .to_string(),
+    );
+    lines.extend(left_out.iter().cloned());
+    let mut question = Question::new(
+        format!("Update {}?", plural(chosen.len(), "program", "programs")),
+        lines,
         "Update",
-    )
+    );
+    question.notes = vec!["Updates cannot be put back.".to_string()];
+    question
 }
 
 /// The lines that match every word of the search, of what `show` shows, in the chosen order.
@@ -1237,6 +1312,47 @@ mod tests {
         }
     }
 
+    #[test]
+    fn repair_winget_shows_when_winget_fails_stays_put_and_refreshes_both_tabs() {
+        let place = |page: &mut AppsPage, label: &str| {
+            updates_button_places(page)
+                .into_iter()
+                .find(|(l, _)| l == label)
+                .map(|(_, top)| top)
+        };
+        // WinGet's refusal of an elevated FusionPC: no repair offered.
+        let mut page = AppsPage {
+            updates: Some(Err(
+                "WinGet does not answer programs running as administrator".into(),
+            )),
+            ..AppsPage::default()
+        };
+        assert_eq!(place(&mut page, "Repair WinGet"), None);
+        // WinGet missing: offered.
+        page.updates = Some(Err("WinGet is not installed".into()));
+        let before = place(&mut page, "Repair WinGet").expect("offered");
+        // A repair that worked: both tabs ask WinGet again, and the row stays where it was.
+        page.winget_fix = crate::wingetfix::WingetFix::ended(Ok("WinGet answers.".into()));
+        let after = place(&mut page, "Repair WinGet");
+        assert!(page.updates.is_none(), "Updates asks again");
+        assert!(page.catalog.rechecking(), "Catalog asks again");
+        assert_eq!(after, Some(before));
+        // Next frame, still asking WinGet: the row is still there, in the same place.
+        assert_eq!(place(&mut page, "Repair WinGet"), Some(before));
+
+        // App Installer not on the PC: nothing is asked again, and the Store button is there.
+        let mut page = AppsPage {
+            updates: Some(Err("WinGet is not installed".into())),
+            winget_fix: crate::wingetfix::WingetFix::ended(Err(
+                fusionpc_core::winget_repair::NOT_ON_THIS_PC.into(),
+            )),
+            ..AppsPage::default()
+        };
+        assert!(place(&mut page, "Open in the Microsoft Store").is_some());
+        assert!(page.updates.is_some(), "a failed repair asks nothing again");
+        assert!(!page.catalog.rechecking());
+    }
+
     /// The buttons one frame of the Updates tab draws, as a screen reader hears them.
     fn updates_buttons(page: &mut AppsPage) -> Vec<String> {
         updates_button_places(page)
@@ -1291,6 +1407,88 @@ mod tests {
         page.set_own_update(Some("FusionPC 0.2.0 is available (About).".to_string()));
         let after = top(&updates_button_places(&mut page));
         assert!((before - after).abs() < 0.5, "{before} then {after}");
+    }
+
+    #[test]
+    fn a_run_stopped_before_its_first_program_still_says_so() {
+        let mut page = AppsPage {
+            planned: 3,
+            ..AppsPage::default()
+        };
+        assert!(page.shows_results(), "stopped before the first program");
+        page.planned = 0;
+        assert!(!page.shows_results(), "no run yet");
+    }
+
+    #[test]
+    fn many_results_scroll_and_never_push_the_buttons_down() {
+        let update = Update {
+            name: "Firefox".into(),
+            id: "Mozilla.Firefox".into(),
+            version: "1".into(),
+            available: "2".into(),
+            source: "winget".into(),
+        };
+        let check_again_after = |count: usize| {
+            let mut page = AppsPage {
+                updates: Some(Ok(vec![update.clone()])),
+                done: (0..count)
+                    .map(|i| (format!("Program {i}"), Ok(())))
+                    .collect(),
+                planned: count,
+                ..AppsPage::default()
+            };
+            updates_button_places(&mut page)
+                .into_iter()
+                .find(|(l, _)| l == "Check again")
+                .map(|(_, y)| y)
+                .expect("Check again is drawn")
+        };
+        let ten = check_again_after(10);
+        let forty = check_again_after(40);
+        assert!((ten - forty).abs() < 0.5, "{ten} then {forty}");
+    }
+
+    #[test]
+    fn winget_s_answer_is_handed_to_the_overview_once() {
+        let update = Update {
+            name: "Windows Subsystem for Linux".into(),
+            id: "Microsoft.WSL".into(),
+            version: "2.6".into(),
+            available: "3.0.5".into(),
+            source: "winget".into(),
+        };
+        let (send, receive) = channel();
+        let mut page = AppsPage {
+            asking: Some(receive),
+            ..AppsPage::default()
+        };
+        let ctx = egui::Context::default();
+        page.take_in_updates(&ctx);
+        assert_eq!(page.take_fresh_updates(), None, "WinGet has not answered");
+        send.send(Ok(vec![update.clone()])).unwrap();
+        page.take_in_updates(&ctx);
+        assert_eq!(
+            page.take_fresh_updates().map(|(_, list)| list),
+            Some(Ok(vec![update]))
+        );
+        assert_eq!(page.take_fresh_updates(), None, "handed on once");
+    }
+
+    #[test]
+    fn winget_s_answer_is_taken_in_while_the_page_is_hidden() {
+        let (send, receive) = channel();
+        let asked = Instant::now();
+        let mut page = AppsPage {
+            asking: Some(receive),
+            asked_at: Some(asked),
+            ..AppsPage::default()
+        };
+        send.send(Ok(Vec::new())).unwrap();
+        // The shell calls this every frame, whichever page shows.
+        page.take_in_answer();
+        assert_eq!(page.take_fresh_updates(), Some((asked, Ok(Vec::new()))));
+        assert!(page.asking.is_none());
     }
 
     #[test]
@@ -1541,12 +1739,35 @@ mod tests {
     }
 
     #[test]
-    fn the_update_question_counts_and_warns_it_cannot_be_put_back() {
-        let one = update_question(1);
+    fn the_update_question_names_each_program_and_warns_it_cannot_be_put_back() {
+        let update = |name: &str, source: &str| Update {
+            name: name.into(),
+            id: format!("{name}.{name}"),
+            version: "1.0".into(),
+            available: "2.0".into(),
+            source: source.into(),
+        };
+        let one = update_question(&[update("Firefox", "winget")], &[]);
         assert_eq!(one.title, "Update 1 program?");
-        let three = update_question(3);
-        assert_eq!(three.title, "Update 3 programs?");
-        assert!(three.lines.iter().any(|l| l.contains("cannot be put back")));
+        assert_eq!(
+            one.lines.first().map(String::as_str),
+            Some("Firefox: 1.0 \u{2192} 2.0 (from winget)")
+        );
+        assert!(!one.lines.iter().any(|l| l.contains("Microsoft Store")));
+        let list = [
+            update("Firefox", "winget"),
+            update("Paint", "msstore"),
+            update("Zoom", "winget"),
+        ];
+        let every = updater::update_all(&list);
+        let three = update_question(&every, &updater::left_out_lines(&list));
+        assert_eq!(
+            three.title, "Update 2 programs?",
+            "the Store's app is left out"
+        );
+        assert!(three.lines.iter().any(|l| l == "1 app from the Microsoft Store is left out: the Store updates its apps itself."), "{:?}", three.lines);
+        assert!(!three.lines.iter().any(|l| l.starts_with("Paint")));
+        assert!(three.notes.iter().any(|l| l.contains("cannot be put back")));
         assert!(three.ready() && !three.final_step);
     }
 

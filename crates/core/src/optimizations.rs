@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use crate::registry::{Registry, SystemRegistry};
-use crate::tweaks::{self, Risk, State};
+use crate::tweaks::{self, Risk, State, Tweak};
 
 /// One optimization and whether it is switched on here.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,18 +31,26 @@ pub struct Entry {
     /// (`crate::elevation`): what the registry holds is that account's, so it is neither
     /// shown nor changed.
     pub elsewhere: bool,
+    /// Windows locks it until it is activated, and it is not: it cannot be switched on (off still
+    /// works, putting back what was there). Asked of Windows each time the page reads the list.
+    pub locked: bool,
 }
 
 /// Why a setting of the person's own cannot be shown or changed in this window.
 const ELSEWHERE: &str =
     "Your own setting: FusionPC runs as another account here. Start it normally to change it.";
 
-/// Whether a note says the change only shows after Explorer restarts, a restart or a sign-out.
-pub fn needs_restart(note: Option<&str>) -> bool {
-    note.is_some_and(|note| {
-        let note = note.to_lowercase();
-        note.contains("restart") || note.contains("sign out")
-    })
+/// What switching optimization `id` needs before it shows, if anything.
+pub fn finish(id: &str) -> Option<tweaks::Finish> {
+    tweaks::find(id).and_then(|tweak| tweak.finish)
+}
+
+/// What to do to see a change, said next to its switch or after a bundle.
+pub fn finish_words(finish: tweaks::Finish) -> &'static str {
+    match finish {
+        tweaks::Finish::SignOut => "Sign out or restart Explorer to apply",
+        tweaks::Finish::Restart => "Restart the PC to apply",
+    }
 }
 
 /// The optimizations that fit this Windows build, in the catalog's order, with their current state.
@@ -62,22 +70,29 @@ pub fn read() -> Vec<Entry> {
             } else {
                 tweaks::state(&SystemRegistry, tweak)
             };
-            Entry {
-                id: tweak.id,
-                error: None,
-                name: tweak.name.to_string(),
-                description: tweak.description.to_string(),
-                note: tweak.note.map(str::to_string),
-                group: tweak.group.to_string(),
-                risk: tweak.risk,
-                state,
-                needs_admin: tweak.needs_admin,
-                restart_pending: false,
-                started_as: state,
-                elsewhere,
-            }
+            let locked = tweak.needs_activation && !tweaks::activated();
+            entry(tweak, state, elsewhere, locked)
         })
         .collect()
+}
+
+/// One optimization as the page lists it, before anything is switched.
+pub(crate) fn entry(tweak: &Tweak, state: State, elsewhere: bool, locked: bool) -> Entry {
+    Entry {
+        id: tweak.id,
+        error: None,
+        name: tweak.name.to_string(),
+        description: tweak.description.to_string(),
+        note: tweak.note.map(str::to_string),
+        group: tweak.group.to_string(),
+        risk: tweak.risk,
+        state,
+        needs_admin: tweak.needs_admin,
+        restart_pending: false,
+        started_as: state,
+        elsewhere,
+        locked,
+    }
 }
 
 /// Which optimizations the page lists, by risk. Only narrows the list; nothing is switched.
@@ -134,10 +149,26 @@ pub fn subtitle(entries: &[Entry]) -> String {
     format!("{on} of {} are on.", entries.len())
 }
 
+/// Asks Windows again whether it is activated, for the settings it locks without activation, so
+/// a page left open sees an activation made meanwhile. Nothing else about an entry changes.
+pub fn refresh_locks(entries: &mut [Entry]) {
+    let locks = |entry: &Entry| tweaks::find(entry.id).is_some_and(|t| t.needs_activation);
+    if !entries.iter().any(locks) {
+        return;
+    }
+    let activated = tweaks::activated();
+    for entry in entries.iter_mut().filter(|entry| locks(entry)) {
+        entry.locked = !activated;
+    }
+}
+
 /// Whether the switch can work: some settings are machine-wide and need administrator rights, and
 /// FusionPC needs its data folder to keep what a switch replaces.
 pub fn can_change(entry: &Entry, elevated: bool, can_keep_undo: bool) -> bool {
-    can_keep_undo && !entry.elsewhere && (elevated || !entry.needs_admin)
+    can_keep_undo
+        && !entry.elsewhere
+        && (!entry.locked || entry.state != State::Off)
+        && (elevated || !entry.needs_admin)
 }
 
 /// Whether the page should offer to restart FusionPC as administrator: only when that would unlock a
@@ -170,9 +201,8 @@ pub fn set(reg: &dyn Registry, undo_dir: &Path, entries: &mut [Entry], index: us
         .map(|error| format!("Could not change it: {error}"));
     // Said next to the switch, where the note under the name may be cut off.
     // Back where it started means Windows already shows it that way, so there is nothing to restart.
-    entry.restart_pending = entry.error.is_none()
-        && entry.state != entry.started_as
-        && needs_restart(entry.note.as_deref());
+    entry.restart_pending =
+        entry.error.is_none() && entry.state != entry.started_as && finish(entry.id).is_some();
 }
 
 /// The line under a name: what it does, what it costs, and whether it needs administrator rights.
@@ -182,6 +212,9 @@ pub fn detail(entry: &Entry) -> String {
     }
     if let Some(error) = &entry.error {
         return error.clone();
+    }
+    if entry.locked && entry.state == State::Off {
+        return tweaks::NEEDS_ACTIVATION.to_string();
     }
     // Why it is not recommended comes first, so a narrow row cannot cut it off.
     let mut line = match warning(entry) {
@@ -308,6 +341,7 @@ mod tests {
             restart_pending: false,
             started_as: State::Off,
             elsewhere: false,
+            locked: false,
         }
     }
 
@@ -378,16 +412,28 @@ mod tests {
     }
 
     #[test]
-    fn notes_that_mention_a_restart_or_a_sign_out_are_found() {
-        assert!(needs_restart(Some(
-            "Takes effect after Explorer restarts or you sign out."
-        )));
-        assert!(needs_restart(Some(
-            "Sign out and back in to see all of it."
-        )));
-        assert!(needs_restart(Some("Needs a driver. Restart to apply.")));
-        assert!(!needs_restart(Some("Uses more power.")));
-        assert!(!needs_restart(None));
+    fn what_a_change_needs_comes_from_the_catalog() {
+        assert_eq!(finish("gpu-scheduling"), Some(tweaks::Finish::Restart));
+        assert_eq!(finish("faster-menus"), Some(tweaks::Finish::SignOut));
+        assert_eq!(
+            finish("taskbar-last-active-click"),
+            Some(tweaks::Finish::SignOut)
+        );
+        assert_eq!(
+            finish("clipboard-history"),
+            None,
+            "its note mentions a restart, but it shows at once"
+        );
+        assert_eq!(
+            finish("quiet-edge-start"),
+            None,
+            "Edge, not Windows, restarts"
+        );
+        assert_eq!(
+            finish("edge-closes-fully"),
+            None,
+            "Edge, not Windows, restarts"
+        );
     }
 
     #[test]
@@ -479,10 +525,49 @@ mod tests {
         // Run as another account, a setting of the person's own is neither changed nor shown.
         let mine = Entry {
             elsewhere: true,
+            locked: false,
             ..entry(State::Off, None, false)
         };
         assert!(!can_change(&mine, true, true));
         assert!(detail(&mine).starts_with("Your own setting"));
+    }
+
+    #[test]
+    fn locks_are_asked_again_and_nothing_else_changes() {
+        let mut entries = vec![
+            Entry {
+                id: "dark-mode",
+                locked: true,
+                restart_pending: true,
+                ..entry(State::Off, None, false)
+            },
+            entry(State::On, None, false),
+        ];
+        // Activated meanwhile (tests say activated).
+        refresh_locks(&mut entries);
+        assert!(!entries[0].locked);
+        assert!(entries[0].restart_pending, "kept");
+        assert_eq!(entries[0].started_as, State::Off);
+        assert!(!entries[1].locked);
+    }
+
+    #[test]
+    fn a_setting_windows_locks_can_only_be_switched_off() {
+        let locked = Entry {
+            locked: true,
+            ..entry(State::Off, None, false)
+        };
+        assert!(!can_change(&locked, true, true));
+        assert_eq!(detail(&locked), tweaks::NEEDS_ACTIVATION);
+        let on = Entry {
+            state: State::On,
+            ..locked.clone()
+        };
+        assert!(
+            can_change(&on, true, true),
+            "switching off puts back what was there"
+        );
+        assert_ne!(detail(&on), tweaks::NEEDS_ACTIVATION);
     }
 
     fn entry(state: State, note: Option<&str>, needs_admin: bool) -> Entry {
@@ -499,6 +584,7 @@ mod tests {
             restart_pending: false,
             started_as: state,
             elsewhere: false,
+            locked: false,
         }
     }
 

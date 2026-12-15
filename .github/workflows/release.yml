@@ -177,6 +177,8 @@ jobs:
               --title "FusionPC $tag" --generate-notes \
               --notes-file .github/release-notes-header.md
           else
+            # A rebuild of an existing draft moves it to the commit it was built from.
+            gh release edit "$tag" --draft --target "$GITHUB_SHA"
             # A draft made before the header existed gets it once, above its notes as edited.
             # The header's own hidden marker says it is there: notes that only mention the
             # policy ("Docs: Code signing policy added") still get it.

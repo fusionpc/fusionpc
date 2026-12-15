@@ -15,7 +15,8 @@ change. Free and open source: no telemetry, no accounts, no ads, no paywalls.
   <img src="docs/images/overview.png" alt="The Overview: a health score, what is worth doing, and one Ignite button" width="820">
 </p>
 
-Windows 11 x64 (the command line also runs on Windows 10; Arm64 builds come once tried on Arm hardware).
+Windows 11 x64 and Arm64 (the command line also runs on Windows 10). The Arm64 builds have not been tried
+on Arm hardware yet.
 Early development.
 
 > **Use at your own risk.** FusionPC changes Windows settings and deletes files. It shows what it will do
@@ -32,10 +33,12 @@ Early development.
 - **Speed:** what starts with Windows, optimizations you switch on and off one by one, power plans, the
   taskbar and Start menu, and the right-click menu.
 - **Protect and repair:** Windows Security at a glance, with switches for what it can turn on; browser
-  extensions; drivers and their backup; restore points; and Windows' own repairs (system files, Windows
-  Update, network, clock).
-- **Applications:** a catalog of 140 programs installed through WinGet from their makers' own packages,
-  Windows features, program updates, and uninstalls that find what a program leaves behind.
+  extensions; drivers and their backup; restore points; Windows' own repairs (system files, Windows
+  Update, network, clock) and a WinGet repair; and Windows' own tools, from Device Manager to Sound, one
+  click away.
+- **Applications:** a catalog of 156 programs installed through WinGet from their makers' own packages,
+  with ready-made sets (Fresh PC, Work from home, Student, Gaming, Creative and more); Windows features;
+  program updates, one at a time or all at once; and uninstalls that find what a program leaves behind.
 - **Automatic care and Activity:** cleaning on a schedule, and a record of every change FusionPC makes.
 
 Every tool also works from the command line (`fusionpc-cli`), with `--dry-run` and `--json`.
@@ -87,14 +90,17 @@ Add `-Admin` to start it as administrator (`& ([scriptblock]::Create((irm <url>)
 `installer/launch.ps1`; FusionPC itself never runs PowerShell. To start a package built locally:
 `powershell -File installer/launch.ps1 -Zip dist/fusionpc-<version>-windows-x64.zip`.
 
-Every release has the MSI and the zip for x64 (and for Arm64 once it has been tried on Arm hardware), a checksum for every file and a build attestation
+Every release has the MSI and the zip for x64 and for Arm64, a checksum for every file and a build attestation
 (`docs/release.md` says how to check them).
 
 FusionPC needs nothing else installed: the app and the command line each stand alone.
 
-Releases are not signed yet (see the [code signing policy](#code-signing-policy)), so Windows SmartScreen
-says "Windows protected your PC" the first time FusionPC starts: choose **More info**, then **Run anyway**.
-FusionPC tells you when a new version exists; you install it from its release page.
+Releases are not signed yet (see the [code signing policy](#code-signing-policy)), so Windows SmartScreen says
+"Windows protected your PC" the first time FusionPC starts: choose **More info**, then **Run anyway**. On a PC
+with **Smart App Control** on (Windows Security, App & browser control), Windows blocks unsigned programs
+outright and offers no way to run them; FusionPC cannot run there until its releases are signed. Check a download against `SHA256SUMS.txt` or its
+build attestation (`docs/release.md`). FusionPC tells you when a new version exists; you install it from its
+release page.
 
 ## Code signing policy
 
@@ -113,13 +119,14 @@ not signed. Once they are, Windows shows **SignPath Foundation** as the publishe
 - **Approval:** every release is approved by hand before it is signed.
 - **Accounts:** every team member uses two-factor authentication on GitHub and on SignPath.
 - **Privacy:** this program will not transfer any information to other networked systems unless
-  specifically requested by the user or the person installing or operating it. The one thing it asks the
-  internet by itself, and only after you allow it, is whether a newer version exists. See
+  specifically requested by the user or the person installing or operating it. It asks the internet whether a
+  newer version exists only when you check for updates (About, or the Updates tab in Applications), or once a
+  day if you switch that on in About. See
   [`docs/privacy.md`](docs/privacy.md).
 
 ## Developing
 ```powershell
-cargo xtask ci          # format, clippy, tests, dependency policy, asset check (the gate before a commit)
+cargo xtask ci          # format, clippy, tests, layers, dependency policy, asset check (the gate before a commit)
 cargo xtask guide       # regenerate docs/guide.md and docs/tweaks.md
 cargo xtask cli-reference  # regenerate docs/cli.md from the real --help
 cargo xtask notices     # regenerate docs/dependencies.md and THIRD-PARTY-LICENSES.txt (shipped crates and licences)

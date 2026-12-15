@@ -175,7 +175,7 @@ pub fn review(
     let mut question = Question::new(format!("What {name} left behind"), lines, "Remove selected");
     question.warning = warning;
     question.notes = vec![
-        "Folders go to the Recycle Bin. Registry entries are backed up first (Registry page, Restore); extension entries can be put back on the Browser extensions page.".to_string(),
+        "Folders go to the Recycle Bin. Registry entries are backed up first (Registry page, Put back); extension entries can be put back on the Browser extensions page.".to_string(),
     ];
     if choices.is_empty() {
         // Nothing this window may remove: the dialog only says what is there.

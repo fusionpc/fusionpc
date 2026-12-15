@@ -85,6 +85,7 @@ Use the dark theme for Windows and apps.
 - **Id:** `dark-mode`
 - **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
+- **Needs an activated Windows:** yes, Windows locks this setting until it is activated
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` → `AppsUseLightTheme` = 0 (number)
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` → `SystemUsesLightTheme` = 0 (number)
@@ -177,6 +178,28 @@ Take OneDrive out of File Explorer's side pane. OneDrive keeps syncing and its f
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Classes\CLSID\{018D5C66-4533-4307-9B53-224DE2ED1FE6}` → `System.IsPinnedToNameSpaceTree` = 0 (number)
 
+### No OneDrive offers in File Explorer
+
+Stop File Explorer from showing notices from OneDrive and other sync apps at the top of its window, such as offers of more storage.
+
+- **Id:** `no-sync-ads-in-explorer`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Good to know:** Their icon in the notification area still says when something does not sync.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `ShowSyncProviderNotifications` = 0 (number)
+
+### No Microsoft 365 files in File Explorer Home
+
+Show only files from this PC in File Explorer's Home, not recent and recommended files from your Microsoft 365 or work account online.
+
+- **Id:** `no-office-files-in-explorer-home`
+- **Risk:** Safe
+- **Applies to:** Windows build 22000 and newer
+- **Good to know:** The same switch as Include account-based insights, recent, favorite, and recommended files in Folder Options.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer` → `ShowCloudFilesInQuickAccess` = 0 (number)
+
 ### Compact spacing in File Explorer
 
 Put less space between files and folders in File Explorer, so more fit on screen, as in Windows 10.
@@ -207,6 +230,37 @@ Show the desktop's folders in File Explorer's side pane too (Control Panel, Recy
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `NavPaneShowAllFolders` = 1 (number)
 
+### Drive letters before drive names
+
+File Explorer shows (C:) Local Disk instead of Local Disk (C:), so drives line up by letter.
+
+- **Id:** `drive-letters-first`
+- **Risk:** Cosmetic
+- **Applies to:** every supported version of Windows
+- **Good to know:** Shows in File Explorer windows opened after the change.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer` → `ShowDriveLettersFirst` = 4 (number)
+
+### Show empty drives
+
+Card readers and other drives with nothing in them show in This PC, so you can see the slot is there.
+
+- **Id:** `show-empty-drives`
+- **Risk:** Cosmetic
+- **Applies to:** every supported version of Windows
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `HideDrivesWithNoMedia` = 0 (number)
+
+### Reopen folder windows at sign-in
+
+The File Explorer windows you had open when you signed out or restarted open again when you sign in.
+
+- **Id:** `reopen-folders-at-sign-in`
+- **Risk:** Cosmetic
+- **Applies to:** every supported version of Windows
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `PersistBrowsers` = 1 (number)
+
 ## Taskbar
 
 ### End task from the taskbar
@@ -218,6 +272,17 @@ Add End task to the right-click menu of a taskbar button, to close a frozen app 
 - **Applies to:** Windows build 22631 and newer
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings` → `TaskbarEndTask` = 1 (number)
+
+### Taskbar opens the last window
+
+Clicking a taskbar button with several windows brings back the one you used last, instead of showing them all. Click again to go through the others; pointing at the button still shows them.
+
+- **Id:** `taskbar-last-active-click`
+- **Risk:** Cosmetic
+- **Applies to:** every supported version of Windows
+- **Good to know:** Takes effect after you sign out. Microsoft does not document this setting and Settings has no switch for it; it is the value File Explorer reads for this, and switching it off removes it.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `LastActiveClick` = 1 (number)
 
 ### Taskbar icons on the left
 
@@ -288,6 +353,7 @@ Colour the taskbar and Start with your accent colour.
 - **Id:** `accent-on-taskbar`
 - **Risk:** Cosmetic
 - **Applies to:** every supported version of Windows
+- **Needs an activated Windows:** yes, Windows locks this setting until it is activated
 - **Good to know:** Needs dark mode to show.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` → `ColorPrevalence` = 1 (number)
@@ -304,6 +370,17 @@ Remove the Widgets board (news, weather, stocks) and its button from the taskbar
 - **Registry values it sets:**
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Dsh` → `AllowNewsAndInterests` = 0 (number)
 
+### Battery percentage on the taskbar
+
+Show how full the battery is, in percent, beside the battery icon on the taskbar.
+
+- **Id:** `battery-percentage`
+- **Risk:** Cosmetic
+- **Applies to:** Windows build 26100 and newer
+- **Good to know:** Only on a PC with a battery, and only on Windows 11 versions that have the option.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `IsBatteryPercentageEnabled` = 1 (number)
+
 ### No badges on taskbar buttons
 
 Stop apps from putting counters and dots on their taskbar buttons (unread mail and the like).
@@ -313,6 +390,26 @@ Stop apps from putting counters and dots on their taskbar buttons (unread mail a
 - **Applies to:** every supported version of Windows
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `TaskbarBadges` = 0 (number)
+
+### No flashing taskbar buttons
+
+Apps that want your attention no longer make their taskbar button flash.
+
+- **Id:** `taskbar-no-flashing`
+- **Risk:** Cosmetic
+- **Applies to:** Windows build 22621 and newer
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `TaskbarFlashing` = 0 (number)
+
+### Smaller taskbar buttons
+
+Taskbar buttons are always shown smaller, so more of them fit.
+
+- **Id:** `taskbar-smaller-buttons`
+- **Risk:** Cosmetic
+- **Applies to:** Windows build 26200 and newer
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `IconSizePreference` = 0 (number)
 
 ### Taskbar on every display
 
@@ -462,6 +559,19 @@ Apps only work while you use them, which saves memory and battery.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications` → `GlobalUserDisabled` = 1 (number)
 
+### Edge closes fully
+
+Microsoft Edge stops when you close its last window, and does not start in the background when you sign in. Frees the memory it would keep.
+
+- **Id:** `edge-closes-fully`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** Edge opens a little slower the first time after sign-in. Restart Edge to see a change. Needs administrator rights, because Windows protects policy settings.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `StartupBoostEnabled` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `BackgroundModeEnabled` = 0 (number)
+
 ## Privacy
 
 ### No tips, suggestions and ads
@@ -561,15 +671,17 @@ Stop Windows from recording and uploading the apps and files you used (Timeline)
 
 ### Send the least diagnostic data
 
-Ask Windows to send only the required diagnostic data to Microsoft.
+Ask Windows to send only the required diagnostic data to Microsoft, stop recording how apps use parts of Windows, and stop feedback questions from Microsoft for everyone on this PC.
 
 - **Id:** `minimal-diagnostics`
 - **Risk:** Safe
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
-- **Good to know:** Needs administrator rights. Home and Pro editions still send the basic required level; this asks for the least Windows allows.
+- **Good to know:** Needs administrator rights. Home and Pro editions still send the basic required level; this asks for the least Windows allows. Microsoft documents the app usage and feedback parts for Pro, Education and Enterprise. Restart so every app stops recording.
 - **Registry values it sets:**
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\DataCollection` → `AllowTelemetry` = 0 (number)
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\DataCollection` → `DoNotShowFeedbackNotifications` = 1 (number)
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\AppCompat` → `AITEnable` = 0 (number)
 
 ### No online speech recognition
 
@@ -720,6 +832,155 @@ Stop Windows from installing promoted apps and games (Candy Crush and the like) 
 - **Good to know:** Windows honours this policy fully on Enterprise and Education; on Home and Pro it reduces the suggestions.
 - **Registry values it sets:**
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\CloudContent` → `DisableWindowsConsumerFeatures` = 1 (number)
+
+### No promoted apps installed for you
+
+Stop Windows from quietly installing promoted apps and games in your account, including the ones your PC's maker suggests.
+
+- **Id:** `no-promoted-apps-for-you`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Good to know:** Works without administrator rights and on every edition. Apps already installed stay; remove them on the Applications page.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager` → `SilentInstalledAppsEnabled` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager` → `PreInstalledAppsEnabled` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager` → `OemPreInstalledAppsEnabled` = 0 (number)
+
+### No account reminders in Start and Settings
+
+Stop Start and the Settings app from nudging you to sign in with a Microsoft account, back up or finish setting up.
+
+- **Id:** `no-account-notifications`
+- **Risk:** Safe
+- **Applies to:** Windows build 22621 and newer
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\SystemSettings\AccountNotifications` → `EnableAccountNotifications` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `Start_AccountNotifications` = 0 (number)
+
+### No Microsoft Store suggestions in search
+
+Stop Windows search from suggesting apps from the Microsoft Store for what you type.
+
+- **Id:** `no-store-suggestions-in-search`
+- **Risk:** Safe
+- **Applies to:** Windows build 26100 and newer
+- **Good to know:** The same switch as Microsoft Store under Show suggested search results in Settings, Privacy & security, Search.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\SearchSettings` → `IsStoreSuggestionsEnabled` = 0 (number)
+
+### No suggested apps when sharing
+
+Stop the Share window from suggesting apps you do not have, so it lists only the ones you can share to.
+
+- **Id:** `no-suggested-apps-in-share`
+- **Risk:** Safe
+- **Applies to:** Windows build 26100 and newer
+- **Good to know:** The same switch as Show me suggested apps in share experience in Settings, System, Share.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\CDP` → `EnablePromotionalAppsForShare` = 0 (number)
+
+### No cloud results in search
+
+Stop Windows search from showing files, mail and other content from your Microsoft account and your work or school account online.
+
+- **Id:** `no-cloud-results-in-search`
+- **Risk:** Safe
+- **Applies to:** Windows build 22000 and newer
+- **Good to know:** Files on this PC are still found.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\SearchSettings` → `IsMSACloudSearchEnabled` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\SearchSettings` → `IsAADCloudSearchEnabled` = 0 (number)
+
+### No search history on this PC
+
+Stop Windows search from keeping what you searched for on this PC to suggest it again.
+
+- **Id:** `no-search-history`
+- **Risk:** Safe
+- **Applies to:** Windows build 22000 and newer
+- **Good to know:** Searches already kept stay until you clear them in Settings, Privacy & security, Search.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\SearchSettings` → `IsDeviceSearchHistoryEnabled` = 0 (number)
+
+### No notifications on the lock screen
+
+Keep messages and other notifications off the lock screen, where anyone near the PC could read them.
+
+- **Id:** `no-notifications-on-lock-screen`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** Needs administrator rights, because Windows protects policy settings. Alarms and calls are left to each app.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications` → `NoToastApplicationNotificationOnLockScreen` = 1 (number)
+
+### No recent files in Start and jump lists
+
+Stop Windows from keeping a list of the files you opened for Start, jump lists and File Explorer.
+
+- **Id:** `no-recent-items`
+- **Risk:** Moderate
+- **Applies to:** every supported version of Windows
+- **Good to know:** Right-clicking a taskbar button no longer lists the files you opened recently with that app.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `Start_TrackDocs` = 0 (number)
+
+### No typing insights
+
+Stop Windows from keeping statistics on your typing, such as how many words it corrected or suggested.
+
+- **Id:** `no-typing-insights`
+- **Risk:** Safe
+- **Applies to:** Windows build 22000 and newer
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Input\Settings` → `InsightsEnabled` = 0 (number)
+
+### Apps do not listen for a wake word
+
+Stop voice assistants such as Copilot from listening for their wake word ("Hey Copilot").
+
+- **Id:** `no-voice-activation`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Good to know:** You can still start them with a click or a key.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Speech_OneCore\Settings\VoiceActivation\UserPreferenceForAllApps` → `AgentActivationEnabled` = 0 (number)
+
+### No error reports to Microsoft
+
+Stop Windows from sending reports about programs that crash or stop responding to Microsoft.
+
+- **Id:** `no-error-reporting`
+- **Risk:** Moderate
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** Needs administrator rights, because Windows protects policy settings. Microsoft uses the reports to find and fix crashes, and some solutions are offered only through them.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\Windows Error Reporting` → `Disabled` = 1 (number)
+
+### No Remote Assistance invitations
+
+Stop this PC from accepting Windows Remote Assistance, where someone you invite can see and control your screen.
+
+- **Id:** `no-remote-assistance`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** Needs administrator rights, because Windows protects policy settings. Remote Desktop has its own switch on the Security page.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services` → `fAllowToGetHelp` = 0 (number)
+
+### OneDrive does not take over your folders
+
+Stop OneDrive from offering to move your Desktop, Documents and Pictures into OneDrive.
+
+- **Id:** `no-onedrive-folder-backup`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** Needs administrator rights, because Windows protects policy settings. Folders OneDrive already backs up stay there, and while this is on OneDrive cannot change its backup: to stop backing them up, switch this off first, then use Sync and backup in OneDrive's settings.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\OneDrive` → `KFMBlockOptIn` = 1 (number)
 
 ### No suggested websites in Start
 
@@ -919,6 +1180,62 @@ Skip Microsoft Edge's first-run welcome screens and hide Microsoft Rewards offer
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `HideFirstRunExperience` = 1 (number)
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `ShowMicrosoftRewards` = 0 (number)
 
+### Brave without Rewards, Wallet, VPN or Leo
+
+Turn off Brave's Rewards, crypto Wallet, VPN, Leo AI, News and Talk, and the usage reports it sends to Brave.
+
+- **Id:** `quiet-brave`
+- **Risk:** Moderate
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** Anyone using Brave Wallet, Brave VPN or Leo loses them while this is on; switching it off brings them back. Brave's private windows with Tor stay. Restart Brave to see a change. Needs administrator rights, because Windows protects policy settings.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Policies\BraveSoftware\Brave` → `BraveRewardsDisabled` = 1 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\BraveSoftware\Brave` → `BraveWalletDisabled` = 1 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\BraveSoftware\Brave` → `BraveVPNDisabled` = 1 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\BraveSoftware\Brave` → `BraveAIChatEnabled` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\BraveSoftware\Brave` → `BraveNewsDisabled` = 1 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\BraveSoftware\Brave` → `BraveTalkDisabled` = 1 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\BraveSoftware\Brave` → `BraveStatsPingEnabled` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\BraveSoftware\Brave` → `BraveP3AEnabled` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\BraveSoftware\Brave` → `MetricsReportingEnabled` = 0 (number)
+
+### Keep the classic Outlook
+
+Stop Microsoft from switching classic Outlook to the new Outlook by itself, and hide the Try the new Outlook switch.
+
+- **Id:** `keep-classic-outlook`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** For Outlook from Microsoft 365 or Office. Restart Outlook to see a change. Needs administrator rights, because Windows protects policy settings.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Office\16.0\Outlook\Options\General` → `DoNewOutlookAutoMigration` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Office\16.0\Outlook\Preferences` → `NewOutlookMigrationUserSetting` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Microsoft\Office\16.0\Outlook\Options\General` → `HideNewOutlookToggle` = 1 (number)
+
+### Clipboard history
+
+Windows keeps the last things you copied: press Windows key + V to paste one of them.
+
+- **Id:** `clipboard-history`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Good to know:** The history is emptied when you restart the PC or clear it, except items you pinned, which stay until you delete them. With sync across devices switched on in Clipboard settings, what you copy is also sent to your other devices. Passwords copied from a password manager can be kept too.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Clipboard` → `EnableClipboardHistory` = 1 (number)
+
+### Windows does not change my default printer
+
+The printer you chose as default stays the default. Windows no longer switches it to the last printer you used.
+
+- **Id:** `keep-my-default-printer`
+- **Risk:** Moderate
+- **Applies to:** every supported version of Windows
+- **Good to know:** Windows no longer picks the printer for you when you move between places, such as home and office: choose the default yourself in Printers & scanners.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\Windows` → `LegacyDefaultPrinterMode` = 1 (number)
+
 ## Gaming
 
 ### Game Mode on
@@ -957,6 +1274,17 @@ Move the pointer the same distance however fast the mouse moves ("Enhance pointe
   - `HKEY_CURRENT_USER\Control Panel\Mouse` → `MouseThreshold1` = "0" (text)
   - `HKEY_CURRENT_USER\Control Panel\Mouse` → `MouseThreshold2` = "0" (text)
 
+### Controller button does not open Game Bar
+
+Pressing the Xbox button on a controller no longer opens Game Bar, so it does not pop up over a game or another app.
+
+- **Id:** `no-game-bar-on-controller-button`
+- **Risk:** Moderate
+- **Applies to:** every supported version of Windows
+- **Good to know:** Windows key + G still opens Game Bar.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Microsoft\GameBar` → `UseNexusForGameBarEnabled` = 0 (number)
+
 ## Notifications
 
 ### No Get even more out of Windows screens
@@ -979,9 +1307,47 @@ Stop Recall from taking and keeping pictures of your screen to search later.
 - **Risk:** Moderate
 - **Applies to:** Windows build 26100 and newer
 - **Needs administrator rights:** yes
-- **Good to know:** Recall is only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. Snapshots already saved stay until you delete them in Settings > Privacy & security > Recall & snapshots.
+- **Good to know:** Recall is only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. Windows deletes the snapshots already saved when this is switched on, and switching it off does not bring them back. It is set only for you, so other accounts' snapshots are left alone.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Windows\WindowsAI` → `DisableAIDataAnalysis` = 1 (number)
+
+### No AI model downloaded by Edge
+
+Stop Microsoft Edge from downloading its AI model, which takes several gigabytes, and delete the one already downloaded. Websites can no longer use Edge's built-in AI to write or summarize, and Edge's history search finds exact words only.
+
+- **Id:** `no-edge-ai-model`
+- **Risk:** Moderate
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** The model is stopped for every profile. Microsoft says the website AI and history search settings are ignored in a profile signed in with a personal Microsoft account. Needs administrator rights, because Windows protects policy settings. Restart Edge to see a change.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge` → `GenAILocalFoundationalModelSettings` = 1 (number)
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge` → `EdgeHistoryAISearchEnabled` = 0 (number)
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge` → `BuiltInAIAPIsEnabled` = 0 (number)
+
+### No AI-made themes in Edge
+
+Take away Microsoft Edge's option to make a browser theme with AI. Themes you already use and Edge's other themes stay.
+
+- **Id:** `no-ai-themes-in-edge`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** Microsoft says Edge ignores this setting in a profile signed in with a personal Microsoft account; it works in other profiles. Needs administrator rights, because Windows protects policy settings. Restart Edge to see a change.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge` → `AIGenThemesEnabled` = 0 (number)
+
+### Remove Recall
+
+Remove Recall from this PC for everyone, so it cannot be switched on. Its saved snapshots are deleted.
+
+- **Id:** `remove-recall`
+- **Risk:** Moderate
+- **Applies to:** Windows build 26100 and newer
+- **Needs administrator rights:** yes
+- **Good to know:** Recall is only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. Takes effect after a restart. Switching this off allows Recall again, but Windows may need to install it again from Settings, System, Optional features.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsAI` → `AllowRecallEnablement` = 0 (number)
 
 ### Turn off Click to Do
 
@@ -991,9 +1357,10 @@ Stop Click to Do from looking at what is on your screen to suggest actions.
 - **Risk:** Moderate
 - **Applies to:** Windows build 26100 and newer
 - **Needs administrator rights:** yes
-- **Good to know:** Only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings.
+- **Good to know:** Only on Copilot+ PCs; elsewhere this changes nothing. Needs administrator rights, because Windows protects policy settings. It is set for you and for the whole PC, so other accounts on it get it too.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Windows\WindowsAI` → `DisableClickToDo` = 1 (number)
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsAI` → `DisableClickToDo` = 1 (number)
 
 ### Turn off Copilot in Windows
 
@@ -1018,18 +1385,19 @@ Remove the Copilot button from the taskbar.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `ShowCopilotButton` = 0 (number)
 
-### Turn off Copilot in Edge
+### Copilot in Edge stops reading your pages
 
-Hide Copilot in Microsoft Edge and stop it from reading the page you are on.
+Copilot in Microsoft Edge can no longer read the page you are on, also with a work or school account, and Edge's sidebar is hidden.
 
 - **Id:** `no-copilot-in-edge`
 - **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
-- **Good to know:** This hides Edge's whole sidebar, which holds Copilot. Restart Edge to see a change. Needs administrator rights, because Windows protects policy settings.
+- **Good to know:** Edge still shows its Copilot button: Windows offers no setting to hide it for a personal account, but Edge's own settings can (search them for Copilot). Microsoft says Edge ignores this setting in a profile signed in with a personal Microsoft account; it works in other profiles. Restart Edge to see a change. Needs administrator rights, because Windows protects policy settings.
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `HubsSidebarEnabled` = 0 (number)
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `CopilotPageContext` = 0 (number)
+  - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `EdgeEntraCopilotPageContext` = 0 (number)
 
 ### Turn off AI in Paint
 
@@ -1092,9 +1460,34 @@ Windows waits for you to restart after installing updates instead of restarting 
 - **Risk:** Moderate
 - **Applies to:** every supported version of Windows
 - **Needs administrator rights:** yes
-- **Good to know:** Restart now and then so updates can finish.
+- **Good to know:** For everyone on this PC. Needs administrator rights. Windows only waits like this when it installs updates on a schedule, so this also sets that schedule: updates download and install on their own, at 3 AM every day by default, and Windows Update's settings say some settings are managed by your organization. Switching it off puts back the schedule that was there before; a schedule FusionPC did not set stays. Restart now and then so updates can finish.
 - **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU` → `AUOptions` = 4 (number)
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU` → `NoAutoRebootWithLoggedOnUsers` = 1 (number)
+
+### Tell me when a restart is needed
+
+Windows shows a notice when an update needs a restart to finish, so a restart never comes as a surprise.
+
+- **Id:** `restart-notice`
+- **Risk:** Safe
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** For everyone on this PC. Needs administrator rights. The same switch as Notify me when a restart is required in Windows Update's advanced options.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings` → `RestartNotificationsAllowed2` = 1 (number)
+
+### No drivers from Windows Update
+
+Windows Update stops sending drivers with its regular updates, so a driver you installed from your PC's or graphics card's maker is not replaced by an older or generic one.
+
+- **Id:** `no-drivers-from-windows-update`
+- **Risk:** Moderate
+- **Applies to:** every supported version of Windows
+- **Needs administrator rights:** yes
+- **Good to know:** For everyone on this PC. Needs administrator rights, because Windows protects policy settings. Drivers that come inside a big Windows update or a security fix still install. Get drivers from the maker's website or app instead, and switch this off if a new device does not work.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate` → `ExcludeWUDriversInQualityUpdate` = 1 (number)
 
 ### Stop automatic updates
 
@@ -1117,7 +1510,7 @@ A preset is only a named list of the optimizations above, previewed before it is
 Fewer tips, suggestions, ads and prompts. Nothing is turned off that you would miss.
 
 - **Id:** `quieter-windows`
-- **Contains:** No tips, suggestions and ads; Turn off the advertising ID; Search only your PC from Start; No tailored experiences; No feedback prompts; No Get even more out of Windows screens
+- **Contains:** No tips, suggestions and ads; Turn off the advertising ID; Search only your PC from Start; No tailored experiences; No feedback prompts; No Get even more out of Windows screens; No promoted apps installed for you; No account reminders in Start and Settings; No Microsoft Store suggestions in search; No suggested apps when sharing; No OneDrive offers in File Explorer; No flashing taskbar buttons
 
 ### Faster desktop
 
@@ -1131,19 +1524,26 @@ Snappier menus, windows and shutdown, with fewer effects and no background game 
 Less tracking and fewer diagnostics sent to Microsoft, plus no web results in Start. Six of these need administrator rights.
 
 - **Id:** `privacy-first`
-- **Contains:** Turn off the advertising ID; No tailored experiences; No feedback prompts; Do not track the apps you open; Hide your language list from websites; Search only your PC from Start; No tips, suggestions and ads; No activity history; Send the least diagnostic data; No online speech recognition; No inking and typing personalization; Turn off Steps Recorder; No sharing of updates with other PCs; Turn off settings sync; Block account, calendar, contacts and messages for apps
+- **Contains:** Turn off the advertising ID; No tailored experiences; No feedback prompts; Do not track the apps you open; Hide your language list from websites; Search only your PC from Start; No tips, suggestions and ads; No activity history; Send the least diagnostic data; No online speech recognition; No inking and typing personalization; Turn off Steps Recorder; No sharing of updates with other PCs; Turn off settings sync; Block account, calendar, contacts and messages for apps; No cloud results in search; No search history on this PC; No typing insights; Apps do not listen for a wake word
 
 ### Tidy Explorer
 
-File extensions shown, Explorer opens to This PC with the full path in the title, and no recent-files lists.
+File extensions shown, Explorer opens to This PC with the full path in the title, drive letters first, empty drives shown, and no recent-files lists.
 
 - **Id:** `tidy-explorer`
-- **Contains:** Show file extensions; Open File Explorer to This PC; Show the full path in the title bar; Do not show recent and frequent files
+- **Contains:** Show file extensions; Open File Explorer to This PC; Show the full path in the title bar; Do not show recent and frequent files; Drive letters before drive names; Show empty drives
 
 ### No AI
 
-Recall, Click to Do, Copilot (in Windows and Edge), and the AI in Paint and Notepad, all off.
+Recall, Click to Do, Copilot in Windows, Copilot reading pages in Edge, Edge's AI-made themes, and the AI in Paint and Notepad, all off. Edge ignores its two in a profile signed in with a personal Microsoft account.
 
 - **Id:** `no-ai`
-- **Contains:** Recall does not save snapshots; Turn off Click to Do; Turn off Copilot in Windows; Hide the Copilot button; Turn off Copilot in Edge; Turn off AI in Paint; Turn off AI in Notepad
+- **Contains:** Recall does not save snapshots; Turn off Click to Do; Turn off Copilot in Windows; Hide the Copilot button; Copilot in Edge stops reading your pages; No AI-made themes in Edge; Turn off AI in Paint; Turn off AI in Notepad
+
+### Gaming
+
+Game Mode and hardware-accelerated GPU scheduling on, no background game recording, and the controller's Xbox button does not open Game Bar.
+
+- **Id:** `gaming`
+- **Contains:** Game Mode on; Hardware-accelerated GPU scheduling; Turn off background game recording; Controller button does not open Game Bar
 
