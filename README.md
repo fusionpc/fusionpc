@@ -95,12 +95,34 @@ Every release has the MSI and the zip for x64 and for Arm64, a checksum for ever
 
 FusionPC needs nothing else installed: the app and the command line each stand alone.
 
-Releases are not signed yet, so Windows SmartScreen says "Windows protected your PC" the first time
-FusionPC starts: choose **More info**, then **Run anyway**. On a PC with **Smart App Control** on (Windows
-Security, App & browser control), Windows blocks unsigned programs outright and offers no way to run them;
-FusionPC cannot run there until its releases are signed. Check a download against `SHA256SUMS.txt` or its
+Releases are not signed yet (see the [code signing policy](#code-signing-policy)), so Windows SmartScreen says
+"Windows protected your PC" the first time FusionPC starts: choose **More info**, then **Run anyway**. On a PC
+with **Smart App Control** on (Windows Security, App & browser control), Windows blocks unsigned programs
+outright and offers no way to run them; FusionPC cannot run there until its releases are signed. Check a download against `SHA256SUMS.txt` or its
 build attestation (`docs/release.md`). FusionPC tells you when a new version exists; you install it from its
 release page.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org). FusionPC has applied for it; until it is in place, releases are
+not signed. Once they are, Windows shows **SignPath Foundation** as the publisher.
+
+- **What is signed:** only files built by this repository's [release workflow](.github/workflows/release.yml)
+  from its public source, on GitHub Actions: `fusionpc.exe`, `fusionpc-cli.exe` and the MSI. Nothing built on a
+  person's computer is signed.
+- **Team roles:**
+  - Committers and reviewers: [fusion-pc-dev](https://github.com/fusion-pc-dev)
+  - Approvers: [fusion-pc-dev](https://github.com/fusion-pc-dev)
+- **Reviews:** every change reaches `main` through a pull request that must pass CI, automated review and
+  static analysis; a change from anyone outside the team is reviewed by a team member before it is merged.
+- **Approval:** every release is approved by hand before it is signed.
+- **Accounts:** every team member uses two-factor authentication on GitHub and on SignPath.
+- **Privacy:** this program will not transfer any information to other networked systems unless
+  specifically requested by the user or the person installing or operating it. It asks the internet whether a
+  newer version exists only when you check for updates (About, or the Updates tab in Applications), or once a
+  day if you switch that on in About. See
+  [`docs/privacy.md`](docs/privacy.md).
 
 ## Developing
 ```powershell
