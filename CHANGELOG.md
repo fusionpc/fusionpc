@@ -5,6 +5,11 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ## Unreleased
 
+### Fixed
+
+- **FusionPC's icon on the taskbar when it runs as administrator.** The taskbar showed a blank window icon
+  instead of FusionPC's, because Windows keeps the taskbar from asking an administrator window for its icon.
+
 ## 0.3.0 (2026-12-14)
 
 ### New
