@@ -507,6 +507,17 @@ pub fn cleanable_size(found: &[Found], elevated: bool) -> u64 {
         .sum()
 }
 
+/// Whether a clean with these rights (`elevated`) would remove something inside one of `guarded`
+/// (the folders Controlled folder access guards, [`crate::files::controlled_folders`]): only then
+/// can it stop the clean partway, so only then is it worth a word.
+pub fn cleans_inside(found: &[Found], elevated: bool, guarded: &[PathBuf]) -> bool {
+    found
+        .iter()
+        .filter(|row| row.selected && row.can_clean(elevated))
+        .flat_map(|row| &row.paths)
+        .any(|(path, _)| crate::files::inside_any(path, guarded))
+}
+
 /// The rows as a clean with these rights (`elevated`) would take them: the selected ones that need
 /// administrator rights are left out, so nothing is tried that can only fail.
 pub fn cleanable(found: &[Found], elevated: bool) -> Vec<Found> {
@@ -1410,6 +1421,42 @@ mod tests {
             rows,
             "as administrator nothing changes"
         );
+    }
+
+    #[test]
+    fn only_a_clean_inside_a_guarded_folder_is_one_controlled_folder_access_can_stop() {
+        let guarded = [PathBuf::from(r"C:\Users\Ana\Desktop")];
+        let temp = row(
+            "temp",
+            "Temp",
+            true,
+            Risk::Safe,
+            &[(r"C:\Users\Ana\AppData\Local\Temp\a.tmp", 1)],
+        );
+        let mut desk = row(
+            "desk",
+            "Desktop shortcuts",
+            false,
+            Risk::Low,
+            &[(r"C:\Users\Ana\Desktop\old.lnk", 1)],
+        );
+        assert!(
+            !cleans_inside(&[temp.clone(), desk.clone()], false, &guarded),
+            "not selected"
+        );
+        desk.selected = true;
+        assert!(cleans_inside(
+            &[temp.clone(), desk.clone()],
+            false,
+            &guarded
+        ));
+        desk.needs_admin = true;
+        assert!(
+            !cleans_inside(&[temp.clone(), desk.clone()], false, &guarded),
+            "left out without the rights"
+        );
+        assert!(cleans_inside(&[temp.clone(), desk], true, &guarded));
+        assert!(!cleans_inside(&[temp], true, &[]), "nothing guarded");
     }
 
     fn row(id: &str, name: &str, selected: bool, risk: Risk, paths: &[(&str, u64)]) -> Found {
