@@ -7,7 +7,7 @@
 //! does not name is left as it is (Windows defaults, in [`crate::bundles`], switches everything
 //! off). Nothing changes until the review has been shown and confirmed.
 
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -122,14 +122,26 @@ pub fn read(path: &Path) -> Result<SettingsFile, String> {
     parse(&bytes)
 }
 
-/// Writes the file in one step (a temporary file, then renamed over the real one), so a crash
-/// never leaves half a file.
-pub fn write(path: &Path, file: &SettingsFile) -> io::Result<()> {
-    let text = serde_json::to_string_pretty(file).map_err(io::Error::other)?;
+/// Writes the file. `replace` (the person agreed to replace what is there): written in one step,
+/// a new temporary file renamed over it, so a crash never leaves half a file. Otherwise the file
+/// is made new, and one that appeared meanwhile is never replaced.
+pub fn write(path: &Path, file: &SettingsFile, replace: bool) -> io::Result<()> {
+    let text = serde_json::to_string_pretty(file).map_err(io::Error::other)? + "\n";
+    let create = |at: &Path| {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(at)?
+            .write_all(text.as_bytes())
+    };
+    if !replace {
+        return create(path);
+    }
+    // A name no other file has: an existing one is never written over by mistake.
     let mut temp = path.as_os_str().to_owned();
-    temp.push(".tmp");
+    temp.push(format!(".{}.tmp", std::process::id()));
     let temp = std::path::PathBuf::from(temp);
-    std::fs::write(&temp, text + "\n")?;
+    create(&temp)?;
     std::fs::rename(&temp, path)
 }
 
@@ -196,6 +208,7 @@ pub fn review(
     let mut review = Review::default();
     let mut seen = std::collections::HashSet::new();
     let mut to_switch = Vec::new();
+    let machine_only = crate::elevation::current().machine_only();
     for id in &file.optimizations {
         if !seen.insert(id.as_str()) {
             continue;
@@ -204,8 +217,17 @@ pub fn review(
             review.unknown.push(shown(id));
             continue;
         };
+        // Run as another account, a setting of the person's own is that account's: whether it is
+        // on there says nothing, and the plan leaves it alone with the reason.
+        let elsewhere = machine_only
+            && tweak
+                .changes
+                .iter()
+                .any(|c| c.hive == crate::registry::Hive::CurrentUser);
         if !tweak.fits(build) {
             review.other_windows.push(tweak.name);
+        } else if elsewhere {
+            to_switch.push(tweak);
         } else if tweaks::state(reg, tweak) == State::On {
             review.already_on.push(tweak.name);
         } else {
@@ -296,12 +318,27 @@ mod tests {
         let dir = scratch("round-trip");
         let path = dir.join("mine.fusionpc.json");
         let file = file_of(&["taskbar-no-badges", "no-sign-in-blur"]);
-        write(&path, &file).expect("written");
+        write(&path, &file, false).expect("written");
+        assert_eq!(read(&path), Ok(file.clone()));
+        // Not asked to replace it: what is there stays.
+        let other = file_of(&["hide-task-view"]);
+        let refused = write(&path, &other, false).expect_err("already there");
+        assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(read(&path), Ok(file));
-        assert!(
-            !dir.join("mine.fusionpc.json.tmp").exists(),
-            "no temporary file left behind"
+        // Asked to: replaced in one step, and a file with the old temporary name is untouched.
+        let bystander = dir.join("mine.fusionpc.json.tmp");
+        std::fs::write(&bystander, "someone else's").expect("written");
+        write(&path, &other, true).expect("replaced");
+        assert_eq!(read(&path), Ok(other));
+        assert_eq!(
+            std::fs::read_to_string(&bystander).expect("kept"),
+            "someone else's"
         );
+        let names: Vec<String> = std::fs::read_dir(&dir)
+            .expect("listed")
+            .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
+            .collect();
+        assert_eq!(names.len(), 2, "no temporary file left behind: {names:?}");
     }
 
     #[test]

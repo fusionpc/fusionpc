@@ -1839,12 +1839,15 @@ pub fn tweaks(command: &TweakCommand) -> Result<(), String> {
                     &format!("{} is already there. Replace it?", file.display()),
                 )?;
             }
-            let states = tweaks::available(build)
-                .into_iter()
-                .map(|tweak| (tweak.id, tweaks::state(&reg, tweak)));
+            // As the page reads them: run as another account, the person's own settings are not
+            // that account's, so they are not saved as if they were.
+            let entries = fusionpc_core::optimizations::read();
+            let states = fusionpc_core::optimizations::states(&entries);
             let today = fusionpc_core::dates::Date::local(std::time::SystemTime::now());
-            let (saved, partly) = settings_file::current(states, build, today);
-            settings_file::write(file, &saved)
+            let (saved, partly) = settings_file::current(states.into_iter(), build, today);
+            // Replaced only when asked; a file that appears meanwhile is left alone.
+            let replace = file.exists();
+            settings_file::write(file, &saved, replace)
                 .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
             println!(
                 "Saved {} that are on to {}.",

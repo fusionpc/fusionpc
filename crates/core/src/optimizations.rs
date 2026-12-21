@@ -255,6 +255,22 @@ pub fn updates_stopped(entries: &[Entry]) -> Option<bool> {
         .map(|e| e.state == State::On)
 }
 
+/// The list read again after several settings changed at once (a bundle, a settings file): each
+/// keeps how it was when FusionPC opened, so one switched and not yet shown still says it waits
+/// for a sign-out or restart, and one back where it started no longer does.
+pub fn carry_over(old: &[Entry], fresh: Vec<Entry>) -> Vec<Entry> {
+    fresh
+        .into_iter()
+        .map(|mut entry| {
+            if let Some(before) = old.iter().find(|o| o.id == entry.id) {
+                entry.started_as = before.started_as;
+            }
+            entry.restart_pending = entry.state != entry.started_as && finish(entry.id).is_some();
+            entry
+        })
+        .collect()
+}
+
 /// The id and state of every optimization on the page, which is what the bundles count from.
 pub fn states(entries: &[Entry]) -> Vec<(&'static str, State)> {
     entries
@@ -530,6 +546,38 @@ mod tests {
         };
         assert!(!can_change(&mine, true, true));
         assert!(detail(&mine).starts_with("Your own setting"));
+    }
+
+    #[test]
+    fn a_list_read_again_keeps_what_each_setting_started_as() {
+        // classic-context-menu only shows after a sign-out; taskbar-no-badges at once.
+        let started = |id, state| Entry {
+            id,
+            ..entry(state, None, false)
+        };
+        let old = vec![
+            started("classic-context-menu", State::Off),
+            started("taskbar-no-badges", State::Off),
+        ];
+        let now = |id, state| Entry {
+            id,
+            started_as: state,
+            ..entry(state, None, false)
+        };
+        let fresh = vec![
+            now("classic-context-menu", State::On),
+            now("taskbar-no-badges", State::On),
+        ];
+        let list = carry_over(&old, fresh);
+        assert_eq!(list[0].started_as, State::Off);
+        assert!(
+            list[0].restart_pending,
+            "switched on, shows after a sign-out"
+        );
+        assert!(!list[1].restart_pending, "shows at once");
+        // Switched back to how it started: nothing waits any more.
+        let back = carry_over(&list, vec![now("classic-context-menu", State::Off)]);
+        assert!(!back[0].restart_pending);
     }
 
     #[test]

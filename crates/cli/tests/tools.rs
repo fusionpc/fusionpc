@@ -818,9 +818,18 @@ fn tweaks_save_writes_a_settings_file_and_load_reviews_it_before_changing_anythi
     });
     let every = sb.write("every.fusionpc.json", every.to_string().as_bytes());
     let out = sb.sandboxed(&["tweaks", "load", &arg(&every)]);
-    assert_eq!(code(&out), 1, "{}", text(&out));
-    assert!(text(&out).contains("Will switch on ("), "{}", text(&out));
-    assert!(errors(&out).contains("refusing"), "{}", errors(&out));
+    if text(&out).contains("Will switch on (") {
+        assert_eq!(code(&out), 1, "{}", text(&out));
+        assert!(errors(&out).contains("refusing"), "{}", errors(&out));
+    } else {
+        // A PC with every one it can switch already on: nothing to ask.
+        assert_eq!(code(&out), 0, "{}", errors(&out));
+        assert!(
+            text(&out).contains("Nothing to switch on."),
+            "{}",
+            text(&out)
+        );
+    }
     assert!(!sb.dir.join("appdata").exists(), "no undo file was written");
 }
 

@@ -122,8 +122,9 @@ impl OptimizationsPage {
             };
             let outcome = settings_file::load(&review, &SystemRegistry, &dir);
             self.note = Some(settings_file::summary(&outcome));
-            self.entries = Some(optimizations::read());
-            return outcome.changed > 0;
+            self.read_again();
+            // A failed one can still have changed a value halfway: the Overview counts again.
+            return outcome.changed > 0 || !outcome.failed.is_empty();
         }
         let Some(prompt) = self.prompt.take() else {
             return false;
@@ -136,8 +137,17 @@ impl OptimizationsPage {
         };
         let outcome = bundles::run(&prompt.plan, prompt.action, &SystemRegistry, &dir);
         self.note = Some(bundles::summary(bundle, &outcome));
-        self.entries = Some(optimizations::read());
-        outcome.changed > 0
+        self.read_again();
+        outcome.changed > 0 || !outcome.failed.is_empty()
+    }
+
+    /// Reads every setting again after several changed at once, keeping what each started as.
+    fn read_again(&mut self) {
+        let fresh = optimizations::read();
+        self.entries = Some(match &self.entries {
+            Some(old) => optimizations::carry_over(old, fresh),
+            None => fresh,
+        });
     }
 
     /// The bundles: each with how much of it is on and the buttons that do something.
@@ -153,7 +163,11 @@ impl OptimizationsPage {
         // The picker answers on a later frame; what it chose is said where a bundle's result is.
         let mut load_asked = None;
         match self.picker.chosen() {
-            Some(Ok(path)) if self.saving => self.note = Some(save_file(&path, states)),
+            Some(Ok(path)) if self.saving => {
+                // Read now, not the page's list: a setting may have changed since it was read.
+                let now = optimizations::states(&optimizations::read());
+                self.note = Some(save_file(&path, &now));
+            }
             Some(Ok(path)) => match settings_file::read(&path) {
                 Ok(file) => {
                     let build = fusionpc_core::system::read_here().build;
@@ -497,11 +511,9 @@ fn save_file(path: &std::path::Path, states: &[(&'static str, State)]) -> String
     let today = fusionpc_core::dates::Date::local(std::time::SystemTime::now());
     let build = fusionpc_core::system::read_here().build;
     let (file, partly) = settings_file::current(states.iter().copied(), build, today);
-    let name = path.file_name().map_or_else(
-        || path.display().to_string(),
-        |n| n.to_string_lossy().into_owned(),
-    );
-    match settings_file::write(path, &file) {
+    let name = shown_name(path);
+    // Windows' save picker already asked before replacing a file that was there.
+    match settings_file::write(path, &file, true) {
         Ok(()) => {
             let count = file.optimizations.len();
             let mut said = format!(
@@ -522,6 +534,24 @@ fn save_file(path: &std::path::Path, states: &[(&'static str, State)]) -> String
     }
 }
 
+/// A file's name as the note says it: long ones shortened in the middle, so the note stays the
+/// one line the page keeps for it.
+fn shown_name(path: &std::path::Path) -> String {
+    const LONGEST: usize = 40;
+    let name = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    let chars: Vec<char> = name.chars().collect();
+    if chars.len() <= LONGEST {
+        return name;
+    }
+    let half = (LONGEST - 1) / 2;
+    let head: String = chars.iter().take(half).collect();
+    let tail: String = chars.iter().skip(chars.len() - half).collect();
+    format!("{head}…{tail}")
+}
+
 /// The question before a settings file switches settings on; with nothing to switch on it only
 /// says why.
 fn load_question(review: &Review) -> Question {
@@ -539,6 +569,8 @@ fn load_question(review: &Review) -> Question {
         yes: review
             .changes_anything()
             .then(|| "Switch on".to_string()),
+        // It writes to the registry: Cancel is the default button.
+        final_step: true,
         ..Question::default()
     }
 }
@@ -732,6 +764,39 @@ mod tests {
                 .notes
                 .iter()
                 .any(|n| n.starts_with("Nothing is switched off."))
+        );
+        assert!(
+            asked.final_step,
+            "it writes to the registry: Cancel is the default"
+        );
+    }
+
+    #[test]
+    fn saving_writes_what_is_on_and_says_so_in_one_short_line() {
+        let dir = std::env::temp_dir().join(format!("fusionpc-app-save-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("scratch folder");
+        let path = dir.join("mine.fusionpc.json");
+        let states = [
+            ("taskbar-no-badges", State::On),
+            ("no-sign-in-blur", State::Partly),
+            ("hide-task-view", State::On),
+        ];
+        assert_eq!(
+            save_file(&path, &states),
+            "Settings file: saved 2 optimizations that are on to mine.fusionpc.json. Left out 1 only partly on."
+        );
+        let saved = settings_file::read(&path).expect("read back");
+        assert_eq!(saved.optimizations, ["taskbar-no-badges", "hide-task-view"]);
+        let one = save_file(&path, &states[..1]);
+        assert!(one.contains("saved 1 optimization that is on"), "{one}");
+        let missing = save_file(&dir.join("no-such-folder").join("x.fusionpc.json"), &states);
+        assert!(missing.contains("could not be written"), "{missing}");
+        let long = std::path::Path::new(&"a".repeat(100)).with_extension("fusionpc.json");
+        let shown = shown_name(&long);
+        assert_eq!(shown.chars().count(), 39);
+        assert!(
+            shown.contains('…') && shown.ends_with(".fusionpc.json"),
+            "{shown}"
         );
     }
 
