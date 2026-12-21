@@ -114,11 +114,11 @@ Lists installed drivers with their dates and says which are old. Windows' own dr
 
 ## Optimizations
 
-Small, well-known Windows settings that make it quieter or quicker: over thirty for Explorer, the taskbar, speed, gaming, privacy, notifications and Windows' AI features (Recall, Click to Do, Copilot in Windows and Edge, AI in Paint and Notepad), plus presets (Quieter Windows, Faster desktop, Privacy first, Tidy Explorer) that switch a named list on together after showing you what is in it. Every one is listed with its registry values in docs/tweaks.md, and its Details button shows them with what is there now and what switching it off puts back.
+Small, well-known Windows settings that make it quieter or quicker: over thirty for Explorer, the taskbar, speed, gaming, privacy, notifications and Windows' AI features (Recall, Click to Do, Copilot in Windows and Edge, AI in Paint and Notepad), plus presets (Quieter Windows, Faster desktop, Privacy first, Tidy Explorer) that switch a named list on together after showing you what is in it. Save writes which ones are on to a settings file, and Load switches on what such a file names, on this PC or another, after showing what will change; it never switches anything off. Every one is listed with its registry values in docs/tweaks.md, and its Details button shows them with what is there now and what switching it off puts back.
 
 - **It never:** Turn off security features, remove programs, or change anything without saving what was there first.
 - **Undo:** Switch the optimization off: exactly what was there before comes back.
-- **Command line:** `fusionpc-cli tweaks list|show|on|off|presets|preset`
+- **Command line:** `fusionpc-cli tweaks list|show|on|off|presets|preset|save|load`
 - **Administrator rights:** One machine-wide setting needs it.
 
 ## Taskbar and Start

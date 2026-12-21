@@ -507,6 +507,9 @@ pub fn markdown() -> String {
         out.push_str(&format!("- **{}:** {}\n", level.label(), level.meaning()));
     }
     out.push('\n');
+    out.push_str(
+        "## Settings file\n\nSave on the Optimizations page (or `fusionpc-cli tweaks save <file>`) writes which optimizations are fully on to a `.fusionpc.json` file: their ids, the FusionPC version, the Windows build and the day, nothing else. Load (or `fusionpc-cli tweaks load <file>`) looks each id up in this catalog and shows what will switch on, what is already on, and what is left alone and why (not for this version of Windows, needs administrator rights or an activated Windows, or not in this version of FusionPC). Nothing changes until you confirm, and loading never switches anything off.\n\n",
+    );
     let mut groups: Vec<&str> = Vec::new();
     for t in all() {
         if !groups.contains(&t.group) {
