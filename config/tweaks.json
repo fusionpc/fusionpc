@@ -2220,6 +2220,42 @@
       ]
     },
     {
+      "id": "no-sign-in-after-update-restart",
+      "name": "No automatic sign-in after an update restart",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop Windows signing you back in by itself, then locking the PC, when it restarts to finish an update. You sign in yourself after the restart.",
+      "note": "Needs administrator rights, because Windows protects policy settings. Apps that start at sign-in wait until you sign in, so an update may take a little longer to finish.",
+      "needs_admin": true,
+      "min_build": 18362,
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+          "name": "DisableAutomaticRestartSignOn",
+          "dword": 1
+        }
+      ]
+    },
+    {
+      "id": "no-clipboard-sharing-between-devices",
+      "name": "No clipboard sharing between devices",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop what you copy being sent to your other devices signed in with the same account. The clipboard history on this PC still works.",
+      "note": "Needs administrator rights. Microsoft documents this policy for Pro, Education and Enterprise; Home may ignore it. It takes effect at once.",
+      "needs_admin": true,
+      "min_build": 17763,
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+          "name": "AllowCrossDeviceClipboard",
+          "dword": 0
+        }
+      ]
+    },
+    {
       "id": "no-onedrive-folder-backup",
       "name": "OneDrive does not take over your folders",
       "group": "Privacy",
