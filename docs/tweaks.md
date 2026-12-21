@@ -572,6 +572,18 @@ Microsoft Edge stops when you close its last window, and does not start in the b
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `StartupBoostEnabled` = 0 (number)
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `BackgroundModeEnabled` = 0 (number)
 
+### File Explorer not preloaded
+
+Windows stops keeping a File Explorer window ready in the background. Frees the memory it would keep.
+
+- **Id:** `no-file-explorer-preloading`
+- **Risk:** Safe
+- **Applies to:** Windows build 26100 and newer
+- **Needs administrator rights:** yes
+- **Good to know:** Takes effect after you sign out. File Explorer may open a little slower. Microsoft documents this policy for Pro, Education and Enterprise, on Windows 11 24H2 build 26100.8099 and later; Home and earlier builds may ignore it. Needs administrator rights, because Windows protects policy settings.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\Explorer` → `DisableFileExplorerPrelaunch` = 1 (number)
+
 ## Privacy
 
 ### No tips, suggestions and ads

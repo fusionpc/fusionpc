@@ -1837,6 +1837,25 @@
       ]
     },
     {
+      "id": "no-file-explorer-preloading",
+      "name": "File Explorer not preloaded",
+      "group": "Speed",
+      "risk": "safe",
+      "description": "Windows stops keeping a File Explorer window ready in the background. Frees the memory it would keep.",
+      "note": "Takes effect after you sign out. File Explorer may open a little slower. Microsoft documents this policy for Pro, Education and Enterprise, on Windows 11 24H2 build 26100.8099 and later; Home and earlier builds may ignore it. Needs administrator rights, because Windows protects policy settings.",
+      "needs_admin": true,
+      "min_build": 26100,
+      "finish": "sign_out",
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer",
+          "name": "DisableFileExplorerPrelaunch",
+          "dword": 1
+        }
+      ]
+    },
+    {
       "id": "quiet-brave",
       "name": "Brave without Rewards, Wallet, VPN or Leo",
       "group": "Behaviour",
