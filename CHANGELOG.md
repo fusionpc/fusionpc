@@ -5,6 +5,11 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ## Unreleased
 
+### New
+
+- **Every ArtCraft app in the catalog:** ArtCraft Launcher and FigCraft join the other ArtCraft apps, and the
+  ArtCraft set now installs all of them that need no account (16, with the Launcher) in one go.
+
 ## 0.3.0 (2026-12-14)
 
 ### New

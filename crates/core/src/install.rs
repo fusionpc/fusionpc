@@ -367,14 +367,27 @@ mod tests {
 
     #[test]
     fn every_artcraft_app_in_winget_is_in_the_catalog_and_its_set() {
-        // The ArtCraft apps WinGet has (`winget search ArtCraft`).
+        // Every ArtCraft package WinGet has (`winget search ArtCraft`, 2026-12-21): all in the
+        // catalog, and all but the two that need an AI account in the set.
         let apps = [
-            "ArtCraft.PdfCraft",
-            "ArtCraft.LightCraft",
+            "ArtCraft.CraftLauncher",
+            "ArtCraft.PhotoCraft",
             "ArtCraft.VectorCraft",
+            "ArtCraft.LightCraft",
+            "ArtCraft.FilmCraft",
+            "ArtCraft.EffectCraft",
+            "ArtCraft.TextureCraft",
+            "ArtCraft.MaterialCraft",
             "ArtCraft.DesignCraft",
+            "ArtCraft.PdfCraft",
             "ArtCraft.SoundCraft",
+            "ArtCraft.WordCraft",
+            "ArtCraft.GridCraft",
+            "ArtCraft.DeckCraft",
+            "ArtCraft.CadCraft",
+            "ArtCraft.FigCraft",
         ];
+        let account = ["ArtCraft.ArtCraft", "ArtCraft.CraftAnything"];
         let catalog = parse(PROGRAMS_JSON).expect("valid catalog");
         let set = catalog
             .sets
@@ -389,6 +402,16 @@ mod tests {
             assert!(
                 set.programs.iter().any(|p| p == id),
                 "{id} is not in the set"
+            );
+        }
+        for id in account {
+            assert!(
+                catalog.programs.iter().any(|p| p.id == id),
+                "{id} is missing"
+            );
+            assert!(
+                !set.programs.iter().any(|p| p == id),
+                "{id} needs an account, which the set says it does not"
             );
         }
     }

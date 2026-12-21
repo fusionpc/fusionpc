@@ -56,6 +56,7 @@ Each logo is the icon the program's maker publishes on its own website or in its
 - `crates/app/assets/logos/ArtCraft.DesignCraft.png`: DesignCraft, from https://raw.githubusercontent.com/storytold/designcraft/main/assets/app-icon/designcraft-1024.png
 - `crates/app/assets/logos/ArtCraft.EffectCraft.png`: EffectCraft, from https://raw.githubusercontent.com/storytold/effectcraft/main/assets/app-icon/effectcraft-1024.png
 - `crates/app/assets/logos/ArtCraft.FilmCraft.png`: FilmCraft, from https://raw.githubusercontent.com/storytold/filmcraft/main/assets/app-icon/filmcraft-1024.png
+- `crates/app/assets/logos/ArtCraft.FigCraft.png`: FigCraft, from https://raw.githubusercontent.com/storytold/figcraft/main/assets/app-icon/figcraft-1024.png
 - `crates/app/assets/logos/ArtCraft.GridCraft.png`: GridCraft, from https://raw.githubusercontent.com/storytold/gridcraft/main/assets/app-icon/gridcraft-1024.png
 - `crates/app/assets/logos/ArtCraft.LightCraft.png`: LightCraft, from https://raw.githubusercontent.com/storytold/lightcraft/main/assets/app-icon/lightcraft-1024.png
 - `crates/app/assets/logos/ArtCraft.MaterialCraft.png`: MaterialCraft, from https://raw.githubusercontent.com/storytold/materialcraft/main/assets/app-icon/materialcraft-1024.png
