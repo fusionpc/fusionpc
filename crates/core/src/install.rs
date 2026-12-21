@@ -387,7 +387,7 @@ mod tests {
             "ArtCraft.CadCraft",
             "ArtCraft.FigCraft",
         ];
-        let account = ["ArtCraft.ArtCraft", "ArtCraft.CraftAnything"];
+        let outside_the_set = ["ArtCraft.ArtCraft", "ArtCraft.CraftAnything"];
         let catalog = parse(PROGRAMS_JSON).expect("valid catalog");
         let set = catalog
             .sets
@@ -404,14 +404,14 @@ mod tests {
                 "{id} is not in the set"
             );
         }
-        for id in account {
+        for id in outside_the_set {
             assert!(
                 catalog.programs.iter().any(|p| p.id == id),
                 "{id} is missing"
             );
             assert!(
                 !set.programs.iter().any(|p| p == id),
-                "{id} needs an account, which the set says it does not"
+                "{id} should stay out of the set"
             );
         }
     }
