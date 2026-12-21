@@ -8,8 +8,9 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 ### New
 
 - **Two privacy optimizations:** no automatic sign-in after an update restart (Windows no longer signs you back
-  in by itself to finish an update), and no clipboard sharing between devices (what you copy stays on this PC;
-  Microsoft documents this one for Pro, Education and Enterprise).
+  in by itself to finish an update), and no clipboard sharing between devices (what you copy is no longer sent
+  to your other devices signed in with the same account; Microsoft documents this one for Pro, Education and
+  Enterprise).
 
 ## 0.3.0 (2026-12-14)
 
