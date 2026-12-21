@@ -9,7 +9,8 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 - **File Explorer not preloaded:** a Speed optimization that stops Windows from keeping a File Explorer window
   ready in the background, which frees the memory it holds. File Explorer may open a little slower. It uses
-  Microsoft's documented policy, so it needs administrator rights and Windows 11 24H2 or later.
+  Microsoft's documented policy, so it needs administrator rights and works on Windows 11 24H2 build 26100.8099
+  or later, in Pro, Education and Enterprise; Home may ignore it.
 
 ## 0.3.0 (2026-12-14)
 
