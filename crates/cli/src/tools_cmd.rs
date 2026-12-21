@@ -1696,6 +1696,20 @@ pub enum TweakCommand {
         #[arg(long)]
         force: bool,
     },
+    /// Save which optimizations are on to a settings file.
+    Save {
+        file: PathBuf,
+        /// Replace the file if it is already there.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Switch on the optimizations a settings file names (what it will do is shown first).
+    /// Nothing is switched off.
+    Load {
+        file: PathBuf,
+        #[arg(long)]
+        force: bool,
+    },
 }
 
 /// A risk level on the command line, least first.
@@ -1811,6 +1825,61 @@ pub fn tweaks(command: &TweakCommand) -> Result<(), String> {
                 "Done: {}.",
                 plural(outcome.done.len(), "optimization", "optimizations")
             );
+            if outcome.failed.is_empty() {
+                Ok(())
+            } else {
+                Err(format!("{} could not be changed", outcome.failed.len()))
+            }
+        }
+        TweakCommand::Save { file, force } => {
+            use fusionpc_core::settings_file;
+            if file.exists() {
+                ask(
+                    *force,
+                    &format!("{} is already there. Replace it?", file.display()),
+                )?;
+            }
+            let states = tweaks::available(build)
+                .into_iter()
+                .map(|tweak| (tweak.id, tweaks::state(&reg, tweak)));
+            let today = fusionpc_core::dates::Date::local(std::time::SystemTime::now());
+            let (saved, partly) = settings_file::current(states, build, today);
+            settings_file::write(file, &saved)
+                .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+            println!(
+                "Saved {} that are on to {}.",
+                plural(saved.optimizations.len(), "optimization", "optimizations"),
+                file.display()
+            );
+            if partly > 0 {
+                println!(
+                    "Left out {} only partly on.",
+                    plural(partly, "optimization", "optimizations")
+                );
+            }
+            Ok(())
+        }
+        TweakCommand::Load { file, force } => {
+            use fusionpc_core::settings_file;
+            let loaded = settings_file::read(file)?;
+            let elevated = fusionpc_win::is_elevated().unwrap_or(false);
+            let review = settings_file::review(&loaded, &reg, build, elevated);
+            for line in review.lines() {
+                println!("{line}");
+            }
+            if !review.changes_anything() {
+                println!("Nothing to switch on.");
+                return Ok(());
+            }
+            ask(
+                *force,
+                "\nSwitch these on? What each one replaces is saved first; nothing is switched off.",
+            )?;
+            let outcome = settings_file::load(&review, &reg, &tweak_dir()?);
+            for (name, why) in &outcome.failed {
+                eprintln!("  failed: {name}: {why}");
+            }
+            println!("{}", settings_file::summary(&outcome));
             if outcome.failed.is_empty() {
                 Ok(())
             } else {
