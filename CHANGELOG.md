@@ -5,6 +5,11 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ## Unreleased
 
+### New
+
+- **Recycle Bin in the side pane:** an Explorer optimization that shows the Recycle Bin in File Explorer's side
+  pane on its own, without the whole desktop tree that "All folders in the side pane" adds.
+
 ## 0.3.0 (2026-12-14)
 
 ### New

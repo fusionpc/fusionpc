@@ -230,6 +230,17 @@ Show the desktop's folders in File Explorer's side pane too (Control Panel, Recy
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `NavPaneShowAllFolders` = 1 (number)
 
+### Recycle Bin in the side pane
+
+Show the Recycle Bin in File Explorer's side pane, so you can open it or drag files to it from any folder.
+
+- **Id:** `recycle-bin-in-side-pane`
+- **Risk:** Cosmetic
+- **Applies to:** every supported version of Windows
+- **Good to know:** Shows in File Explorer windows opened after the change. It pins the Recycle Bin with System.IsPinnedToNameSpaceTree, the property Windows documents for what the side pane shows.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Classes\CLSID\{645FF040-5081-101B-9F08-00AA002F954E}` → `System.IsPinnedToNameSpaceTree` = 1 (number)
+
 ### Drive letters before drive names
 
 File Explorer shows (C:) Local Disk instead of Local Disk (C:), so drives line up by letter.
