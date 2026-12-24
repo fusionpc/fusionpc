@@ -5,6 +5,13 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ## Unreleased
 
+### Fixed
+
+- **Repair Windows files no longer fails when DISM asks for a restart.** When DISM repaired Windows' files and
+  needed a restart to finish, the repair said it did not finish and skipped the file check. Now it says it is
+  halfway: restart the PC, then run it again so the file check (SFC) runs. Activity shows it as waiting for a
+  restart, and the command line exits with an error until the repair has run to the end.
+
 ## 0.3.0 (2026-12-14)
 
 ### New
