@@ -23,6 +23,10 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
   in by itself to finish an update), and no clipboard sharing between devices (what you copy is no longer sent
   to your other devices signed in with the same account; Microsoft documents this one for Pro, Education and
   Enterprise).
+### New
+
+- **Every ArtCraft app in the catalog:** ArtCraft Launcher and FigCraft join the other ArtCraft apps, and the
+  ArtCraft set now installs all of them that need no account (16, with the Launcher) in one go.
 
 ## 0.3.0 (2026-12-14)
 
