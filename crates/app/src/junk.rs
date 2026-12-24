@@ -192,7 +192,7 @@ impl JunkPage {
         if let Some((done, total)) = self.progress {
             ui.add_space(8.0);
             // While Windows measures what its own cleanup would free, the bar keeps moving.
-            let share = (total > 0 && !self.waiting).then(|| done as f32 / total as f32);
+            let share = (total > 0 && !self.waiting).then_some(done as f32 / total as f32);
             ui.scope(|ui| {
                 ui.set_max_width(320.0);
                 ProgressBar::new(share).show(ui, t);
