@@ -149,6 +149,31 @@ fn exit_detail(code: Option<i32>) -> String {
     }
 }
 
+/// How a run of `name` (a lowercase file name) goes in the audit log: the exit code, and whether
+/// it did what it was asked. A program's own "done, restart needed" code
+/// ([`crate::commands::restart_code`]) is done, not a failure.
+fn audit_result(
+    name: &str,
+    result: &io::Result<ProgramOutput>,
+) -> (Option<String>, Result<(), String>) {
+    match result {
+        Ok(output) if output.success() => (Some("exit code 0".to_string()), Ok(())),
+        Ok(output)
+            if output.code.is_some() && output.code == crate::commands::restart_code(name) =>
+        {
+            (
+                Some(format!(
+                    "{}: done, Windows needs a restart",
+                    exit_detail(output.code)
+                )),
+                Ok(()),
+            )
+        }
+        Ok(output) => (Some(exit_detail(output.code)), Err(output.last_line())),
+        Err(e) => (None, Err(e.to_string())),
+    }
+}
+
 impl SystemRunner<'_> {
     /// Runs it as [`Self::run_checked`] does and records the run in the audit log.
     fn run_logged(
@@ -161,15 +186,11 @@ impl SystemRunner<'_> {
     ) -> io::Result<ProgramOutput> {
         let result = self.run_checked(program, args, timeout, watch, console);
         let line = format!("{} {}", program.display(), args.join(" "));
-        let (detail, outcome) = match &result {
-            Ok(output) if output.success() => (Some("exit code 0".to_string()), Ok(())),
-            Ok(output) => (Some(exit_detail(output.code)), Err(output.last_line())),
-            Err(e) => (None, Err(e.to_string())),
-        };
         let name = program
             .file_name()
             .map(|n| n.to_string_lossy().to_lowercase())
             .unwrap_or_default();
+        let (detail, outcome) = audit_result(&name, &result);
         crate::audit::record_run(
             line.trim_end(),
             detail,
@@ -566,6 +587,32 @@ impl ServiceControl for SystemServices<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_audit_counts_a_restart_code_as_done_only_for_its_own_program() {
+        let exit = |code| -> io::Result<ProgramOutput> {
+            Ok(ProgramOutput {
+                code: Some(code),
+                stdout: "The restore operation completed successfully.".into(),
+                stderr: String::new(),
+            })
+        };
+        let (detail, outcome) = audit_result("dism.exe", &exit(3010));
+        assert_eq!(outcome, Ok(()));
+        assert_eq!(
+            detail.as_deref(),
+            Some("exit code 3010: done, Windows needs a restart")
+        );
+        assert!(audit_result("sfc.exe", &exit(3010)).1.is_err());
+        assert!(audit_result("dism.exe", &exit(1)).1.is_err());
+        assert_eq!(audit_result("sfc.exe", &exit(0)).1, Ok(()));
+        let none = Ok(ProgramOutput {
+            code: None,
+            stdout: String::new(),
+            stderr: String::new(),
+        });
+        assert!(audit_result("dism.exe", &none).1.is_err(), "no exit code");
+    }
 
     #[test]
     fn the_winget_helper_takes_only_a_version_and_catalog_shaped_as_reviewed() {
