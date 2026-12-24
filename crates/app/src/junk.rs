@@ -48,9 +48,10 @@ pub struct JunkPage {
     note: Option<CleanNote>,
     /// FusionPC runs as administrator; read when a scan starts.
     elevated: bool,
-    /// Windows Security's ransomware protection (Controlled folder access) is on and FusionPC is
-    /// not among the apps it allows, so it may block a clean partway; read when a scan starts.
-    guarded: bool,
+    /// The folders Windows Security's ransomware protection (Controlled folder access) guards,
+    /// when it is on and FusionPC is not among the apps it allows (else empty): a clean inside one
+    /// may be stopped partway. Read when a scan starts.
+    guarded: Vec<std::path::PathBuf>,
 }
 
 impl JunkPage {
@@ -74,12 +75,17 @@ impl JunkPage {
         self.elevated = fusionpc_win::is_elevated() == Some(true);
         self.guarded = {
             use fusionpc_core::files::{
-                controlled_folder_access_allows, controlled_folder_access_on,
+                controlled_folder_access_allows, controlled_folder_access_on, controlled_folders,
             };
             let reg = fusionpc_core::registry::SystemRegistry;
-            controlled_folder_access_on(&reg)
+            if controlled_folder_access_on(&reg)
                 && !std::env::current_exe()
                     .is_ok_and(|me| controlled_folder_access_allows(&reg, &me))
+            {
+                controlled_folders(&reg, fusionpc_win::system::controlled_folders())
+            } else {
+                Vec::new()
+            }
         };
         let (send, receive) = channel();
         let stop = Arc::new(AtomicBool::new(false));
@@ -233,7 +239,7 @@ impl JunkPage {
                 action = Some(Action::RunAsAdmin);
             }
         }
-        if self.guarded && !self.rows.is_empty() {
+        if junk::reaches_guarded(&self.rows, self.elevated, &self.guarded) {
             ui.add_space(8.0);
             let said = "Windows Security's ransomware protection (Controlled folder access) is on and may stop FusionPC partway through a clean. Allow FusionPC once: Virus & threat protection settings, Manage Controlled folder access, Allow an app through Controlled folder access. Then press Scan again.";
             text.label(ui, said, Role::Body, ink, Some(wrap));
@@ -528,16 +534,18 @@ mod tests {
         let mut old = row("Previous Windows", 8192, false);
         old.handler = Some("Previous Installations".to_string());
         old.risk = Risk::High;
+        let mut shortcuts = row("Desktop shortcuts", 2048, true);
+        shortcuts.paths = vec![(r"C:\Users\Ana\Desktop\old.lnk".into(), 2048)];
         let mut page = JunkPage {
             // Already scanned: drawing the page must not start a real scan.
             scanned: true,
-            rows: vec![row("Temp", 2048, true), admin.clone(), old],
+            rows: vec![shortcuts, admin.clone(), old],
             note: Some(CleanNote {
                 headline: "Cleaned 2.0 KB.".to_string(),
                 stuck: vec!["One file was in use.".to_string()],
             }),
             failed: Some("The scan stopped.".to_string()),
-            guarded: true,
+            guarded: vec![std::path::PathBuf::from(r"C:\Users\Ana\Desktop")],
             ..JunkPage::default()
         };
         let (labels, action) = buttons(&mut page);
@@ -556,9 +564,27 @@ mod tests {
         assert!(labels.iter().any(|l| l == "Clean 2.0 KB"), "{labels:?}");
         assert!(page.scanning.is_none(), "no scan started");
 
+        // Clearing the guarded row's box keeps the notice, so nothing below it moves.
+        page.rows[0].selected = false;
+        let (labels, _) = buttons(&mut page);
+        assert!(
+            labels.iter().any(|l| l == "Open Windows Security"),
+            "{labels:?}"
+        );
+
+        // Controlled folder access says nothing when the clean stays out of what it guards.
+        let mut temp = row("Temp", 2048, true);
+        temp.paths = vec![(r"C:\Users\Ana\AppData\Local\Temp\a.tmp".into(), 2048)];
+        page.rows = vec![temp];
+        let (labels, _) = buttons(&mut page);
+        assert!(
+            !labels.iter().any(|l| l == "Open Windows Security"),
+            "{labels:?}"
+        );
+
         // With the rights, nothing asks for them and the other notices go with their causes.
         page.elevated = true;
-        page.guarded = false;
+        page.guarded.clear();
         page.rows = vec![admin];
         let (labels, _) = buttons(&mut page);
         assert!(

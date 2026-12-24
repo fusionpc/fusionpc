@@ -33,6 +33,13 @@ const ALLOWED_PROGRAMS: &[(&str, &str)] = &[
     ("w32tm.exe", r"System32\w32tm.exe"),
 ];
 
+/// The exit code `program` (a lowercase file name) uses for "done, but Windows needs a restart to
+/// finish": DISM's `ERROR_SUCCESS_REBOOT_REQUIRED` (3010). `None` for the others, where every code
+/// but 0 is a failure.
+pub fn restart_code(program: &str) -> Option<i32> {
+    (program == "dism.exe").then_some(3010)
+}
+
 /// Programs that live in the person's own profile (App Execution Aliases), as lowercase file
 /// name, the environment variable for the folder, and the path below it. Empty: WinGet is reached
 /// through its COM interface, not its alias.
