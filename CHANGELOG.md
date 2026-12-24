@@ -15,6 +15,8 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
   Controlled folder access showed after every scan while it was on. Now it shows only when the scan found
   something inside a folder it guards (Documents, Pictures, Videos, Music, Favorites, the Desktop, or one you
   added); temporary files, caches and Downloads are not guarded.
+- **FusionPC's icon on the taskbar when it runs as administrator.** The taskbar showed a blank window icon
+  instead of FusionPC's, because Windows keeps the taskbar from asking an administrator window for its icon.
 
 ## 0.3.0 (2026-12-14)
 
