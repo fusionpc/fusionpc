@@ -114,6 +114,11 @@ pub enum Step {
         args: Vec<String>,
         /// A step that failing does not stop the repair (stopping a service that is not running).
         may_fail: bool,
+        /// The exit code that means "done, but Windows needs a restart first" (DISM's 3010).
+        /// The repair then stops there: what follows needs the restart, so it is left for the
+        /// next run.
+        #[serde(skip)]
+        restart_code: Option<i32>,
         #[serde(skip)]
         timeout: Duration,
     },
@@ -126,6 +131,7 @@ fn run(program: &'static str, args: &[&str], may_fail: bool, minutes: u64) -> St
         program,
         args: args.iter().map(|a| (*a).to_string()).collect(),
         may_fail,
+        restart_code: crate::commands::restart_code(program),
         timeout: Duration::from_secs(minutes * 60),
     }
 }
@@ -133,6 +139,7 @@ fn run(program: &'static str, args: &[&str], may_fail: bool, minutes: u64) -> St
 /// The steps, in order.
 pub fn steps(repair: Repair) -> Vec<Step> {
     match repair {
+        // DISM first: SFC repairs files from the component store DISM has just repaired.
         Repair::SystemFiles => vec![
             run(
                 "dism.exe",
@@ -225,8 +232,11 @@ pub fn describe(step: &Step) -> String {
 /// What a repair did.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Outcome {
-    /// Every step finished as it should.
+    /// Every step that ran finished as it should.
     pub ok: bool,
+    /// It stopped at a step that needs a restart first, with steps left: it is not finished
+    /// until it is run again after the restart.
+    pub waiting: bool,
     /// One line per step that ran.
     pub lines: Vec<String>,
     pub restart_needed: bool,
@@ -274,22 +284,24 @@ pub fn run_repair_with(
         ok: true,
         lines: Vec::new(),
         restart_needed: repair.needs_restart(),
+        waiting: false,
     };
     let all = steps(repair);
     let count = all.len();
-    for (index, step) in all.into_iter().enumerate() {
-        let doing = describe(&step);
+    for (index, step) in all.iter().enumerate() {
+        let doing = describe(step);
         progress(Progress {
             step: index + 1,
             steps: count,
             doing: doing.clone(),
             percent: None,
         });
-        match &step {
+        match step {
             Step::Run {
                 program,
                 args,
                 may_fail,
+                restart_code,
                 timeout,
             } => {
                 let path = resolve_system_program(program, env)
@@ -316,8 +328,11 @@ pub fn run_repair_with(
                 let fine = matches!(&result, Ok(output) if output.success());
                 // "Already running" (1056) means the service is where the step wanted it.
                 let already = matches!(&result, Ok(output) if output.code == Some(1056));
+                let restart = restart_code.is_some()
+                    && matches!(&result, Ok(output) if output.code == *restart_code);
                 let detail = match &result {
                     Ok(_) if already => "done: it was already running".to_string(),
+                    Ok(_) if restart => "done: Windows needs a restart to finish it".to_string(),
                     Ok(output) if fine => match output.last_line() {
                         // A bare label like "FLAGS :" says nothing to the person.
                         line if line.is_empty() || line.ends_with(':') => "done".to_string(),
@@ -326,7 +341,19 @@ pub fn run_repair_with(
                     Ok(output) => format!("did not finish: {}", output.last_line()),
                     Err(error) => format!("did not run: {error}"),
                 };
-                outcome.lines.push(format!("{}: {detail}", describe(&step)));
+                outcome.lines.push(format!("{}: {detail}", describe(step)));
+                if restart {
+                    // What follows works on what this step repaired, which takes the restart.
+                    outcome.restart_needed = true;
+                    outcome.waiting = index + 1 < count;
+                    for left in all.iter().skip(index + 1) {
+                        outcome.lines.push(format!(
+                            "{}: not run yet: restart the PC, then run this repair again",
+                            describe(left)
+                        ));
+                    }
+                    break;
+                }
                 if !fine && !already && !may_fail {
                     outcome.ok = false;
                     break;
@@ -395,6 +422,9 @@ pub struct Status {
     pub ok: Option<bool>,
     #[serde(default)]
     pub restart_needed: bool,
+    /// See [`Outcome::waiting`].
+    #[serde(default)]
+    pub waiting: bool,
     #[serde(default)]
     pub lines: Vec<String>,
 }
@@ -451,6 +481,7 @@ pub fn run_tracked(
         finished: None,
         ok: None,
         restart_needed: repair.needs_restart(),
+        waiting: false,
         lines: Vec::new(),
     };
     let save = |s: &Status| {
@@ -484,6 +515,8 @@ pub fn run_tracked(
     let (ok, detail) = match &result {
         Ok(outcome) => {
             current.lines.clone_from(&outcome.lines);
+            current.restart_needed = outcome.restart_needed;
+            current.waiting = outcome.waiting;
             (outcome.ok, outcome.lines.join("; "))
         }
         Err(error) => {
@@ -493,9 +526,15 @@ pub fn run_tracked(
     };
     current.ok = Some(ok);
     save(&current);
+    // Stopped for a restart is neither finished nor failed.
+    let deed = if current.waiting {
+        "pause repair"
+    } else {
+        "finish repair"
+    };
     crate::audit::record(
         crate::audit::Kind::Program,
-        "finish repair",
+        deed,
         repair.title(),
         None,
         Some(detail.clone()),
@@ -636,6 +675,7 @@ pub fn arrived(state: &mut Tracker, reading: Reading) -> bool {
                         ok: status.ok == Some(true),
                         lines: status.lines.clone(),
                         restart_needed: status.restart_needed,
+                        waiting: status.waiting,
                     }),
                 ));
             }
@@ -691,6 +731,13 @@ pub fn running_line(status: &Status) -> String {
 /// The headline under a finished repair.
 pub fn result_line(chosen: Repair, result: &Result<Outcome, String>) -> (String, bool) {
     match result {
+        Ok(outcome) if outcome.ok && outcome.waiting => (
+            format!(
+                "{}: halfway. Restart the PC, then run it again to finish.",
+                chosen.title()
+            ),
+            true,
+        ),
         Ok(outcome) if outcome.ok && outcome.restart_needed => (
             format!("{}: done. Restart the PC to finish.", chosen.title()),
             true,
@@ -844,6 +891,8 @@ mod tests {
     struct Fake {
         calls: RefCell<Vec<String>>,
         failing: Vec<&'static str>,
+        /// Calls that end with a given exit code instead (DISM's 3010).
+        exits: Vec<(&'static str, i32)>,
     }
 
     impl Fake {
@@ -851,6 +900,14 @@ mod tests {
             Fake {
                 calls: RefCell::new(Vec::new()),
                 failing: failing.to_vec(),
+                exits: Vec::new(),
+            }
+        }
+
+        fn exiting(call: &'static str, code: i32) -> Fake {
+            Fake {
+                exits: vec![(call, code)],
+                ..Fake::new(&[])
             }
         }
     }
@@ -867,9 +924,14 @@ mod tests {
             );
             let call = format!("{name} {}", args.join(" "));
             let fails = self.failing.iter().any(|f| call.starts_with(f));
+            let exit = self
+                .exits
+                .iter()
+                .find(|(c, _)| call.starts_with(c))
+                .map(|(_, code)| *code);
             self.calls.borrow_mut().push(call);
             Ok(ProgramOutput {
-                code: Some(if fails { 1 } else { 0 }),
+                code: Some(exit.unwrap_or(if fails { 1 } else { 0 })),
                 stdout: String::new(),
                 stderr: if fails {
                     "Access is denied.".into()
@@ -972,6 +1034,87 @@ mod tests {
     }
 
     #[test]
+    fn dism_asking_for_a_restart_is_done_and_leaves_sfc_for_the_next_run() {
+        let (_dir, env) = windows();
+        let fake = Fake::exiting("dism.exe", 3010);
+        let outcome = run_repair(Repair::SystemFiles, &fake, &env, true, UNIX_EPOCH).unwrap();
+        assert!(outcome.ok, "{:?}", outcome.lines);
+        assert!(outcome.restart_needed);
+        assert!(outcome.waiting, "not finished until it runs again");
+        assert_eq!(
+            result_line(Repair::SystemFiles, &Ok(outcome.clone())).0,
+            "Repair Windows files: halfway. Restart the PC, then run it again to finish."
+        );
+        assert_eq!(fake.calls.borrow().len(), 1, "SFC waits for the restart");
+        assert_eq!(
+            outcome.lines,
+            [
+                "dism.exe /Online /Cleanup-Image /RestoreHealth: done: Windows needs a restart to finish it",
+                "sfc.exe /scannow: not run yet: restart the PC, then run this repair again",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_restart_code_counts_only_for_the_step_that_has_one() {
+        let (_dir, env) = windows();
+        let outcome = run_repair(
+            Repair::SystemFiles,
+            &Fake::exiting("sfc.exe", 3010),
+            &env,
+            true,
+            UNIX_EPOCH,
+        )
+        .unwrap();
+        assert!(!outcome.ok);
+        assert!(!outcome.restart_needed);
+        let outcome = run_repair(
+            Repair::Network,
+            &Fake::exiting("netsh.exe winsock", 3010),
+            &env,
+            true,
+            UNIX_EPOCH,
+        )
+        .unwrap();
+        assert!(!outcome.ok, "{:?}", outcome.lines);
+    }
+
+    #[test]
+    fn a_clean_system_files_repair_runs_dism_then_sfc_and_needs_no_restart() {
+        let (_dir, env) = windows();
+        let fake = Fake::new(&[]);
+        let outcome = run_repair(Repair::SystemFiles, &fake, &env, true, UNIX_EPOCH).unwrap();
+        assert!(outcome.ok);
+        assert!(!outcome.restart_needed);
+        assert!(!outcome.waiting);
+        assert_eq!(
+            *fake.calls.borrow(),
+            [
+                "dism.exe /Online /Cleanup-Image /RestoreHealth",
+                "sfc.exe /scannow"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_tracked_repair_keeps_the_restart_dism_asked_for() {
+        let (dir, env) = windows();
+        let path = dir.path().join("status.json");
+        run_tracked(
+            Repair::SystemFiles,
+            &Fake::exiting("dism.exe", 3010),
+            &env,
+            true,
+            Some(&path),
+        )
+        .unwrap();
+        let status = read_status(&path).unwrap();
+        assert_eq!(status.ok, Some(true));
+        assert!(status.restart_needed);
+        assert!(status.waiting);
+    }
+
+    #[test]
     fn other_services_and_arguments_are_refused() {
         assert!(!arguments_allowed(
             "fusionpc",
@@ -1015,6 +1158,7 @@ mod tests {
             finished: None,
             ok: None,
             restart_needed: false,
+            waiting: false,
             lines: Vec::new(),
         };
         write_status(&path, &status).unwrap();
@@ -1043,6 +1187,7 @@ mod tests {
             ok: true,
             lines: vec![],
             restart_needed: true,
+            waiting: false,
         });
         assert_eq!(
             result_line(Repair::Network, &done),
@@ -1055,6 +1200,7 @@ mod tests {
             ok: false,
             lines: vec!["sfc.exe /scannow: did not finish".into()],
             restart_needed: false,
+            waiting: false,
         });
         assert_eq!(
             result_line(Repair::SystemFiles, &failed),
@@ -1089,6 +1235,7 @@ mod tests {
             finished,
             ok: finished.map(|_| true),
             restart_needed: false,
+            waiting: false,
             lines: vec!["done".into()],
         }
     }

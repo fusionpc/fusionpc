@@ -46,6 +46,10 @@ mod imp {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::HICON;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
+        ChangeWindowMessageFilterEx, GCLP_HICON, GCLP_HICONSM, MSGFLT_ALLOW, SetClassLongPtrW,
+        WM_GETICON,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetSystemMetrics, GetWindowPlacement, ICON_BIG, ICON_SMALL, IMAGE_ICON, IsWindow,
         LR_SHARED, LoadImageW, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_SHOWMAXIMIZED,
         SW_SHOWNORMAL, SendMessageW, SetWindowPlacement, WINDOWPLACEMENT, WM_SETICON,
@@ -145,13 +149,27 @@ mod imp {
         Ok(())
     }
 
-    /// Gives a window (checked by the caller) its large and small icons.
+    /// Gives a window (checked by the caller) its large and small icons, three ways, because the
+    /// taskbar asks from Explorer, which runs without administrator rights: Windows keeps it from
+    /// sending messages to a window that runs with them, so `WM_GETICON` never reaches an
+    /// administrator FusionPC and Explorer falls back to the window class's icon. So the icons
+    /// also go on the class, and `WM_GETICON` is let through.
     pub fn set_icons(hwnd: isize, big: HICON, small: HICON) {
         for (kind, icon) in [(ICON_BIG, big), (ICON_SMALL, small)] {
             // SAFETY: `hwnd` is a window and `icon` a loaded icon that outlives it; WM_SETICON
             // only stores it.
             unsafe { SendMessageW(hwnd as _, WM_SETICON, kind as usize, icon as isize) };
         }
+        for (index, icon) in [(GCLP_HICON, big), (GCLP_HICONSM, small)] {
+            // SAFETY: `hwnd` is a window of this process; the class only stores the icon, which
+            // outlives the window (shared, or owned by the caller).
+            unsafe { SetClassLongPtrW(hwnd as _, index, icon as isize) };
+        }
+        // SAFETY: `hwnd` is a window of this process; no filter details are asked for (null).
+        // WM_GETICON only reads, so letting it through from other programs exposes nothing.
+        unsafe {
+            ChangeWindowMessageFilterEx(hwnd as _, WM_GETICON, MSGFLT_ALLOW, std::ptr::null_mut())
+        };
     }
 
     pub const USE_IMMERSIVE_DARK_MODE: u32 = 20;
@@ -264,6 +282,14 @@ mod tests {
         imp::set_icons(hwnd, big, small);
         assert_eq!(shown(ICON_BIG), big as isize);
         assert_eq!(shown(ICON_SMALL), small as isize);
+        // The class has them too, for the taskbar of an administrator window.
+        let class_icon = |index| {
+            // SAFETY: `window` is alive; GetClassLongPtrW only reads.
+            unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetClassLongPtrW(window, index) }
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GCLP_HICON, GCLP_HICONSM};
+        assert_eq!(class_icon(GCLP_HICON), big as usize);
+        assert_eq!(class_icon(GCLP_HICONSM), small as usize);
         // The test program has no icon of its own: an error, and the icons stay.
         assert!(set_exe_icon(hwnd).is_err());
         assert_eq!(shown(ICON_BIG), big as isize);

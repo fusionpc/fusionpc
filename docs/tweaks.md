@@ -982,6 +982,30 @@ Stop this PC from accepting Windows Remote Assistance, where someone you invite 
 - **Registry values it sets:**
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services` → `fAllowToGetHelp` = 0 (number)
 
+### No automatic sign-in after an update restart
+
+Stop Windows signing you back in by itself, then locking the PC, when it restarts to finish an update. You sign in yourself after the restart.
+
+- **Id:** `no-sign-in-after-update-restart`
+- **Risk:** Safe
+- **Applies to:** Windows build 18362 and newer
+- **Needs administrator rights:** yes
+- **Good to know:** Needs administrator rights, because Windows protects policy settings. Apps that start at sign-in wait until you sign in, so an update may take a little longer to finish.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System` → `DisableAutomaticRestartSignOn` = 1 (number)
+
+### No clipboard sharing between devices
+
+Stop what you copy being sent to your other devices signed in with the same account. The clipboard history on this PC still works.
+
+- **Id:** `no-clipboard-sharing-between-devices`
+- **Risk:** Safe
+- **Applies to:** Windows build 17763 and newer
+- **Needs administrator rights:** yes
+- **Good to know:** Needs administrator rights. Microsoft documents this policy for Pro, Education and Enterprise; Home may ignore it. It takes effect at once.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\System` → `AllowCrossDeviceClipboard` = 0 (number)
+
 ### OneDrive does not take over your folders
 
 Stop OneDrive from offering to move your Desktop, Documents and Pictures into OneDrive.
