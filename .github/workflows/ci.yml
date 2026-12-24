@@ -101,12 +101,13 @@ jobs:
           path: target/coverage/lcov.info
           if-no-files-found: error
       # Only the public repository is analysed (sonar-project.properties names its project), and
-      # never a pull request from a fork, which gets no secrets.
+      # never a pull request from a fork or from Dependabot: neither gets the repository's secrets.
       - name: SonarCloud
         if: >-
           github.repository == 'fusionpc/fusionpc' &&
           (github.event_name != 'pull_request' ||
-          github.event.pull_request.head.repo.full_name == github.repository)
+          (github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.user.login != 'dependabot[bot]'))
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
