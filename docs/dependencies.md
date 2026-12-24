@@ -4,7 +4,7 @@
 
 Every crate linked into the shipped programs (the app and the command line) for Windows, with its licence. All are permissive (see `deny.toml`). Fonts, icons and artwork are listed in `THIRD-PARTY-NOTICES.md`.
 
-213 crates.
+214 crates.
 
 | Crate | Version | Licence |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ Every crate linked into the shipped programs (the app and the command line) for 
 | accesskit_windows | 0.35.2 | MIT OR Apache-2.0 |
 | accesskit_winit | 0.34.2 | Apache-2.0 |
 | adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
-| ahash | 0.8.12 | MIT OR Apache-2.0 |
+| ahash | 0.8.17 | MIT OR Apache-2.0 |
 | allocator-api2 | 0.2.21 | MIT OR Apache-2.0 |
 | anstream | 1.0.0 | MIT OR Apache-2.0 |
 | anstyle | 1.0.14 | MIT OR Apache-2.0 |
@@ -53,14 +53,14 @@ Every crate linked into the shipped programs (the app and the command line) for 
 | digest | 0.11.3 | MIT OR Apache-2.0 |
 | document-features | 0.2.12 | MIT OR Apache-2.0 |
 | dpi | 0.1.2 | Apache-2.0 AND MIT |
-| ecolor | 0.38.0 | MIT OR Apache-2.0 |
-| eframe | 0.38.0 | MIT OR Apache-2.0 |
-| egui | 0.38.0 | MIT OR Apache-2.0 |
-| egui-wgpu | 0.38.0 | MIT OR Apache-2.0 |
-| egui-winit | 0.38.0 | MIT OR Apache-2.0 |
+| ecolor | 0.38.1 | MIT OR Apache-2.0 |
+| eframe | 0.38.1 | MIT OR Apache-2.0 |
+| egui | 0.38.1 | MIT OR Apache-2.0 |
+| egui-wgpu | 0.38.1 | MIT OR Apache-2.0 |
+| egui-winit | 0.38.1 | MIT OR Apache-2.0 |
 | either | 1.19.0 | MIT OR Apache-2.0 |
-| emath | 0.38.0 | MIT OR Apache-2.0 |
-| epaint | 0.38.0 | MIT OR Apache-2.0 |
+| emath | 0.38.1 | MIT OR Apache-2.0 |
+| epaint | 0.38.1 | MIT OR Apache-2.0 |
 | equivalent | 1.0.3 | Apache-2.0 OR MIT |
 | error-code | 3.4.0 | BSL-1.0 |
 | euclid | 0.22.14 | MIT OR Apache-2.0 |
@@ -72,7 +72,7 @@ Every crate linked into the shipped programs (the app and the command line) for 
 | foldhash | 0.2.0 | Zlib |
 | font-types | 0.12.7 | MIT OR Apache-2.0 |
 | fs4 | 1.1.1 | MIT OR Apache-2.0 |
-| getrandom | 0.3.4 | MIT OR Apache-2.0 |
+| getrandom | 0.4.3 | MIT OR Apache-2.0 |
 | gif | 0.14.2 | MIT OR Apache-2.0 |
 | glifo | 0.5.0 | Apache-2.0 OR MIT |
 | glow | 0.17.0 | MIT OR Apache-2.0 OR Zlib |
@@ -127,6 +127,7 @@ Every crate linked into the shipped programs (the app and the command line) for 
 | pxfm | 0.1.30 | BSD-3-Clause OR Apache-2.0 |
 | quick-error | 2.0.1 | MIT/Apache-2.0 |
 | quote | 1.0.47 | MIT OR Apache-2.0 |
+| rand_core | 0.10.1 | MIT OR Apache-2.0 |
 | range-alloc | 0.1.5 | MIT OR Apache-2.0 |
 | raw-window-handle | 0.6.2 | MIT OR Apache-2.0 OR Zlib |
 | rayon | 1.12.0 | MIT OR Apache-2.0 |
