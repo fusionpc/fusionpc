@@ -239,7 +239,7 @@ impl JunkPage {
                 action = Some(Action::RunAsAdmin);
             }
         }
-        if junk::cleans_inside(&self.rows, self.elevated, &self.guarded) {
+        if junk::reaches_guarded(&self.rows, self.elevated, &self.guarded) {
             ui.add_space(8.0);
             let said = "Windows Security's ransomware protection (Controlled folder access) is on and may stop FusionPC partway through a clean. Allow FusionPC once: Virus & threat protection settings, Manage Controlled folder access, Allow an app through Controlled folder access. Then press Scan again.";
             text.label(ui, said, Role::Body, ink, Some(wrap));
@@ -563,6 +563,14 @@ mod tests {
         // Only the row FusionPC may clean counts towards Clean.
         assert!(labels.iter().any(|l| l == "Clean 2.0 KB"), "{labels:?}");
         assert!(page.scanning.is_none(), "no scan started");
+
+        // Clearing the guarded row's box keeps the notice, so nothing below it moves.
+        page.rows[0].selected = false;
+        let (labels, _) = buttons(&mut page);
+        assert!(
+            labels.iter().any(|l| l == "Open Windows Security"),
+            "{labels:?}"
+        );
 
         // Controlled folder access says nothing when the clean stays out of what it guards.
         let mut temp = row("Temp", 2048, true);

@@ -12,9 +12,9 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
   halfway: restart the PC, then run it again so the file check (SFC) runs. Activity shows it as waiting for a
   restart, and the command line exits with an error until the repair has run to the end.
 - **Junk files warns about ransomware protection only when it matters.** The notice about Windows Security's
-  Controlled folder access showed after every scan while it was on. Now it shows only when something selected
-  is inside a folder it guards (Documents, Pictures, Videos, Music, Favorites, the Desktop, or one you added);
-  temporary files, caches and Downloads are not guarded.
+  Controlled folder access showed after every scan while it was on. Now it shows only when the scan found
+  something inside a folder it guards (Documents, Pictures, Videos, Music, Favorites, the Desktop, or one you
+  added); temporary files, caches and Downloads are not guarded.
 
 ## 0.3.0 (2026-12-14)
 

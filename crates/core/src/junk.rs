@@ -507,15 +507,22 @@ pub fn cleanable_size(found: &[Found], elevated: bool) -> u64 {
         .sum()
 }
 
-/// Whether a clean with these rights (`elevated`) would remove something inside one of `guarded`
-/// (the folders Controlled folder access guards, [`crate::files::controlled_folders`]): only then
-/// can it stop the clean partway, so only then is it worth a word.
-pub fn cleans_inside(found: &[Found], elevated: bool, guarded: &[PathBuf]) -> bool {
+/// Whether the scan found something a clean with these rights (`elevated`) could remove inside one
+/// of `guarded` (the folders Controlled folder access guards, [`crate::files::controlled_folders`]):
+/// only then can it stop a clean partway, so only then is it worth a word. Selected or not, so the
+/// notice does not come and go, moving the page, as boxes change; a found folder counts when it
+/// holds a guarded one, because the clean goes into it.
+pub fn reaches_guarded(found: &[Found], elevated: bool, guarded: &[PathBuf]) -> bool {
     found
         .iter()
-        .filter(|row| row.selected && row.can_clean(elevated))
+        .filter(|row| row.can_clean(elevated))
         .flat_map(|row| &row.paths)
-        .any(|(path, _)| crate::files::inside_any(path, guarded))
+        .any(|(path, _)| {
+            crate::files::inside_any(path, guarded)
+                || guarded
+                    .iter()
+                    .any(|folder| crate::files::inside_any(folder, std::slice::from_ref(path)))
+        })
 }
 
 /// The rows as a clean with these rights (`elevated`) would take them: the selected ones that need
@@ -1424,7 +1431,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_clean_inside_a_guarded_folder_is_one_controlled_folder_access_can_stop() {
+    fn only_a_clean_that_reaches_a_guarded_folder_is_one_controlled_folder_access_can_stop() {
         let guarded = [PathBuf::from(r"C:\Users\Ana\Desktop")];
         let temp = row(
             "temp",
@@ -1440,23 +1447,51 @@ mod tests {
             Risk::Low,
             &[(r"C:\Users\Ana\Desktop\old.lnk", 1)],
         );
-        assert!(
-            !cleans_inside(&[temp.clone(), desk.clone()], false, &guarded),
-            "not selected"
-        );
+        assert!(!reaches_guarded(
+            std::slice::from_ref(&temp),
+            false,
+            &guarded
+        ));
+        // Selected or not: the notice stays put while boxes change.
+        assert!(reaches_guarded(
+            &[temp.clone(), desk.clone()],
+            false,
+            &guarded
+        ));
         desk.selected = true;
-        assert!(cleans_inside(
+        assert!(reaches_guarded(
             &[temp.clone(), desk.clone()],
             false,
             &guarded
         ));
         desk.needs_admin = true;
         assert!(
-            !cleans_inside(&[temp.clone(), desk.clone()], false, &guarded),
+            !reaches_guarded(&[temp.clone(), desk.clone()], false, &guarded),
             "left out without the rights"
         );
-        assert!(cleans_inside(&[temp.clone(), desk], true, &guarded));
-        assert!(!cleans_inside(&[temp], true, &[]), "nothing guarded");
+        assert!(reaches_guarded(&[temp.clone(), desk], true, &guarded));
+        assert!(
+            !reaches_guarded(std::slice::from_ref(&temp), true, &[]),
+            "nothing guarded"
+        );
+
+        // A found folder that holds a guarded one: the clean goes into it.
+        let users = row(
+            "users",
+            "Old profile",
+            false,
+            Risk::Low,
+            &[(r"C:\Users\Ana", 1)],
+        );
+        assert!(reaches_guarded(&[users], false, &guarded));
+        let sibling = row(
+            "dl",
+            "Downloads",
+            false,
+            Risk::Low,
+            &[(r"C:\Users\Ana\Downloads", 1)],
+        );
+        assert!(!reaches_guarded(&[sibling], false, &guarded));
     }
 
     fn row(id: &str, name: &str, selected: bool, risk: Risk, paths: &[(&str, u64)]) -> Found {
