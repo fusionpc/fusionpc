@@ -72,6 +72,13 @@ pub fn personal_folders() -> Vec<std::path::PathBuf> {
     imp::personal_folders()
 }
 
+/// The folders Controlled folder access guards out of the box, as Windows says (wherever they
+/// were moved): Documents, Pictures, Videos, Music, Favorites and the Desktop, the person's own
+/// and the Public ones. Those Windows will not name are left out.
+pub fn controlled_folders() -> Vec<std::path::PathBuf> {
+    imp::controlled_folders()
+}
+
 /// The person's Documents and Downloads folders, as Windows says (wherever they were moved).
 pub fn documents_folder() -> io::Result<std::path::PathBuf> {
     imp::documents_folder()
@@ -471,6 +478,31 @@ mod imp {
         .collect()
     }
 
+    pub fn controlled_folders() -> Vec<std::path::PathBuf> {
+        use windows_sys::Win32::UI::Shell::{
+            FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Favorites, FOLDERID_Music,
+            FOLDERID_Pictures, FOLDERID_PublicDesktop, FOLDERID_PublicDocuments,
+            FOLDERID_PublicMusic, FOLDERID_PublicPictures, FOLDERID_PublicVideos, FOLDERID_Videos,
+        };
+        [
+            FOLDERID_Documents,
+            FOLDERID_Pictures,
+            FOLDERID_Videos,
+            FOLDERID_Music,
+            FOLDERID_Favorites,
+            FOLDERID_Desktop,
+            FOLDERID_PublicDocuments,
+            FOLDERID_PublicPictures,
+            FOLDERID_PublicVideos,
+            FOLDERID_PublicMusic,
+            FOLDERID_PublicDesktop,
+        ]
+        .iter()
+        .filter_map(|id| known_folder(id, "a guarded folder").ok())
+        .map(std::path::PathBuf::from)
+        .collect()
+    }
+
     pub fn program_files_folder() -> io::Result<std::path::PathBuf> {
         use windows_sys::Win32::UI::Shell::FOLDERID_ProgramFiles;
         known_folder(&FOLDERID_ProgramFiles, "Program Files").map(std::path::PathBuf::from)
@@ -596,6 +628,9 @@ mod imp {
     pub fn personal_folders() -> Vec<std::path::PathBuf> {
         Vec::new()
     }
+    pub fn controlled_folders() -> Vec<std::path::PathBuf> {
+        Vec::new()
+    }
     pub fn documents_folder() -> io::Result<std::path::PathBuf> {
         none().map(|()| std::path::PathBuf::new())
     }
@@ -617,6 +652,19 @@ mod imp {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_guarded_folders_hold_documents_but_not_downloads() {
+        let guarded = controlled_folders();
+        assert!(
+            guarded.contains(&documents_folder().unwrap()),
+            "{guarded:?}"
+        );
+        assert!(
+            !guarded.contains(&downloads_folder().unwrap()),
+            "{guarded:?}"
+        );
+    }
 
     /// Flushing the DNS cache only makes the next lookups ask the network again.
     #[test]

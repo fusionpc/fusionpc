@@ -507,6 +507,24 @@ pub fn cleanable_size(found: &[Found], elevated: bool) -> u64 {
         .sum()
 }
 
+/// Whether the scan found something a clean with these rights (`elevated`) could remove inside one
+/// of `guarded` (the folders Controlled folder access guards, [`crate::files::controlled_folders`]):
+/// only then can it stop a clean partway, so only then is it worth a word. Selected or not, so the
+/// notice does not come and go, moving the page, as boxes change; a found folder counts when it
+/// holds a guarded one, because the clean goes into it.
+pub fn reaches_guarded(found: &[Found], elevated: bool, guarded: &[PathBuf]) -> bool {
+    found
+        .iter()
+        .filter(|row| row.can_clean(elevated))
+        .flat_map(|row| &row.paths)
+        .any(|(path, _)| {
+            crate::files::inside_any(path, guarded)
+                || guarded
+                    .iter()
+                    .any(|folder| crate::files::inside_any(folder, std::slice::from_ref(path)))
+        })
+}
+
 /// The rows as a clean with these rights (`elevated`) would take them: the selected ones that need
 /// administrator rights are left out, so nothing is tried that can only fail.
 pub fn cleanable(found: &[Found], elevated: bool) -> Vec<Found> {
@@ -1410,6 +1428,70 @@ mod tests {
             rows,
             "as administrator nothing changes"
         );
+    }
+
+    #[test]
+    fn only_a_clean_that_reaches_a_guarded_folder_is_one_controlled_folder_access_can_stop() {
+        let guarded = [PathBuf::from(r"C:\Users\Ana\Desktop")];
+        let temp = row(
+            "temp",
+            "Temp",
+            true,
+            Risk::Safe,
+            &[(r"C:\Users\Ana\AppData\Local\Temp\a.tmp", 1)],
+        );
+        let mut desk = row(
+            "desk",
+            "Desktop shortcuts",
+            false,
+            Risk::Low,
+            &[(r"C:\Users\Ana\Desktop\old.lnk", 1)],
+        );
+        assert!(!reaches_guarded(
+            std::slice::from_ref(&temp),
+            false,
+            &guarded
+        ));
+        // Selected or not: the notice stays put while boxes change.
+        assert!(reaches_guarded(
+            &[temp.clone(), desk.clone()],
+            false,
+            &guarded
+        ));
+        desk.selected = true;
+        assert!(reaches_guarded(
+            &[temp.clone(), desk.clone()],
+            false,
+            &guarded
+        ));
+        desk.needs_admin = true;
+        assert!(
+            !reaches_guarded(&[temp.clone(), desk.clone()], false, &guarded),
+            "left out without the rights"
+        );
+        assert!(reaches_guarded(&[temp.clone(), desk], true, &guarded));
+        assert!(
+            !reaches_guarded(std::slice::from_ref(&temp), true, &[]),
+            "nothing guarded"
+        );
+
+        // A found folder that holds a guarded one: the clean goes into it.
+        let users = row(
+            "users",
+            "Old profile",
+            false,
+            Risk::Low,
+            &[(r"C:\Users\Ana", 1)],
+        );
+        assert!(reaches_guarded(&[users], false, &guarded));
+        let sibling = row(
+            "dl",
+            "Downloads",
+            false,
+            Risk::Low,
+            &[(r"C:\Users\Ana\Downloads", 1)],
+        );
+        assert!(!reaches_guarded(&[sibling], false, &guarded));
     }
 
     fn row(id: &str, name: &str, selected: bool, risk: Risk, paths: &[(&str, u64)]) -> Found {
