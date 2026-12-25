@@ -234,6 +234,17 @@ Show the desktop's folders in File Explorer's side pane too (Control Panel, Recy
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` → `NavPaneShowAllFolders` = 1 (number)
 
+### Recycle Bin in the side pane
+
+Show the Recycle Bin in File Explorer's side pane, so you can open it or drag files to it from any folder.
+
+- **Id:** `recycle-bin-in-side-pane`
+- **Risk:** Cosmetic
+- **Applies to:** every supported version of Windows
+- **Good to know:** Shows in File Explorer windows opened after the change. It pins the Recycle Bin with System.IsPinnedToNameSpaceTree, the property Windows documents for what the side pane shows.
+- **Registry values it sets:**
+  - `HKEY_CURRENT_USER\Software\Classes\CLSID\{645FF040-5081-101B-9F08-00AA002F954E}` → `System.IsPinnedToNameSpaceTree` = 1 (number)
+
 ### Drive letters before drive names
 
 File Explorer shows (C:) Local Disk instead of Local Disk (C:), so drives line up by letter.
@@ -575,6 +586,18 @@ Microsoft Edge stops when you close its last window, and does not start in the b
 - **Registry values it sets:**
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `StartupBoostEnabled` = 0 (number)
   - `HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge` → `BackgroundModeEnabled` = 0 (number)
+
+### File Explorer not preloaded
+
+Windows stops keeping a File Explorer window ready in the background. Frees the memory it would keep.
+
+- **Id:** `no-file-explorer-preloading`
+- **Risk:** Safe
+- **Applies to:** Windows build 26100 and newer
+- **Needs administrator rights:** yes
+- **Good to know:** Takes effect after you sign out. File Explorer may open a little slower. Microsoft documents this policy for Pro, Education and Enterprise, on Windows 11 24H2 build 26100.8099 and later; Home and earlier builds may ignore it. Needs administrator rights, because Windows protects policy settings.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\Explorer` → `DisableFileExplorerPrelaunch` = 1 (number)
 
 ## Privacy
 
@@ -973,6 +996,30 @@ Stop this PC from accepting Windows Remote Assistance, where someone you invite 
 - **Good to know:** Needs administrator rights, because Windows protects policy settings. Remote Desktop has its own switch on the Security page.
 - **Registry values it sets:**
   - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services` → `fAllowToGetHelp` = 0 (number)
+
+### No automatic sign-in after an update restart
+
+Stop Windows signing you back in by itself, then locking the PC, when it restarts to finish an update. You sign in yourself after the restart.
+
+- **Id:** `no-sign-in-after-update-restart`
+- **Risk:** Safe
+- **Applies to:** Windows build 18362 and newer
+- **Needs administrator rights:** yes
+- **Good to know:** Needs administrator rights, because Windows protects policy settings. Apps that start at sign-in wait until you sign in, so an update may take a little longer to finish.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System` → `DisableAutomaticRestartSignOn` = 1 (number)
+
+### No clipboard sharing between devices
+
+Stop what you copy being sent to your other devices signed in with the same account. The clipboard history on this PC still works.
+
+- **Id:** `no-clipboard-sharing-between-devices`
+- **Risk:** Safe
+- **Applies to:** Windows build 17763 and newer
+- **Needs administrator rights:** yes
+- **Good to know:** Needs administrator rights. Microsoft documents this policy for Pro, Education and Enterprise; Home may ignore it. It takes effect at once.
+- **Registry values it sets:**
+  - `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\System` → `AllowCrossDeviceClipboard` = 0 (number)
 
 ### OneDrive does not take over your folders
 

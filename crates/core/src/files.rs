@@ -475,6 +475,45 @@ pub fn controlled_folder_access_allows(
         .any(|(name, _)| name.eq_ignore_ascii_case(&wanted))
 }
 
+/// The folders Controlled folder access guards: Windows' own (`defaults`, from
+/// `fusionpc_win::system::controlled_folders`) and the ones the person or a policy added. Windows
+/// may hide the added ones from a program without administrator rights; then only the defaults
+/// are known.
+pub fn controlled_folders(
+    reg: &dyn crate::registry::Registry,
+    defaults: Vec<PathBuf>,
+) -> Vec<PathBuf> {
+    use crate::registry::{Hive, View};
+    let mut folders = defaults;
+    for key in [CONTROLLED_FOLDER_ACCESS, CONTROLLED_FOLDER_ACCESS_POLICY] {
+        let added = reg
+            .values(
+                Hive::LocalMachine,
+                View::Native,
+                &format!(r"{key}\ProtectedFolders"),
+            )
+            .unwrap_or_default();
+        folders.extend(added.into_iter().map(|(name, _)| PathBuf::from(name)));
+    }
+    folders
+}
+
+/// Whether `path` is one of `folders` or inside one, by whole names and ignoring letter case
+/// (`Documents2` is not inside `Documents`).
+pub fn inside_any(path: &Path, folders: &[PathBuf]) -> bool {
+    let parts = |p: &Path| -> Vec<String> {
+        p.components()
+            .filter(|c| !matches!(c, std::path::Component::CurDir))
+            .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+            .collect()
+    };
+    let path = parts(path);
+    folders.iter().any(|folder| {
+        let folder = parts(folder);
+        !folder.is_empty() && path.starts_with(&folder)
+    })
+}
+
 /// Why a force delete failed when no program holds the path. With Controlled folder access on,
 /// that is the likely cause: it blocks programs it does not know from changing Documents,
 /// Pictures, the Desktop and other folders, and Windows only says "access denied".
@@ -826,6 +865,52 @@ mod tests {
             dir.path().join("tree").exists(),
             "nothing is removed once cancelled"
         );
+    }
+
+    #[test]
+    fn a_path_is_inside_a_guarded_folder_only_by_whole_names() {
+        let folders = [PathBuf::from(r"C:\Users\Ana\Documents")];
+        for (path, inside) in [
+            (r"C:\Users\Ana\Documents", true),
+            (r"c:\users\ana\documents\Notes\a.txt", true),
+            (r"C:\Users\Ana\Documents2\a.txt", false),
+            (r"C:\Users\Ana\Downloads\setup.exe", false),
+            (r"C:\Users\Ana\AppData\Local\Temp\x.tmp", false),
+            (r"C:\Users\Ana", false),
+        ] {
+            assert_eq!(inside_any(Path::new(path), &folders), inside, "{path}");
+        }
+        assert!(!inside_any(Path::new(r"C:\a"), &[]));
+        assert!(
+            !inside_any(Path::new(r"C:\a"), &[PathBuf::new()]),
+            "an empty folder guards nothing"
+        );
+    }
+
+    #[test]
+    fn guarded_folders_are_windows_own_and_the_ones_added() {
+        use crate::registry::{Hive, Value, View};
+        let reg = FakeRegistry::default();
+        let defaults = vec![PathBuf::from(r"C:\Users\Ana\Documents")];
+        assert_eq!(controlled_folders(&reg, defaults.clone()), defaults);
+        reg.put(
+            Hive::LocalMachine,
+            View::Native,
+            &format!(r"{CONTROLLED_FOLDER_ACCESS}\ProtectedFolders"),
+            r"D:\Photos",
+            Value::dword(0),
+        );
+        reg.put(
+            Hive::LocalMachine,
+            View::Native,
+            &format!(r"{CONTROLLED_FOLDER_ACCESS_POLICY}\ProtectedFolders"),
+            r"E:\Work",
+            Value::dword(0),
+        );
+        let folders = controlled_folders(&reg, defaults);
+        assert!(inside_any(Path::new(r"D:\Photos\2026\a.jpg"), &folders));
+        assert!(inside_any(Path::new(r"E:\Work\b.docx"), &folders));
+        assert!(!inside_any(Path::new(r"D:\Temp\c.tmp"), &folders));
     }
 
     #[test]

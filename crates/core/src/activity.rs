@@ -274,6 +274,9 @@ fn one_title(entry: &Entry) -> String {
         (Kind::Program, "start repair") => format!("Started: {}", entry.target),
         (Kind::Program, "finish repair") if entry.ok => format!("Finished: {}", entry.target),
         (Kind::Program, "finish repair") => format!("Did not finish: {}", entry.target),
+        (Kind::Program, "pause repair") => {
+            format!("Waiting for a restart to finish: {}", entry.target)
+        }
         (Kind::Program, _) => match program_deed(entry) {
             Some((verb, package)) => format!("{verb} {package}"),
             None => format!("Ran {}", short_command(&entry.target)),
@@ -687,6 +690,17 @@ mod tests {
             )),
             "powercfg /setactive 1"
         );
+    }
+
+    #[test]
+    fn a_repair_waiting_for_a_restart_reads_as_neither_finished_nor_failed() {
+        let paused = entry(0, Kind::Program, "pause repair", "Repair Windows files");
+        assert_eq!(
+            one_title(&paused),
+            "Waiting for a restart to finish: Repair Windows files"
+        );
+        let done = entry(0, Kind::Program, "finish repair", "Repair Windows files");
+        assert_eq!(one_title(&done), "Finished: Repair Windows files");
     }
 
     #[test]

@@ -1662,6 +1662,28 @@
       ]
     },
     {
+      "id": "recycle-bin-in-side-pane",
+      "name": "Recycle Bin in the side pane",
+      "group": "Explorer",
+      "risk": "cosmetic",
+      "description": "Show the Recycle Bin in File Explorer's side pane, so you can open it or drag files to it from any folder.",
+      "note": "Shows in File Explorer windows opened after the change. It pins the Recycle Bin with System.IsPinnedToNameSpaceTree, the property Windows documents for what the side pane shows.",
+      "created_keys": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Classes\\CLSID\\{645FF040-5081-101B-9F08-00AA002F954E}"
+        }
+      ],
+      "changes": [
+        {
+          "hive": "current_user",
+          "key": "Software\\Classes\\CLSID\\{645FF040-5081-101B-9F08-00AA002F954E}",
+          "name": "System.IsPinnedToNameSpaceTree",
+          "dword": 1
+        }
+      ]
+    },
+    {
       "id": "drive-letters-first",
       "name": "Drive letters before drive names",
       "group": "Explorer",
@@ -1833,6 +1855,25 @@
           "key": "Software\\Policies\\Microsoft\\Edge",
           "name": "BackgroundModeEnabled",
           "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-file-explorer-preloading",
+      "name": "File Explorer not preloaded",
+      "group": "Speed",
+      "risk": "safe",
+      "description": "Windows stops keeping a File Explorer window ready in the background. Frees the memory it would keep.",
+      "note": "Takes effect after you sign out. File Explorer may open a little slower. Microsoft documents this policy for Pro, Education and Enterprise, on Windows 11 24H2 build 26100.8099 and later; Home and earlier builds may ignore it. Needs administrator rights, because Windows protects policy settings.",
+      "needs_admin": true,
+      "min_build": 26100,
+      "finish": "sign_out",
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer",
+          "name": "DisableFileExplorerPrelaunch",
+          "dword": 1
         }
       ]
     },
@@ -2215,6 +2256,42 @@
           "hive": "local_machine",
           "key": "SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services",
           "name": "fAllowToGetHelp",
+          "dword": 0
+        }
+      ]
+    },
+    {
+      "id": "no-sign-in-after-update-restart",
+      "name": "No automatic sign-in after an update restart",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop Windows signing you back in by itself, then locking the PC, when it restarts to finish an update. You sign in yourself after the restart.",
+      "note": "Needs administrator rights, because Windows protects policy settings. Apps that start at sign-in wait until you sign in, so an update may take a little longer to finish.",
+      "needs_admin": true,
+      "min_build": 18362,
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+          "name": "DisableAutomaticRestartSignOn",
+          "dword": 1
+        }
+      ]
+    },
+    {
+      "id": "no-clipboard-sharing-between-devices",
+      "name": "No clipboard sharing between devices",
+      "group": "Privacy",
+      "risk": "safe",
+      "description": "Stop what you copy being sent to your other devices signed in with the same account. The clipboard history on this PC still works.",
+      "note": "Needs administrator rights. Microsoft documents this policy for Pro, Education and Enterprise; Home may ignore it. It takes effect at once.",
+      "needs_admin": true,
+      "min_build": 17763,
+      "changes": [
+        {
+          "hive": "local_machine",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+          "name": "AllowCrossDeviceClipboard",
           "dword": 0
         }
       ]

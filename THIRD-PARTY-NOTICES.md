@@ -56,6 +56,7 @@ Each logo is the icon the program's maker publishes on its own website or in its
 - `crates/app/assets/logos/ArtCraft.DesignCraft.png`: DesignCraft, from https://raw.githubusercontent.com/storytold/designcraft/main/assets/app-icon/designcraft-1024.png
 - `crates/app/assets/logos/ArtCraft.EffectCraft.png`: EffectCraft, from https://raw.githubusercontent.com/storytold/effectcraft/main/assets/app-icon/effectcraft-1024.png
 - `crates/app/assets/logos/ArtCraft.FilmCraft.png`: FilmCraft, from https://raw.githubusercontent.com/storytold/filmcraft/main/assets/app-icon/filmcraft-1024.png
+- `crates/app/assets/logos/ArtCraft.FigCraft.png`: FigCraft, from https://raw.githubusercontent.com/storytold/figcraft/main/assets/app-icon/figcraft-1024.png
 - `crates/app/assets/logos/ArtCraft.GridCraft.png`: GridCraft, from https://raw.githubusercontent.com/storytold/gridcraft/main/assets/app-icon/gridcraft-1024.png
 - `crates/app/assets/logos/ArtCraft.LightCraft.png`: LightCraft, from https://raw.githubusercontent.com/storytold/lightcraft/main/assets/app-icon/lightcraft-1024.png
 - `crates/app/assets/logos/ArtCraft.MaterialCraft.png`: MaterialCraft, from https://raw.githubusercontent.com/storytold/materialcraft/main/assets/app-icon/materialcraft-1024.png
@@ -189,3 +190,44 @@ Each logo is the icon the program's maker publishes on its own website or in its
 - `crates/app/assets/logos/Yarn.Yarn.png`: Yarn, from https://yarnpkg.com/img/yarn-favicon.svg
 - `crates/app/assets/logos/ZedIndustries.Zed.png`: Zed, from https://raw.githubusercontent.com/zed-industries/zed/main/crates/auto_update_helper/app-icon.ico
 - `crates/app/assets/logos/Zoom.Zoom.png`: Zoom, from https://github.com/zoom.png?size=460
+
+### ArtCraft app icons
+
+The icons above that come from the storytold repositories are each app's own artwork, licensed like the app under MIT or Apache-2.0 at the user's option (the app's `assets/app-icon/LICENSE.txt`, or its repository licence where there is none). FusionPC takes them under the MIT licence:
+
+- CADCraft (https://github.com/storytold/cadcraft): Copyright (c) 2026 ArtCraft Team and the CADCraft contributors
+- Craft Anything (https://github.com/storytold/craft-anything): Copyright (c) 2026 ArtCraft Team and the Craft Anything contributors
+- DeckCraft (https://github.com/storytold/deckcraft): Copyright (c) 2026 ArtCraft Team and the DeckCraft contributors
+- DesignCraft (https://github.com/storytold/designcraft): Copyright (c) 2026 ArtCraft Team and the DesignCraft contributors
+- EffectCraft (https://github.com/storytold/effectcraft): Copyright (c) 2026 ArtCraft Team and the EffectCraft contributors
+- FigCraft (https://github.com/storytold/figcraft): Copyright (c) 2026 ArtCraft Team and the FigCraft contributors
+- FilmCraft (https://github.com/storytold/filmcraft): Copyright (c) 2026 ArtCraft Team and the FilmCraft contributors
+- GridCraft (https://github.com/storytold/gridcraft): Copyright (c) 2026 ArtCraft Team and the GridCraft contributors
+- LightCraft (https://github.com/storytold/lightcraft): Copyright (c) 2026 ArtCraft Team and the LightCraft contributors
+- MaterialCraft (https://github.com/storytold/materialcraft): Copyright (c) 2026 ArtCraft Team and the MaterialCraft contributors
+- PdfCraft (https://github.com/storytold/pdfcraft): Copyright (c) 2026 ArtCraft Team and the PdfCraft contributors
+- PhotoCraft (https://github.com/storytold/photocraft): Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors
+- SoundCraft (https://github.com/storytold/soundcraft): Copyright (c) 2026 ArtCraft Team and the SoundCraft contributors
+- TextureCraft (https://github.com/storytold/texturecraft): Copyright (c) 2026 ArtCraft Team and the TextureCraft contributors
+- VectorCraft (https://github.com/storytold/vectorcraft): Copyright (c) 2026 ArtCraft Team and the VectorCraft contributors
+- WordCraft (https://github.com/storytold/wordcraft): Copyright (c) 2026 ArtCraft Team and the WordCraft contributors
+
+```text
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

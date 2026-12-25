@@ -5,6 +5,38 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ## Unreleased
 
+### Fixed
+
+- **Repair Windows files no longer fails when DISM asks for a restart.** When DISM repaired Windows' files and
+  needed a restart to finish, the repair said it did not finish and skipped the file check. Now it says it is
+  halfway: restart the PC, then run it again so the file check (SFC) runs. Activity shows it as waiting for a
+  restart, and the command line exits with an error until the repair has run to the end.
+- **Junk files warns about ransomware protection only when it matters.** The notice about Windows Security's
+  Controlled folder access showed after every scan while it was on. Now it shows only when the scan found
+  something inside a folder it guards (Documents, Pictures, Videos, Music, Favorites, the Desktop, or one you
+  added); temporary files, caches and Downloads are not guarded.
+- **FusionPC's icon on the taskbar when it runs as administrator.** The taskbar showed a blank window icon
+  instead of FusionPC's, because Windows keeps the taskbar from asking an administrator window for its icon.
+### New
+
+- **Two privacy optimizations:** no automatic sign-in after an update restart (Windows no longer signs you back
+  in by itself to finish an update), and no clipboard sharing between devices (what you copy is no longer sent
+  to your other devices signed in with the same account; Microsoft documents this one for Pro, Education and
+  Enterprise).
+### New
+
+- **Every ArtCraft app in the catalog:** ArtCraft Launcher and FigCraft join the other ArtCraft apps, and the
+  ArtCraft set now installs all of them that need no account (16, with the Launcher) in one go.
+### New
+
+- **File Explorer not preloaded:** a Speed optimization that stops Windows from keeping a File Explorer window
+  ready in the background, which frees the memory it holds. File Explorer may open a little slower. It uses
+  Microsoft's documented policy, so it needs administrator rights and works on Windows 11 24H2 build 26100.8099
+  or later, in Pro, Education and Enterprise; Home may ignore it.
+### New
+
+- **Recycle Bin in the side pane:** an Explorer optimization that shows the Recycle Bin in File Explorer's side
+  pane on its own, without the whole desktop tree that "All folders in the side pane" adds.
 ### New
 
 - **Settings file:** Save on the Optimizations page writes which optimizations are on to a file, and Load
