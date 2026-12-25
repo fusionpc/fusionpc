@@ -145,7 +145,7 @@ pub struct Overview {
     errand_said: Vec<Result<String, String>>,
     /// The score drawn as a fusion reactor, each area a stretch of its plasma.
     reactor: crate::reactor::Reactor,
-    /// Whether automatic care is set up and the days since the last clean, for "Worth a look".
+    /// Whether automatic care is set up and the days since the last clean, for Recommended.
     care: fusionpc_core::attention::Readings,
     care_arriving: Option<Receiver<fusionpc_core::attention::Readings>>,
     /// The system drive's size and free bytes, and Windows Security's switches, for the tiles.

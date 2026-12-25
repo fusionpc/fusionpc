@@ -1,4 +1,4 @@
-//! "Worth a look" at the end of the Overview's Recommended list: what needs the person but costs
+//! The end of the Overview's Recommended list, after what costs points: what needs the person but costs
 //! the health score nothing, each leading to the page that deals with it. Neutral words, no
 //! alarms.
 

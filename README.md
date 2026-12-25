@@ -36,7 +36,7 @@ Early development.
   extensions; drivers and their backup; restore points; Windows' own repairs (system files, Windows
   Update, network, clock) and a WinGet repair; and Windows' own tools, from Device Manager to Sound, one
   click away.
-- **Applications:** a catalog of 156 programs installed through WinGet from their makers' own packages,
+- **Applications:** a catalog of 158 programs installed through WinGet from their makers' own packages,
   with ready-made sets (Fresh PC, Work from home, Student, Gaming, Creative and more); Windows features;
   program updates, one at a time or all at once; and uninstalls that find what a program leaves behind.
 - **Automatic care and Activity:** cleaning on a schedule, and a record of every change FusionPC makes.
