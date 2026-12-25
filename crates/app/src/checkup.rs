@@ -142,6 +142,23 @@ impl Health {
         }
     }
 
+    /// A check already done, with this report, for tests.
+    #[cfg(test)]
+    pub fn read(report: HealthReport) -> Self {
+        let info = SystemInfo {
+            name: "Windows 11 Pro".into(),
+            display_version: "25H2".into(),
+            build: Some(26200),
+            revision: None,
+            installed: None,
+            platform: fusionpc_win::platform(),
+        };
+        Self {
+            result: Some((report, info)),
+            ..Self::default()
+        }
+    }
+
     /// The last full report, once there is one.
     pub fn report(&self) -> Option<&HealthReport> {
         self.result.as_ref().map(|(report, _)| report)

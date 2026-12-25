@@ -2392,4 +2392,276 @@ mod tests {
         );
         assert_eq!(and_list(&["Space", "Privacy"]), "Space and Privacy");
     }
+
+    /// The page drawn without a window, as a screen reader hears it, and pressed as a person would.
+    struct Drawn {
+        ctx: egui::Context,
+        text: Text,
+        theme: Theme,
+        width: f32,
+        page: Overview,
+        /// Each thing's words and its place.
+        heard: Vec<(String, egui::Rect)>,
+    }
+
+    impl Drawn {
+        fn new(page: Overview, width: f32) -> Self {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut drawn = Self {
+                ctx,
+                text: Text::new(),
+                theme: Theme::light(crate::theme::WINDOWS_BLUE),
+                width,
+                page,
+                heard: Vec::new(),
+            };
+            // Twice: the cards even up from the frame before.
+            drawn.frame(Vec::new());
+            drawn.frame(Vec::new());
+            drawn
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) -> Option<Action> {
+            let screen =
+                egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(self.width, 3000.0));
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            let mut action = None;
+            let ctx = self.ctx.clone();
+            let mut out = ctx.run_ui(input, |ui| {
+                action = self.page.show(ui, &mut self.text, &self.theme, None);
+            });
+            out.textures_delta.clear();
+            let tree = out.platform_output.accesskit_update.expect("a tree");
+            self.heard = tree
+                .nodes
+                .iter()
+                .filter_map(|(_, n)| {
+                    let words = n.label().or_else(|| n.value())?.to_string();
+                    let b = n.bounds()?;
+                    let min = egui::pos2(b.x0 as f32, b.y0 as f32);
+                    let max = egui::pos2(b.x1 as f32, b.y1 as f32);
+                    Some((words, egui::Rect::from_min_max(min, max)))
+                })
+                .collect();
+            action
+        }
+
+        /// Where the first thing whose words start with `start` is.
+        fn place(&self, start: &str) -> Option<egui::Rect> {
+            self.heard
+                .iter()
+                .find(|(words, _)| words.starts_with(start))
+                .map(|(_, at)| *at)
+        }
+
+        fn says(&self, start: &str) -> bool {
+            self.place(start).is_some()
+        }
+
+        /// Clicks it, and returns what the page asks for.
+        fn press(&mut self, start: &str) -> Option<Action> {
+            let at = self
+                .place(start)
+                .unwrap_or_else(|| panic!("no {start}: {:?}", self.heard))
+                .center();
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            self.frame(vec![egui::Event::PointerMoved(at)]);
+            let down = self.frame(vec![button(true)]);
+            let up = self.frame(vec![button(false)]);
+            // Once more, for what the press opened.
+            self.frame(Vec::new());
+            down.or(up)
+        }
+    }
+
+    /// A page with everything read: a nearly full drive and one protection off.
+    fn read_page() -> Overview {
+        use fusionpc_core::boot::{Boot, BootReport, BootState};
+        let mut page = quiet_page();
+        page.inputs = Inputs {
+            disk_used: 0.94,
+            slow_startup: Some(0),
+            cleanable: Some(0),
+            protections_off: Some(1),
+            broad_extensions: Some(0),
+            up_to_date: Some(Vec::new()),
+            updates_stopped: Some(false),
+            ..blank()
+        };
+        page.waiting = [0; 5];
+        page.took = Some(std::time::Duration::from_secs(1));
+        page.facts.disk = Some((119 << 30, 7 << 30));
+        page.facts.startup_on = Some(12);
+        page.facts.boot = BootState::Ready(BootReport {
+            boots: [21, 24, 27]
+                .map(|seconds| Boot {
+                    when: format!("start {seconds}"),
+                    seconds,
+                })
+                .to_vec(),
+            slow: Vec::new(),
+        });
+        page
+    }
+
+    #[test]
+    fn the_page_says_the_score_the_areas_and_what_to_do() {
+        for width in [1000.0, 700.0, 420.0] {
+            let drawn = Drawn::new(read_page(), width);
+            for words in [
+                "Health score 77 of 100",
+                "Good, but the system drive is filling up",
+                "Speed: The last start took 21 s",
+                "Space: 7 GB free of 119 GB",
+                "Security: 1 protection is off",
+                "Privacy: Windows shares only what it needs",
+                "Up to date: Windows and drivers are current",
+                "Recommended, 2 things",
+                "The last 3 starts, in seconds; 24 on average. 12 apps start with Windows.",
+            ] {
+                assert!(drawn.says(words), "{width}: {words}: {:?}", drawn.heard);
+            }
+            for (words, at) in &drawn.heard {
+                assert!(
+                    at.max.x <= width + 1.0,
+                    "{width}: {words} runs out at {at:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_buttons_stay_put_while_the_readings_arrive() {
+        for width in [1000.0, 700.0, 420.0] {
+            let done = Drawn::new(read_page(), width);
+            let checking = Drawn::new(quiet_page(), width);
+            assert!(checking.says("Checking this PC"));
+            assert!(checking.says("Still reading Speed, Space, Security, Privacy and Up to date"));
+            for button in ["Ignite", "Rescan"] {
+                assert!(done.says(button), "{button}");
+                assert_eq!(
+                    checking.place(button),
+                    done.place(button),
+                    "{width}: {button}"
+                );
+            }
+            let card = |drawn: &Drawn| drawn.place("Space: ").map(|at| at.top());
+            assert!(card(&done).is_some());
+            assert_eq!(card(&checking), card(&done), "{width}");
+        }
+    }
+
+    #[test]
+    fn each_area_card_opens_its_page() {
+        let mut drawn = Drawn::new(read_page(), 1000.0);
+        for (card, page) in [
+            ("Speed: ", "startup"),
+            ("Space: ", "space"),
+            ("Security: ", "security"),
+            ("Privacy: ", "optimizations"),
+            ("Up to date: ", "updates"),
+        ] {
+            match drawn.press(card) {
+                Some(Action::Open(opened)) => assert_eq!(opened, page),
+                _ => panic!("{card} opened nothing"),
+            }
+        }
+        assert!(matches!(
+            drawn.press("Startup apps"),
+            Some(Action::Open("startup"))
+        ));
+    }
+
+    #[test]
+    fn the_health_check_opens_to_its_report_and_closes() {
+        use fusionpc_core::health::{Finding, HealthReport, Severity};
+        let mut page = read_page();
+        page.health = crate::checkup::Health::read(HealthReport {
+            findings: vec![Finding {
+                id: "x",
+                severity: Severity::Notice,
+                title: "No restore point for 40 days".into(),
+                detail: "One lets you undo a bad change.".into(),
+                tool: Some(fusionpc_core::health::Tool::RestorePoints),
+            }],
+            fine: Vec::new(),
+        });
+        let mut drawn = Drawn::new(page, 1000.0);
+        assert!(!drawn.says("Save report"), "closed at first");
+        assert!(drawn.press("Show: Health check").is_none());
+        assert!(drawn.says("Save report"));
+        assert!(drawn.says("Windows 11 Pro 25H2"), "{:?}", drawn.heard);
+        drawn.press("Hide: Health check");
+        assert!(!drawn.says("Save report"));
+    }
+
+    #[test]
+    fn the_last_ignition_opens_to_put_back_which_asks_first() {
+        let mut page = read_page();
+        let measure = |score| lastignition::Measure {
+            score: Some(score),
+            free: Some(7 << 30),
+            startup_on: Some(12),
+        };
+        page.last = Some(Record {
+            at: 1,
+            before: measure(70),
+            after: Some(measure(77)),
+            start_before: None,
+            start_after: None,
+            done: vec![lastignition::Done::Hibernation { bytes: 8 << 30 }],
+            put_back: None,
+            restored: Vec::new(),
+        });
+        page.put_back_said = vec![Err("It could not be put back: busy".into())];
+        let mut drawn = Drawn::new(page, 1000.0);
+        assert!(!drawn.says("Put back"));
+        drawn.press("Show: Last ignition");
+        assert!(drawn.says("Before") && drawn.says("After"));
+        assert!(drawn.says("It could not be put back: busy"));
+        assert!(matches!(
+            drawn.press("Put back"),
+            Some(Action::AskPutBack(_))
+        ));
+    }
+
+    #[test]
+    fn without_the_start_log_the_card_offers_to_run_as_administrator() {
+        let mut page = read_page();
+        page.facts.boot = fusionpc_core::boot::BootState::NeedsAdmin;
+        let mut drawn = Drawn::new(page, 1000.0);
+        let elevated = fusionpc_win::is_elevated() == Some(true);
+        let link = "Run as administrator: 12 apps start with Windows";
+        assert_eq!(drawn.says(link), !elevated, "{:?}", drawn.heard);
+        if !elevated {
+            assert!(matches!(drawn.press(link), Some(Action::RunAsAdmin)));
+        }
+    }
+
+    #[test]
+    fn the_line_under_the_headline_says_what_ignite_did() {
+        let mut page = read_page();
+        page.week = Some("Up 2 since last week".into());
+        assert_eq!(page.note(Some(77), &[]).0, "Up 2 since last week");
+        page.said = vec![Ok("Removed 1 GB.".into())];
+        page.before_ignite = Some(70);
+        assert_eq!(page.note(Some(77), &[]).0, "Ignite gained 7 points");
+        page.before_ignite = Some(77);
+        assert_eq!(page.note(Some(77), &[]).0, "Ignite is done");
+        page.said = vec![Err("busy".into())];
+        assert_eq!(page.note(Some(77), &[]).0, "Ignite could not do any of it");
+        let (_keep, receive) = channel();
+        page.igniting = Some(receive);
+        assert!(page.note(Some(77), &[]).0.starts_with("Doing the steps"));
+    }
 }
