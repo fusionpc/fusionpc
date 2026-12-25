@@ -31,6 +31,7 @@ pub fn of(id: &str) -> Option<&'static [u8]> {
             include_bytes!("../assets/logos/ArtCraft.DesignCraft.png")
         }
         "artcraft.effectcraft" => include_bytes!("../assets/logos/ArtCraft.EffectCraft.png"),
+        "artcraft.figcraft" => include_bytes!("../assets/logos/ArtCraft.FigCraft.png"),
         "artcraft.filmcraft" => include_bytes!("../assets/logos/ArtCraft.FilmCraft.png"),
         "artcraft.gridcraft" => include_bytes!("../assets/logos/ArtCraft.GridCraft.png"),
         "artcraft.lightcraft" => {
@@ -246,13 +247,15 @@ mod tests {
             .map(|dir| dir.count())
             .unwrap_or(0);
         assert_eq!(found, files);
-        assert_eq!(found, 151);
+        assert_eq!(found, 152);
         assert!(of("No.Such.Program").is_none());
-        // Every ArtCraft app in the catalog shows its own icon.
+        // Every ArtCraft app in the catalog shows its own icon, except the Launcher: its icon is the
+        // ArtCraft mark, whose terms (craft-launcher docs/brand/LICENSE-brand.txt) allow it only
+        // inside ArtCraft's own repository and the Launcher, so it shows its category's glyph.
         for program in catalog
             .programs
             .iter()
-            .filter(|p| p.id.starts_with("ArtCraft."))
+            .filter(|p| p.id.starts_with("ArtCraft.") && p.id != "ArtCraft.CraftLauncher")
         {
             assert!(of(&program.id).is_some(), "{} has no logo", program.id);
         }

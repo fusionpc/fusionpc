@@ -2298,6 +2298,13 @@ pub fn repair(command: &RepairCommand) -> Result<(), String> {
             for line in &outcome.lines {
                 println!("  {line}");
             }
+            if outcome.waiting {
+                // Not finished: a caller going by the exit code must not take it for done.
+                return Err(format!(
+                    "{} is halfway: restart the PC, then run it again to finish",
+                    chosen.title()
+                ));
+            }
             if outcome.restart_needed && outcome.ok {
                 println!("Done. Restart the PC to finish.");
             }

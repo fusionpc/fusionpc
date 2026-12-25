@@ -180,7 +180,7 @@ OWN = {
     for name in (
         "photocraft", "filmcraft", "effectcraft", "texturecraft", "materialcraft", "cadcraft",
         "wordcraft", "gridcraft", "deckcraft", "craft-anything", "lightcraft", "vectorcraft",
-        "designcraft", "pdfcraft", "soundcraft",
+        "designcraft", "pdfcraft", "soundcraft", "figcraft",
     )
 }
 
