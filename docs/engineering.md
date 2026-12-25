@@ -224,8 +224,8 @@ means defaults.
 - Both programs stand alone: the app draws with egui on wgpu (Direct3D 12, else Windows' own renderers) and
   needs no framework installed. `.cargo/config.toml` links the C runtime in (`crt-static`), so neither program
   needs the Visual C++ Redistributable; `cargo xtask package` checks it.
-- The icon in `crates/app/assets` is drawn in `tools/icon/fusionpc-app-icon.html`; open it in a browser to
-  save the sizes after changing the artwork.
+- The icon in `crates/app/assets` is drawn in `tools/icon/fusionpc-app-icon.html`. After changing the artwork run
+  `python tools/icon/make_icon.py`, which draws every size with Edge, then `cargo xtask assets --write`.
 
 ## Translations
 The app is in English only.
