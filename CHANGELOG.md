@@ -33,6 +33,10 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
   ready in the background, which frees the memory it holds. File Explorer may open a little slower. It uses
   Microsoft's documented policy, so it needs administrator rights and works on Windows 11 24H2 build 26100.8099
   or later, in Pro, Education and Enterprise; Home may ignore it.
+### New
+
+- **Recycle Bin in the side pane:** an Explorer optimization that shows the Recycle Bin in File Explorer's side
+  pane on its own, without the whole desktop tree that "All folders in the side pane" adds.
 
 ## 0.3.0 (2026-12-14)
 
