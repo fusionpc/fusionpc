@@ -5,6 +5,26 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ## Unreleased
 
+### New
+
+- **Two privacy optimizations:** no automatic sign-in after an update restart (Windows no longer signs you back
+  in by itself to finish an update), and no clipboard sharing between devices (what you copy is no longer sent
+  to your other devices signed in with the same account; Microsoft documents this one for Pro, Education and
+  Enterprise).
+- **Every ArtCraft app in the catalog:** ArtCraft Launcher and FigCraft join the other ArtCraft apps, and the
+  ArtCraft set now installs all of them that need no account (16, with the Launcher) in one go.
+- **File Explorer not preloaded:** a Speed optimization that stops Windows from keeping a File Explorer window
+  ready in the background, which frees the memory it holds. File Explorer may open a little slower. It uses
+  Microsoft's documented policy, so it needs administrator rights and works on Windows 11 24H2 build 26100.8099
+  or later, in Pro, Education and Enterprise; Home may ignore it.
+- **Recycle Bin in the side pane:** an Explorer optimization that shows the Recycle Bin in File Explorer's side
+  pane on its own, without the whole desktop tree that "All folders in the side pane" adds.
+- **Settings file:** Save on the Optimizations page writes which optimizations are on to a file, and Load
+  switches on what a saved file names, on this PC after a reinstall or on another one. Loading shows what will
+  switch on, what is already on and what is left alone and why, and changes nothing until you confirm. It never
+  switches anything off, and the file names only optimizations FusionPC already has. Also
+  `fusionpc-cli tweaks save` and `tweaks load`.
+
 ### Fixed
 
 - **Repair Windows files no longer fails when DISM asks for a restart.** When DISM repaired Windows' files and
@@ -17,33 +37,6 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
   added); temporary files, caches and Downloads are not guarded.
 - **FusionPC's icon on the taskbar when it runs as administrator.** The taskbar showed a blank window icon
   instead of FusionPC's, because Windows keeps the taskbar from asking an administrator window for its icon.
-### New
-
-- **Two privacy optimizations:** no automatic sign-in after an update restart (Windows no longer signs you back
-  in by itself to finish an update), and no clipboard sharing between devices (what you copy is no longer sent
-  to your other devices signed in with the same account; Microsoft documents this one for Pro, Education and
-  Enterprise).
-### New
-
-- **Every ArtCraft app in the catalog:** ArtCraft Launcher and FigCraft join the other ArtCraft apps, and the
-  ArtCraft set now installs all of them that need no account (16, with the Launcher) in one go.
-### New
-
-- **File Explorer not preloaded:** a Speed optimization that stops Windows from keeping a File Explorer window
-  ready in the background, which frees the memory it holds. File Explorer may open a little slower. It uses
-  Microsoft's documented policy, so it needs administrator rights and works on Windows 11 24H2 build 26100.8099
-  or later, in Pro, Education and Enterprise; Home may ignore it.
-### New
-
-- **Recycle Bin in the side pane:** an Explorer optimization that shows the Recycle Bin in File Explorer's side
-  pane on its own, without the whole desktop tree that "All folders in the side pane" adds.
-### New
-
-- **Settings file:** Save on the Optimizations page writes which optimizations are on to a file, and Load
-  switches on what a saved file names, on this PC after a reinstall or on another one. Loading shows what will
-  switch on, what is already on and what is left alone and why, and changes nothing until you confirm. It never
-  switches anything off, and the file names only optimizations FusionPC already has. Also
-  `fusionpc-cli tweaks save` and `tweaks load`.
 
 ## 0.3.0 (2026-12-14)
 
