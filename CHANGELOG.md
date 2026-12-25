@@ -37,6 +37,13 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 - **Recycle Bin in the side pane:** an Explorer optimization that shows the Recycle Bin in File Explorer's side
   pane on its own, without the whole desktop tree that "All folders in the side pane" adds.
+### New
+
+- **Settings file:** Save on the Optimizations page writes which optimizations are on to a file, and Load
+  switches on what a saved file names, on this PC after a reinstall or on another one. Loading shows what will
+  switch on, what is already on and what is left alone and why, and changes nothing until you confirm. It never
+  switches anything off, and the file names only optimizations FusionPC already has. Also
+  `fusionpc-cli tweaks save` and `tweaks load`.
 
 ## 0.3.0 (2026-12-14)
 

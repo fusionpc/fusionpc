@@ -85,6 +85,7 @@ pub mod scorehistory;
 pub mod search;
 pub mod security;
 pub mod selfupdate;
+pub mod settings_file;
 pub mod similar;
 pub mod space;
 pub mod spacepage;

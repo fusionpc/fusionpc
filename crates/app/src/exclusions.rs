@@ -148,7 +148,7 @@ impl ExclusionsPage {
         if let Some(kind) = browse {
             let title = match kind {
                 fusionpc_win::picker::Kind::Folder => "Choose a folder FusionPC must never touch",
-                fusionpc_win::picker::Kind::File => "Choose a file FusionPC must never touch",
+                _ => "Choose a file FusionPC must never touch",
             };
             self.picker.open(ui.ctx(), kind, title);
         }

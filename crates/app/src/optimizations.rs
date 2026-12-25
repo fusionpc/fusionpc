@@ -5,7 +5,9 @@
 //!
 //! Bundles come first on Optimizations: several settings applied or taken back together
 //! (`fusionpc_core::bundles`). Pressing one asks first (the one question dialog), naming what
-//! changes and what is left alone.
+//! changes and what is left alone. Under them, a settings file (`fusionpc_core::settings_file`):
+//! Save writes which settings are on to a file, Load switches on what a file names after the
+//! same kind of question, and never switches anything off.
 //!
 //! Each setting says its risk beside its switch unless it is Safe, and a drop-down narrows the
 //! list by risk (`fusionpc_core::optimizations::Show`); it only hides rows, nothing is switched.
@@ -21,7 +23,9 @@ use eframe::egui::Ui;
 use fusionpc_core::bundles::{self, Bundle, Prompt};
 use fusionpc_core::optimizations::{self, Entry, Show};
 use fusionpc_core::registry::{Registry, SystemRegistry};
+use fusionpc_core::settings_file::{self, Review};
 use fusionpc_core::tweaks::{self, Risk, State};
+use fusionpc_win::picker::Kind;
 
 use crate::text::{Ink, Role, Text};
 use crate::theme::Theme;
@@ -34,7 +38,8 @@ pub const TASKBAR_GROUP: &str = "Taskbar";
 pub enum Action {
     /// Start FusionPC again as administrator, on this page.
     RunAsAdmin,
-    /// Ask this question; a yes goes back through [`OptimizationsPage::run_bundle`].
+    /// Ask this question (a bundle, or loading a settings file); a yes goes back through
+    /// [`OptimizationsPage::run_bundle`].
     Ask(Question),
     /// Show what a setting changes; there is nothing to answer.
     Details(Question),
@@ -59,7 +64,16 @@ pub struct OptimizationsPage {
     /// Whether FusionPC's window had the focus last frame: coming back to it, Windows is asked
     /// again whether it is activated (the person may have activated it meanwhile).
     focused: bool,
+    /// Windows' picker for the settings file, and what it was opened for.
+    picker: crate::widgets::picker::Picker,
+    saving: bool,
+    /// The settings file asked about, with the review the question showed.
+    loading: Option<Review>,
 }
+
+/// The settings file's type, as the pickers list it.
+const FILE_LABEL: &str = "FusionPC settings";
+const FILE_PATTERN: &str = "*.fusionpc.json";
 
 impl Default for OptimizationsPage {
     fn default() -> Self {
@@ -72,6 +86,9 @@ impl Default for OptimizationsPage {
             members: None,
             show: 0,
             focused: true,
+            picker: crate::widgets::picker::Picker::default(),
+            saving: false,
+            loading: None,
         }
     }
 }
@@ -95,9 +112,20 @@ impl OptimizationsPage {
         saved.touched
     }
 
-    /// Carries out the bundle asked about, after the person said yes, and reads the settings
-    /// again so the page shows what Windows now holds. Returns whether anything changed.
+    /// Carries out the bundle or settings file asked about, after the person said yes, and reads
+    /// the settings again so the page shows what Windows now holds. Returns whether anything
+    /// changed.
     pub fn run_bundle(&mut self) -> bool {
+        if let Some(review) = self.loading.take() {
+            let Some(dir) = fusionpc_core::appsettings::data_dir() else {
+                return false;
+            };
+            let outcome = settings_file::load(&review, &SystemRegistry, &dir);
+            self.note = Some(settings_file::summary(&outcome));
+            self.read_again();
+            // A failed one can still have changed a value halfway: the Overview counts again.
+            return outcome.changed > 0 || !outcome.failed.is_empty();
+        }
         let Some(prompt) = self.prompt.take() else {
             return false;
         };
@@ -109,8 +137,17 @@ impl OptimizationsPage {
         };
         let outcome = bundles::run(&prompt.plan, prompt.action, &SystemRegistry, &dir);
         self.note = Some(bundles::summary(bundle, &outcome));
-        self.entries = Some(optimizations::read());
-        outcome.changed > 0
+        self.read_again();
+        outcome.changed > 0 || !outcome.failed.is_empty()
+    }
+
+    /// Reads every setting again after several changed at once, keeping what each started as.
+    fn read_again(&mut self) {
+        let fresh = optimizations::read();
+        self.entries = Some(match &self.entries {
+            Some(old) => optimizations::carry_over(old, fresh),
+            None => fresh,
+        });
     }
 
     /// The bundles: each with how much of it is on and the buttons that do something.
@@ -123,6 +160,29 @@ impl OptimizationsPage {
         can: bool,
     ) -> Option<Action> {
         let ink = Ink::new(t.text, t.window);
+        // The picker answers on a later frame; what it chose is said where a bundle's result is.
+        let mut load_asked = None;
+        match self.picker.chosen() {
+            Some(Ok(path)) if self.saving => {
+                // Read now, not the page's list: a setting may have changed since it was read.
+                let now = optimizations::states(&optimizations::read());
+                self.note = Some(save_file(&path, &now));
+            }
+            Some(Ok(path)) => match settings_file::read(&path) {
+                Ok(file) => {
+                    let build = fusionpc_core::system::read_here().build;
+                    let review =
+                        settings_file::review(&file, &SystemRegistry, build, self.elevated);
+                    load_asked = Some(load_question(&review));
+                    self.loading = Some(review);
+                    self.prompt = None;
+                    self.note = None;
+                }
+                Err(why) => self.note = Some(why),
+            },
+            Some(Err(why)) => self.note = Some(format!("Windows' picker did not open: {why}")),
+            None => {}
+        }
         ui.add_space(20.0);
         text.label(ui, "Bundles", Role::BodyStrong, ink, None);
         ui.add_space(8.0);
@@ -176,6 +236,49 @@ impl OptimizationsPage {
                     }
                 });
         }
+        // Save and Load: Load writes to the registry, so it needs what the bundles need; Save
+        // only reads, and is held only while the picker is open.
+        let picking = self.picker.open_now();
+        let (mut save, mut load) = (false, false);
+        Row::new(
+            "\u{E74E}",
+            "Settings file",
+            "Save which optimizations are on to a file, or switch on the ones a saved file names on this PC or another. Loading never switches anything off.",
+        )
+        .show(ui, text, t, |ui, text| {
+            load = Button::new("Load")
+                .spoken("Load a settings file")
+                .enabled(can && !picking)
+                .show(ui, text, t)
+                .clicked();
+            save = Button::new("Save")
+                .spoken("Save a settings file")
+                .enabled(!picking)
+                .show(ui, text, t)
+                .clicked();
+        });
+        if save || load {
+            self.saving = save;
+            self.note = None;
+            let (kind, title) = if save {
+                let kind = Kind::Save {
+                    name: "My optimizations.fusionpc.json",
+                    label: FILE_LABEL,
+                    pattern: FILE_PATTERN,
+                };
+                (kind, "Save the optimizations that are on")
+            } else {
+                let kind = Kind::Typed {
+                    label: FILE_LABEL,
+                    pattern: FILE_PATTERN,
+                };
+                (kind, "Load a settings file")
+            };
+            self.picker.open(ui.ctx(), kind, title);
+        }
+        if let Some(question) = load_asked {
+            return Some(Action::Ask(question));
+        }
         if let Some(bundle) = details.and_then(|i| self.bundles.get(i)).copied() {
             let entries = self.entries.as_deref().unwrap_or_default();
             let can_keep_undo = fusionpc_core::appsettings::data_dir().is_some();
@@ -202,6 +305,7 @@ impl OptimizationsPage {
         };
         let question = question(bundle, &prompt);
         self.prompt = Some(prompt);
+        self.loading = None;
         self.note = None;
         Some(Action::Ask(question))
     }
@@ -402,6 +506,75 @@ fn rows(
     (in_group, shown, show)
 }
 
+/// Writes the settings file for what is on and says what happened, as a bundle's result is said.
+fn save_file(path: &std::path::Path, states: &[(&'static str, State)]) -> String {
+    let today = fusionpc_core::dates::Date::local(std::time::SystemTime::now());
+    let build = fusionpc_core::system::read_here().build;
+    let (file, partly) = settings_file::current(states.iter().copied(), build, today);
+    let name = shown_name(path);
+    // Windows' save picker already asked before replacing a file that was there.
+    match settings_file::write(path, &file, true) {
+        Ok(()) => {
+            let count = file.optimizations.len();
+            let mut said = format!(
+                "Settings file: saved {count} {} that {} on to {name}.",
+                if count == 1 {
+                    "optimization"
+                } else {
+                    "optimizations"
+                },
+                if count == 1 { "is" } else { "are" },
+            );
+            if partly > 0 {
+                said.push_str(&format!(" Left out {partly} only partly on."));
+            }
+            said
+        }
+        Err(e) => format!("Settings file: {name} could not be written: {e}."),
+    }
+}
+
+/// A file's name as the note says it: long ones shortened in the middle, so the note stays the
+/// one line the page keeps for it.
+fn shown_name(path: &std::path::Path) -> String {
+    const LONGEST: usize = 40;
+    let name = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    let chars: Vec<char> = name.chars().collect();
+    if chars.len() <= LONGEST {
+        return name;
+    }
+    let half = (LONGEST - 1) / 2;
+    let head: String = chars.iter().take(half).collect();
+    let tail: String = chars.iter().skip(chars.len() - half).collect();
+    format!("{head}…{tail}")
+}
+
+/// The question before a settings file switches settings on; with nothing to switch on it only
+/// says why.
+fn load_question(review: &Review) -> Question {
+    let mut lines = review.lines();
+    if !review.changes_anything() {
+        lines.push("Nothing to switch on.".to_string());
+    }
+    Question {
+        title: "Load a settings file".to_string(),
+        lines,
+        notes: vec![
+            "Nothing is switched off. What each one replaces is saved first, so its switch puts it back."
+                .to_string(),
+        ],
+        yes: review
+            .changes_anything()
+            .then(|| "Switch on".to_string()),
+        // It writes to the registry: Cancel is the default button.
+        final_step: true,
+        ..Question::default()
+    }
+}
+
 /// The question before a bundle changes settings; with nothing to change it only says so.
 fn question(bundle: &Bundle, prompt: &Prompt) -> Question {
     let (title, lines) = bundles::prompt_lines(bundle, prompt);
@@ -565,6 +738,66 @@ mod tests {
             assert_ne!(group_glyph(tweak.group), general, "{}", tweak.group);
         }
         assert!(tweaks::all().iter().any(|t| t.group == TASKBAR_GROUP));
+    }
+
+    #[test]
+    fn loading_a_settings_file_asks_only_when_something_would_switch_on() {
+        let mut review = Review::default();
+        review.already_on.push("Show file extensions");
+        review.unknown.push("gone-since-0-3".to_string());
+        let nothing = load_question(&review);
+        assert_eq!(nothing.yes, None, "only Close when nothing would change");
+        assert_eq!(
+            nothing.lines.last().map(String::as_str),
+            Some("Nothing to switch on.")
+        );
+        review.plan.change.push("hide-task-view");
+        review.plan.names.push("Hide the Task View button");
+        let asked = load_question(&review);
+        assert_eq!(asked.yes.as_deref(), Some("Switch on"));
+        assert_eq!(
+            asked.lines.first().map(String::as_str),
+            Some("Will switch on (1):")
+        );
+        assert!(
+            asked
+                .notes
+                .iter()
+                .any(|n| n.starts_with("Nothing is switched off."))
+        );
+        assert!(
+            asked.final_step,
+            "it writes to the registry: Cancel is the default"
+        );
+    }
+
+    #[test]
+    fn saving_writes_what_is_on_and_says_so_in_one_short_line() {
+        let dir = std::env::temp_dir().join(format!("fusionpc-app-save-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("scratch folder");
+        let path = dir.join("mine.fusionpc.json");
+        let states = [
+            ("taskbar-no-badges", State::On),
+            ("no-sign-in-blur", State::Partly),
+            ("hide-task-view", State::On),
+        ];
+        assert_eq!(
+            save_file(&path, &states),
+            "Settings file: saved 2 optimizations that are on to mine.fusionpc.json. Left out 1 only partly on."
+        );
+        let saved = settings_file::read(&path).expect("read back");
+        assert_eq!(saved.optimizations, ["taskbar-no-badges", "hide-task-view"]);
+        let one = save_file(&path, &states[..1]);
+        assert!(one.contains("saved 1 optimization that is on"), "{one}");
+        let missing = save_file(&dir.join("no-such-folder").join("x.fusionpc.json"), &states);
+        assert!(missing.contains("could not be written"), "{missing}");
+        let long = std::path::Path::new(&"a".repeat(100)).with_extension("fusionpc.json");
+        let shown = shown_name(&long);
+        assert_eq!(shown.chars().count(), 39);
+        assert!(
+            shown.contains('…') && shown.ends_with(".fusionpc.json"),
+            "{shown}"
+        );
     }
 
     #[test]

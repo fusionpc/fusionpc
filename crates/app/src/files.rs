@@ -139,8 +139,8 @@ impl FilesPage {
         });
         if let Some(kind) = browse {
             let title = match kind {
-                Kind::File => "Choose the file to remove for good",
                 Kind::Folder => "Choose the folder to remove for good",
+                _ => "Choose the file to remove for good",
             };
             self.picker.open(ui.ctx(), kind, title);
         }

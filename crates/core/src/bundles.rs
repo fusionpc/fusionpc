@@ -137,10 +137,33 @@ pub fn plan(
     build: Option<u32>,
     elevated: bool,
 ) -> Plan {
+    plan_members(bundle.members(build), action, reg, elevated, |tweak| {
+        if action == Action::Undo {
+            also_on_in(bundle, tweak, reg, build)
+        } else {
+            None
+        }
+    })
+}
+
+/// What switching on a list of optimizations would do, as a bundle's plan says it: the list a
+/// settings file names ([`crate::settings_file`]), already narrowed to what fits this Windows.
+pub fn plan_switch_on(members: Vec<&'static Tweak>, reg: &dyn Registry, elevated: bool) -> Plan {
+    plan_members(members, Action::Apply, reg, elevated, |_| None)
+}
+
+/// The plan for `members`. `kept` says why one is left alone because something else holds it.
+fn plan_members(
+    members: Vec<&'static Tweak>,
+    action: Action,
+    reg: &dyn Registry,
+    elevated: bool,
+    kept: impl Fn(&Tweak) -> Option<Cow<'static, str>>,
+) -> Plan {
     let mut plan = Plan::default();
     // Run as another account, the person's own settings are that account's: left alone.
     let machine_only = crate::elevation::current().machine_only();
-    for tweak in bundle.members(build) {
+    for tweak in members {
         if machine_only
             && tweak
                 .changes
@@ -162,9 +185,7 @@ pub fn plan(
         if already {
             continue;
         }
-        if action == Action::Undo
-            && let Some(other) = also_on_in(bundle, tweak, reg, build)
-        {
+        if let Some(other) = kept(tweak) {
             plan.skip.push((tweak.name, other));
         } else if tweak.needs_admin && !elevated {
             plan.skip
@@ -246,7 +267,12 @@ pub fn run(plan: &Plan, action: Action, reg: &dyn Registry, undo_dir: &Path) -> 
 
 /// The sentence shown after a bundle ran.
 pub fn summary(bundle: &Bundle, outcome: &Outcome) -> String {
-    let mut line = format!("{}: {} changed", bundle.name(), outcome.changed);
+    summary_named(bundle.name(), outcome)
+}
+
+/// The sentence shown after a plan ran, starting with what ran it.
+pub fn summary_named(name: &str, outcome: &Outcome) -> String {
+    let mut line = format!("{name}: {} changed", outcome.changed);
     if !outcome.failed.is_empty() {
         line.push_str(&format!(", {} could not be changed", outcome.failed.len()));
     }

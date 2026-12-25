@@ -133,10 +133,10 @@ pub const TOPICS: &[Topic] = &[
     Topic {
         id: "optimizations",
         title: "Optimizations",
-        what: "Small, well-known Windows settings that make it quieter or quicker: over thirty for Explorer, the taskbar, speed, gaming, privacy, notifications and Windows' AI features (Recall, Click to Do, Copilot in Windows and Edge, AI in Paint and Notepad), plus presets (Quieter Windows, Faster desktop, Privacy first, Tidy Explorer) that switch a named list on together after showing you what is in it. Every one is listed with its registry values in docs/tweaks.md, and its Details button shows them with what is there now and what switching it off puts back.",
+        what: "Small, well-known Windows settings that make it quieter or quicker: over thirty for Explorer, the taskbar, speed, gaming, privacy, notifications and Windows' AI features (Recall, Click to Do, Copilot in Windows and Edge, AI in Paint and Notepad), plus presets (Quieter Windows, Faster desktop, Privacy first, Tidy Explorer) that switch a named list on together after showing you what is in it. Save writes which ones are on to a settings file, and Load switches on what such a file names, on this PC or another, after showing what will change; it never switches anything off. Every one is listed with its registry values in docs/tweaks.md, and its Details button shows them with what is there now and what switching it off puts back.",
         never: "Turn off security features, remove programs, or change anything without saving what was there first.",
         undo: "Switch the optimization off: exactly what was there before comes back.",
-        command: "fusionpc-cli tweaks list|show|on|off|presets|preset",
+        command: "fusionpc-cli tweaks list|show|on|off|presets|preset|save|load",
         admin: "One machine-wide setting needs it.",
     },
     Topic {

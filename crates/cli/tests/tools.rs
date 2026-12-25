@@ -763,6 +763,77 @@ fn tweaks_list_groups_the_optimizations_and_unknown_ones_are_refused() {
 }
 
 #[test]
+fn tweaks_save_writes_a_settings_file_and_load_reviews_it_before_changing_anything() {
+    let sb = Sandbox::new();
+    // Saving only reads the settings.
+    let file = sb.dir.join("mine.fusionpc.json");
+    let saved = sb.read_only(&["tweaks", "save", &arg(&file)]);
+    assert_eq!(code(&saved), 0, "{}", errors(&saved));
+    assert!(text(&saved).starts_with("Saved "), "{}", text(&saved));
+    let written: Value =
+        serde_json::from_slice(&std::fs::read(&file).expect("saved")).expect("JSON");
+    assert_eq!(written["kind"], "fusionpc-optimizations");
+    assert_eq!(written["format"], 1);
+    // A file that is there is replaced only when asked.
+    std::fs::write(&file, b"keep me").expect("written");
+    let again = sb.read_only(&["tweaks", "save", &arg(&file)]);
+    assert_eq!(code(&again), 1);
+    assert!(errors(&again).contains("refusing"), "{}", errors(&again));
+    assert_eq!(std::fs::read(&file).expect("kept"), b"keep me");
+
+    // Another program's file, or ids this FusionPC does not know: nothing to switch on.
+    let foreign = sb.write("foreign.json", br#"{"settings": ["dark"]}"#);
+    let out = sb.sandboxed(&["tweaks", "load", &arg(&foreign)]);
+    assert_eq!(code(&out), 1);
+    assert!(
+        errors(&out).contains("not a FusionPC settings file"),
+        "{}",
+        errors(&out)
+    );
+    let unknown = sb.write(
+        "unknown.fusionpc.json",
+        br#"{"kind": "fusionpc-optimizations", "format": 1, "optimizations": ["gone-since-0-3"]}"#,
+    );
+    let out = sb.sandboxed(&["tweaks", "load", &arg(&unknown)]);
+    assert_eq!(code(&out), 0, "{}", errors(&out));
+    let shown = text(&out);
+    assert!(
+        shown.contains("Not in this version of FusionPC (1):\n  gone-since-0-3"),
+        "{shown}"
+    );
+    assert!(shown.contains("Nothing to switch on."), "{shown}");
+
+    // Every optimization in the catalog: some are off on any PC, and without --force (and no
+    // terminal to ask in) the review is shown and nothing is switched.
+    let catalog: Value =
+        serde_json::from_str(include_str!("../../../config/tweaks.json")).expect("the catalog");
+    let ids: Vec<&str> = catalog["tweaks"]
+        .as_array()
+        .expect("tweaks")
+        .iter()
+        .filter_map(|t| t["id"].as_str())
+        .collect();
+    let every = serde_json::json!({
+        "kind": "fusionpc-optimizations", "format": 1, "optimizations": ids,
+    });
+    let every = sb.write("every.fusionpc.json", every.to_string().as_bytes());
+    let out = sb.sandboxed(&["tweaks", "load", &arg(&every)]);
+    if text(&out).contains("Will switch on (") {
+        assert_eq!(code(&out), 1, "{}", text(&out));
+        assert!(errors(&out).contains("refusing"), "{}", errors(&out));
+    } else {
+        // A PC with every one it can switch already on: nothing to ask.
+        assert_eq!(code(&out), 0, "{}", errors(&out));
+        assert!(
+            text(&out).contains("Nothing to switch on."),
+            "{}",
+            text(&out)
+        );
+    }
+    assert!(!sb.dir.join("appdata").exists(), "no undo file was written");
+}
+
+#[test]
 fn tweaks_show_names_each_value_and_what_switching_off_puts_back() {
     let sb = Sandbox::new();
     let out = sb.read_only(&["tweaks", "show", "show-file-extensions"]);

@@ -11,6 +11,10 @@ Each one has a risk level, from least to most:
 - **Moderate:** Something some people use stops working or works differently; its note says what.
 - **Caution:** Can leave the PC less protected, or cause trouble when used for the wrong reason. Never in a bundle.
 
+## Settings file
+
+Save on the Optimizations page (or `fusionpc-cli tweaks save <file>`) writes which optimizations are fully on to a `.fusionpc.json` file: their ids, the FusionPC version, the Windows build and the day, nothing else. Load (or `fusionpc-cli tweaks load <file>`) looks each id up in this catalog and shows what will switch on, what is already on, and what is left alone and why (not for this version of Windows, needs administrator rights or an activated Windows, or not in this version of FusionPC). Nothing changes until you confirm, and loading never switches anything off.
+
 ## Explorer
 
 ### Show file extensions
