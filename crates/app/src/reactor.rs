@@ -43,12 +43,6 @@ struct Look {
     spark: [f32; 3],
     total: Color32,
     caption: Color32,
-    /// The readout's lines: the plasma's state, and its measure.
-    readout: Color32,
-    readout_measure: Color32,
-    /// The empty part of a bar, and a row pointed at.
-    track: Color32,
-    hover: Color32,
 }
 
 const LOOK: Look = Look {
@@ -78,11 +72,7 @@ const LOOK: Look = Look {
     ],
     spark: [255.0, 220.0, 250.0],
     total: Color32::WHITE,
-    readout: reactor::READOUT,
-    readout_measure: reactor::READOUT_MEASURE,
     caption: reactor::CAPTION,
-    track: reactor::TRACK,
-    hover: reactor::HOVER,
 };
 
 /// The chamber's colours, for what is drawn on it beside the reactor.
@@ -91,13 +81,6 @@ pub struct Chamber {
     pub ground: Color32,
     pub text: Color32,
     pub quiet: Color32,
-    pub track: Color32,
-    pub hover: Color32,
-    /// The readout's lines: the plasma's state, and its measure.
-    pub readout: Color32,
-    pub readout_measure: Color32,
-    /// The panel's name and the message labels: a muted readout.
-    pub tag: Color32,
 }
 
 /// The chamber, the same in either theme.
@@ -106,11 +89,6 @@ pub fn chamber() -> Chamber {
         ground: LOOK.chamber,
         text: LOOK.total,
         quiet: LOOK.caption,
-        track: LOOK.track,
-        hover: LOOK.hover,
-        readout: LOOK.readout,
-        readout_measure: LOOK.readout_measure,
-        tag: reactor::TAG,
     }
 }
 
@@ -505,7 +483,7 @@ impl Reactor {
         self.ring_hover
     }
 
-    /// The part pointed at in the list beside the reactor, lit from the next frame.
+    /// The part whose card is pointed at under the reactor, lit from the next frame.
     pub fn set_hover(&mut self, part: Option<usize>) {
         self.list_hover = part;
     }

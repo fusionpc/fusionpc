@@ -32,8 +32,8 @@ pub enum Role {
     IconLarge,
     /// A glyph at 12 points: a chevron.
     IconSmall,
-    /// An instrument's readout: a monospaced face (Cascadia Mono, else Consolas) at 11 points.
-    Readout,
+    /// The one figure a page is about: the Overview's score.
+    Hero,
 }
 
 impl Role {
@@ -47,7 +47,7 @@ impl Role {
         Role::Icon,
         Role::IconLarge,
         Role::IconSmall,
-        Role::Readout,
+        Role::Hero,
     ];
 
     /// Drawn in the icon font.
@@ -67,7 +67,7 @@ impl Role {
             Role::Icon => (16.0, 400),
             Role::IconLarge => (20.0, 400),
             Role::IconSmall => (12.0, 400),
-            Role::Readout => (11.0, 600),
+            Role::Hero => (56.0, 600),
         }
     }
 
@@ -82,7 +82,7 @@ impl Role {
             Role::Icon => "Icon",
             Role::IconLarge => "Large icon",
             Role::IconSmall => "Small icon",
-            Role::Readout => "Readout",
+            Role::Hero => "Hero",
         }
     }
 }
@@ -97,8 +97,6 @@ pub struct Families {
     /// Subtitles and titles (its display optical size).
     pub display: String,
     pub icons: String,
-    /// Readouts (a monospaced face).
-    pub mono: String,
 }
 
 impl Families {
@@ -122,12 +120,6 @@ impl Families {
                 "Segoe MDL2 Assets"
             }
             .to_string(),
-            mono: if has("Cascadia Mono") {
-                "Cascadia Mono"
-            } else {
-                "Consolas"
-            }
-            .to_string(),
         }
     }
 
@@ -135,9 +127,8 @@ impl Families {
         match role {
             Role::Caption => &self.small,
             Role::Body | Role::BodyStrong => &self.text,
-            Role::Subtitle | Role::Title | Role::Display => &self.display,
+            Role::Subtitle | Role::Title | Role::Display | Role::Hero => &self.display,
             Role::Icon | Role::IconLarge | Role::IconSmall => &self.icons,
-            Role::Readout => &self.mono,
         }
     }
 }

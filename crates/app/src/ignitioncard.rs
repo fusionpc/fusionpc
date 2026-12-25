@@ -7,6 +7,7 @@ use fusionpc_core::lastignition::{self, Record};
 
 use crate::text::{Ink, Role, Text};
 use crate::theme::Theme;
+use crate::widgets::Button;
 
 /// What the card shows beyond the record.
 pub struct Shown<'a> {
@@ -19,48 +20,54 @@ pub struct Shown<'a> {
     pub offset: i64,
 }
 
-/// Draws the card. Returns whether Put back was pressed.
-pub fn show(ui: &mut Ui, text: &mut Text, t: &Theme, shown: &Shown<'_>) -> bool {
+/// Draws the card: one line until `open`. Returns whether Put back was pressed.
+pub fn show(ui: &mut Ui, text: &mut Text, t: &Theme, shown: &Shown<'_>, open: &mut bool) -> bool {
     let mut pressed = false;
     let record = shown.record;
-    crate::widgets::section(ui, text, t, "Last ignition", None, |ui, text| {
-        let mut title = lastignition::when(record.at, shown.now, shown.offset);
-        if let Some(back) = record.put_back {
-            title = format!(
-                "{title} \u{b7} put back {}",
-                lower_first(&lastignition::when(back, shown.now, shown.offset))
-            );
-        } else if shown.busy {
-            title = format!("{title} \u{b7} putting back\u{2026}");
-        }
-        let link = (lastignition::can_put_back(record) && !shown.busy).then_some("Put back");
-        let summary = lastignition::summary(record);
-        if crate::widgets::section::line(ui, text, t, "\u{E945}", &title, &summary, false, link) {
-            pressed = true;
-        }
-        let rows = lastignition::rows(record);
-        if !rows.is_empty() {
-            crate::widgets::section::row(ui, t, |ui| comparison(ui, text, t, &rows));
-        }
-        if !shown.said.is_empty() {
+    let mut when = lastignition::when(record.at, shown.now, shown.offset);
+    if let Some(back) = record.put_back {
+        when = format!(
+            "{when} \u{b7} put back {}",
+            lower_first(&lastignition::when(back, shown.now, shown.offset))
+        );
+    } else if shown.busy {
+        when = format!("{when} \u{b7} putting back\u{2026}");
+    }
+    let detail = format!("{when}: {}", lower_first(&lastignition::summary(record)));
+    let failed = shown.said.iter().any(Result::is_err);
+    crate::widgets::section::fold(
+        ui,
+        text,
+        t,
+        "\u{E81C}",
+        "Last ignition",
+        (&detail, failed),
+        true,
+        open,
+        |ui, text| {
+            let rows = lastignition::rows(record);
+            if !rows.is_empty() {
+                crate::widgets::section::row(ui, t, |ui| comparison(ui, text, t, &rows));
+            }
             crate::widgets::section::row(ui, t, |ui| {
+                // Always there, so nothing moves while it runs.
+                pressed = Button::new("Put back")
+                    .enabled(lastignition::can_put_back(record) && !shown.busy)
+                    .show(ui, text, t)
+                    .clicked();
                 let width = ui.available_width();
                 for said in shown.said {
+                    ui.add_space(6.0);
                     let (line, color) = match said {
                         Ok(line) => (line, t.secondary),
                         Err(line) => (line, t.caution),
                     };
-                    text.label(
-                        ui,
-                        line,
-                        Role::Caption,
-                        Ink::new(color, t.card),
-                        Some(width),
-                    );
+                    let ink = Ink::new(color, t.card);
+                    text.label(ui, line, Role::Caption, ink, Some(width));
                 }
             });
-        }
-    });
+        },
+    );
     pressed
 }
 

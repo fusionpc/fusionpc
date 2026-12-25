@@ -950,7 +950,7 @@ impl AppsPage {
             self.updates = None;
             self.catalog.winget_repaired();
         }
-        // A row of its own, there whether or not FusionPC has a newer version, so nothing under it
+        // Windows Update, and FusionPC's own update: a row of its own, there whether or not FusionPC has a newer version, so nothing under it
         // moves when a check finds one.
         let mut open_about = false;
         ui.add_space(8.0);
@@ -961,6 +961,13 @@ impl AppsPage {
             |ui| {
                 ui.set_min_size(row);
                 ui.spacing_mut().item_spacing.x = 8.0;
+                // Windows' own updates are on its own page. First, so it never moves.
+                if Button::new("Open Windows Update")
+                    .show(ui, text, t)
+                    .clicked()
+                {
+                    let _ = fusionpc_win::shell_open("ms-settings:windowsupdate", "");
+                }
                 if let Some(own) = &self.own_update {
                     text.label(ui, own, Role::BodyStrong, ink, None);
                     open_about = Button::new("Open About").show(ui, text, t).clicked();
@@ -1513,6 +1520,11 @@ mod tests {
             ..AppsPage::default()
         };
         assert!(!updates_buttons(&mut page).iter().any(|b| b == "Open About"));
+        assert!(
+            updates_buttons(&mut page)
+                .iter()
+                .any(|b| b == "Open Windows Update")
+        );
         page.set_own_update(Some("FusionPC 0.2.0 is available (About).".to_string()));
         let buttons = updates_buttons(&mut page);
         assert!(buttons.iter().any(|b| b == "Open About"), "{buttons:?}");

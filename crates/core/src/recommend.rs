@@ -26,8 +26,13 @@ pub struct Recommendation {
     pub glyph: &'static str,
     pub title: String,
     pub why: String,
+    /// What the score or the Health check calls it, so the Overview does not list it twice.
+    pub reading: String,
     /// Points it takes off the score; 0 for what is only worth a look.
     pub lost: i32,
+    /// Doing it may bring back only some of those points: how full the drive or the memory still is
+    /// decides.
+    pub partly: bool,
     pub act: Act,
 }
 
@@ -36,10 +41,18 @@ impl Recommendation {
     pub fn in_ignite(&self) -> bool {
         matches!(self.act, Act::Fix(_))
     }
+
+    /// The points doing it brings back: "+3 points", "up to +20 points"; `None` when it costs none.
+    pub fn gain(&self) -> Option<String> {
+        (self.lost > 0).then(|| {
+            let points =
+                crate::describe::plural(self.lost.unsigned_abs() as usize, "point", "points");
+            let up_to = if self.partly { "up to " } else { "" };
+            format!("{up_to}+{points}")
+        })
+    }
 }
 
-/// The rows, in the order shown. `found_junk` is everything the Junk files analysis found, to
-/// say how much of it is selected.
 /// The score's parts with each Health check finding pointing at its place in `findings`, a full
 /// report read separately (the score's reading keeps only its own report's places). A finding is
 /// matched by its title; one the report no longer has points nowhere, so its row opens the
@@ -62,6 +75,8 @@ pub fn align(parts: &[Part], findings: &[Finding]) -> Vec<Part> {
         .collect()
 }
 
+/// The rows, in the order shown. `found_junk` is everything the Junk files analysis found, to
+/// say how much of it is selected.
 pub fn list(
     parts: &[Part],
     fixes: &[Fix],
@@ -87,23 +102,32 @@ pub fn list(
     let mut rows: Vec<Recommendation> = Vec::new();
     for part in scored {
         let lost = -part.points;
-        let title = part.label.clone();
-        let row = |glyph, why: &str, act| Recommendation {
+        let reading = part.label.as_str();
+        let partly = matches!(part.source, Source::Memory | Source::Disk | Source::Junk);
+        let row = |glyph, title: &str, why: &str, act| Recommendation {
             glyph,
-            title: title.clone(),
+            title: title.to_string(),
             why: why.to_string(),
+            reading: reading.to_string(),
             lost,
+            partly,
             act,
         };
         rows.push(match part.source {
             Source::Memory => row(
                 "\u{E9D9}",
-                "Apps running now use most of it, so Windows gets slower. Fewer apps at startup leave more free.",
+                "Free up memory",
+                &format!(
+                    "{reading}, so Windows gets slower. Fewer apps at startup leave more free."
+                ),
                 Act::Page("startup"),
             ),
             Source::Disk => row(
                 "\u{EDA2}",
-                "Windows slows down, and updates can fail, when the drive is nearly full.",
+                "Free up the system drive",
+                &format!(
+                    "{reading}. Windows slows down, and updates can fail, when it is nearly full."
+                ),
                 Act::Page("space"),
             ),
             Source::Startup => {
@@ -111,7 +135,8 @@ pub fn list(
                 if apps.is_empty() {
                     row(
                         "\u{E7E8}",
-                        "Windows says they make every start slower.",
+                        "Speed up the start",
+                        &format!("{reading}, Windows says."),
                         Act::Page("startup"),
                     )
                 } else {
@@ -129,6 +154,7 @@ pub fn list(
                     let verb = if apps.len() == 1 { "adds" } else { "add" };
                     row(
                         "\u{E7E8}",
+                        "Speed up the start",
                         &format!("{names} {verb} about {seconds} s to every start."),
                         Act::Fix(apps.iter().map(|fix| crate::ignite::key(fix)).collect()),
                     )
@@ -137,47 +163,59 @@ pub fn list(
             Source::Junk => match take(|fix| matches!(fix, Fix::Clean { .. })).first() {
                 Some(fix @ Fix::Clean { bytes, .. }) => row(
                     "\u{E74D}",
+                    "Remove junk files",
                     &format!(
-                        "Temporary files and caches; {} of it is selected on Junk files.",
+                        "{reading}; {} of it is selected on Junk files.",
                         human(*bytes)
                     ),
                     Act::Fix(vec![crate::ignite::key(fix)]),
                 ),
                 _ => row(
                     "\u{E74D}",
-                    "Temporary files and caches Windows and apps leave behind.",
+                    "Remove junk files",
+                    &format!(
+                        "{reading}: temporary files and caches Windows and apps leave behind."
+                    ),
                     Act::Page("cleanup"),
                 ),
             },
             Source::Protections => row(
-                "\u{E72E}",
+                "\u{EA18}",
+                &turned(reading, "off", "Turn on"),
                 "Windows Security is not protecting everything it can.",
                 Act::Page("security"),
             ),
             Source::Sharing => row(
                 "\u{E9E9}",
+                &turned(reading, "on", "Turn off"),
                 "Windows shares more about how you use it than it needs to.",
                 Act::Page("optimizations"),
             ),
             Source::Extensions => row(
                 "\u{EA86}",
-                "They can read and change every website you open.",
+                "Review browser extensions",
+                &format!("{reading}: they can see and change every website you open."),
                 Act::Page("extensions"),
             ),
             Source::UpdatesStopped => row(
                 "\u{E895}",
-                "Security fixes no longer arrive on their own.",
+                "Let Windows update itself again",
+                &format!("{reading}, so security fixes no longer arrive on their own."),
                 Act::Page("optimizations"),
             ),
             Source::Finding(index) => {
                 let finding = findings.get(index);
-                let act = match finding.and_then(|f| f.tool).and_then(crate::checkup::go_for) {
+                let act = match finding
+                    .and_then(|f| f.tool)
+                    .and_then(crate::checkup::go_for)
+                {
                     Some(_) => Act::Finding(index),
                     // Nothing deals with it but the Overview's Health check card, which explains it.
                     None => Act::Page("home"),
                 };
                 row(
                     finding.and_then(|f| f.tool).map_or("\u{E9D9}", tool_glyph),
+                    reading,
                     finding.map_or("", |f| f.detail.as_str()),
                     act,
                 )
@@ -189,9 +227,11 @@ pub fn list(
         let (glyph, title, why) = step(fix, found_junk);
         rows.push(Recommendation {
             glyph,
+            reading: title.clone(),
             title,
             why,
             lost: 0,
+            partly: false,
             act: Act::Fix(vec![crate::ignite::key(fix)]),
         });
     }
@@ -199,10 +239,38 @@ pub fn list(
         glyph: look.glyph,
         title: look.title.to_string(),
         why: look.detail,
+        reading: look.title.to_string(),
         lost: 0,
+        partly: false,
         act: Act::Page(look.page),
     }));
     rows
+}
+
+/// What to do about a count of things that are in the wrong `state`: "3 protections are off" is
+/// "Turn on 3 protections". Words that do not end that way stay as they are.
+fn turned(reading: &str, state: &str, verb: &str) -> String {
+    [" is ", " are "]
+        .iter()
+        .find_map(|between| reading.strip_suffix(state)?.strip_suffix(between))
+        .map_or_else(|| reading.to_string(), |things| format!("{verb} {things}"))
+}
+
+/// The newer versions WinGet names, in one line: "Git 2.40 → 2.41 · and 3 more".
+pub fn newer_versions(list: &[crate::updater::Update]) -> String {
+    let mut names: Vec<String> = list
+        .iter()
+        .take(3)
+        .map(|u| {
+            // Some programs carry their version in their name; it is said once.
+            let name = u.name.strip_suffix(u.version.as_str()).unwrap_or(&u.name);
+            format!("{} {} \u{2192} {}", name.trim_end(), u.version, u.available)
+        })
+        .collect();
+    if list.len() > 3 {
+        names.push(format!("and {} more", list.len() - 3));
+    }
+    names.join(" \u{b7} ")
 }
 
 /// "A", "A and B", "A, B and C", "A, B, C and 2 more".
@@ -278,24 +346,14 @@ fn step(fix: &Fix, found_junk: Option<u64>) -> (&'static str, String, String) {
                 and_list(list.iter().map(|(_, display)| *display))
             ),
         ),
-        Fix::Updates(list) => {
-            let mut names: Vec<String> = list
-                .iter()
-                .take(3)
-                .map(|u| format!("{} {} \u{2192} {}", u.name, u.version, u.available))
-                .collect();
-            if list.len() > 3 {
-                names.push(format!("and {} more", list.len() - 3));
-            }
-            (
-                "\u{E896}",
-                format!(
-                    "{} a newer version",
-                    crate::describe::plural(list.len(), "app has", "apps have")
-                ),
-                names.join(" · "),
-            )
-        }
+        Fix::Updates(list) => (
+            "\u{E896}",
+            format!(
+                "{} a newer version",
+                crate::describe::plural(list.len(), "app has", "apps have")
+            ),
+            newer_versions(list),
+        ),
     }
 }
 
@@ -340,13 +398,56 @@ mod tests {
         assert_eq!(
             titles,
             vec![
-                ("Automatic updates are stopped", 10),
-                ("1 protection is off", 3),
-                ("2 sharing settings are on", 2),
+                ("Let Windows update itself again", 10),
+                ("Turn on 1 protection", 3),
+                ("Turn off 2 sharing settings", 2),
             ]
         );
+        // The reading stays, so the Health check does not list the same thing again.
+        assert_eq!(rows[1].reading, "1 protection is off");
+        assert_eq!(rows[1].gain().as_deref(), Some("+3 points"));
         assert_eq!(rows[0].act, Act::Page("optimizations"));
         assert!(rows.iter().all(|r| !r.in_ignite()));
+    }
+
+    #[test]
+    fn what_to_do_follows_the_score_s_own_words() {
+        // Every reading at its worst, worded by the score itself: each row says what to do.
+        let parts = crate::score::parts(&crate::score::Inputs {
+            memory_used: 0.95,
+            disk_used: 0.94,
+            slow_startup: Some(2),
+            cleanable: Some(12 << 30),
+            protections_off: Some(2),
+            privacy_left_on: 1,
+            broad_extensions: Some(5),
+            up_to_date: None,
+            updates_stopped: Some(true),
+        });
+        let rows = list(&parts, &[], &[], None, Vec::new());
+        let said = |title: &str| rows.iter().find(|r| r.title == title);
+        for title in [
+            "Free up memory",
+            "Free up the system drive",
+            "Speed up the start",
+            "Remove junk files",
+            "Turn on 2 protections",
+            "Turn off 1 sharing setting",
+            "Review browser extensions",
+            "Let Windows update itself again",
+        ] {
+            assert!(said(title).is_some(), "{title}: {rows:?}");
+        }
+        assert_eq!(rows.len(), 8);
+        let disk = said("Free up the system drive").unwrap();
+        assert!(disk.why.starts_with("Disk 94% full. "), "{}", disk.why);
+        assert_eq!(disk.gain().as_deref(), Some("up to +20 points"));
+        let sharing = said("Turn off 1 sharing setting").unwrap();
+        assert_eq!(sharing.gain().as_deref(), Some("+1 point"));
+        assert_eq!(
+            turned("Security could not be read", "off", "Turn on"),
+            "Security could not be read"
+        );
     }
 
     #[test]
@@ -378,6 +479,7 @@ mod tests {
         assert!(rows[1].why.contains("3.0 GB of it is selected"));
         // The updates step costs nothing, so it comes after, with no points.
         assert_eq!((rows[2].lost, rows[2].in_ignite()), (0, true));
+        assert_eq!(rows[2].gain(), None);
     }
 
     #[test]
@@ -463,6 +565,20 @@ mod tests {
         let rows = list(&parts, &[], &[], None, vec![look]);
         assert_eq!(rows.len(), 2);
         assert_eq!((rows[1].lost, &rows[1].act), (0, &Act::Page("schedule")));
+    }
+
+    #[test]
+    fn a_version_in_the_name_is_said_once() {
+        let update = |name: &str| crate::updater::Update {
+            name: name.into(),
+            id: "x".into(),
+            version: "9.9.5".into(),
+            available: "9.9.6".into(),
+            source: "winget".into(),
+        };
+        let said = "Disk Tool 9.9.5 \u{2192} 9.9.6";
+        assert_eq!(newer_versions(&[update("Disk Tool 9.9.5")]), said);
+        assert_eq!(newer_versions(&[update("Disk Tool")]), said);
     }
 
     #[test]

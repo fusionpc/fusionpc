@@ -83,26 +83,17 @@ pub const CHART_TRACK: Color32 = rgba(128, 128, 128, 60);
 /// The line a chart's bars stand on, grey in every theme.
 pub const CHART_BASELINE: Color32 = rgba(128, 128, 128, 115);
 
-/// The Ignition card's reactor chamber: the same dark look in every theme.
+/// The Overview's reactor chamber: the same dark look in every theme.
 pub mod reactor {
     use super::{Color32, premultiplied, rgb};
 
     pub const CHAMBER: Color32 = rgb(0x10, 0x0D, 0x1C);
     pub const HALO: Color32 = rgb(0x22, 0x1A, 0x3A);
     pub const RING: Color32 = premultiplied(82, 45, 38, 140);
-    /// The readout's lines: the plasma's state, and its measure.
-    pub const READOUT: Color32 = rgb(0xD3, 0x9E, 0xCB);
-    pub const READOUT_MEASURE: Color32 = rgb(0x7C, 0xBA, 0xDB);
     pub const CAPTION: Color32 = rgb(0xC5, 0xC5, 0xCC);
-    /// The empty part of a bar, and a row pointed at.
-    pub const TRACK: Color32 = rgb(0x30, 0x2E, 0x3A);
-    pub const HOVER: Color32 = rgb(0x26, 0x24, 0x30);
-    /// The panel's name and the message labels: a muted readout.
-    pub const TAG: Color32 = rgb(0x9C, 0x93, 0xB8);
-    /// The message label after an ignition that went well or badly, and while one runs.
+    /// What an ignition that went well or badly gained.
     pub const GOOD: Color32 = rgb(0x7B, 0xE0, 0xA0);
     pub const BAD: Color32 = rgb(0xFF, 0x8A, 0x80);
-    pub const RUNNING: Color32 = rgb(0xF6, 0xB8, 0xEA);
 }
 
 /// The Space page's map: folders, files, and one fixed colour per kind of file, so a kind keeps

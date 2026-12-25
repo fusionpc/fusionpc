@@ -1,9 +1,11 @@
 //! The Overview: the health score and its five areas, filled in live. Every reading
 //! (`fusionpc_core::readings`) runs on its own thread when the app starts, and each area takes its
 //! colour the moment its last reading arrives, so the page is never blank while the slow ones
-//! (the junk scan, the Health check) finish. Under it, what is
-//! recommended (`recommended`), three tiles (`tiles`), the cards, and last the Health check card
-//! (`checkup`): the full report's other findings, what is fine, this PC and Save report.
+//! (the junk scan, the Health check) finish. On top the reactor with the score, what it means in a
+//! sentence, and Ignite; under it the five areas (`areas`), each with its reading and its points; then
+//! what is recommended (`recommended`), this PC's drive and starts, and two cards that are one line
+//! until opened: the Health check (`checkup`: the full report's other findings, what is fine, this PC
+//! and Save report) and the last ignition. Each fact shows in one place.
 //!
 //! Ignite does the safe steps in one go (`fusionpc_core::ignite`): the selected junk, the startup
 //! apps Windows says slow the start, a faster power plan. The person sees the list first, a box
@@ -11,8 +13,8 @@
 //! the PC before and after it are kept (`fusionpc_core::lastignition`) for the "Last ignition" card,
 //! whose Put back undoes what can be undone.
 //!
-//! Security and Up to date are handled in place (`fusionpc_core::errands`): the Security tile and
-//! its recommendation, and the Updates card, open a dialog over the page with a box per job (a
+//! Security and Up to date are handled in place (`fusionpc_core::errands`): the Security and Up to
+//! date cards and their recommendations open a dialog over the page with a box per job (a
 //! restore point, each protection to turn on, Defender's jobs; each app update), and the "Just
 //! done" card says how each went. The dialog's second button still opens the page.
 
@@ -119,6 +121,8 @@ pub struct Overview {
     /// The last ignition, kept between starts in `last_path`; the one running, noted step by step.
     last: Option<Record>,
     last_path: Option<std::path::PathBuf>,
+    /// The Last ignition card is open.
+    last_open: bool,
     running: Option<Record>,
     /// Ignite is done and the first full check after it is not noted yet.
     after_pending: bool,
@@ -273,6 +277,7 @@ impl Overview {
             before_ignite: None,
             last: lastignition::default_path().and_then(|path| lastignition::load(&path)),
             last_path: lastignition::default_path(),
+            last_open: false,
             running: None,
             after_pending: false,
             putting_back: None,
@@ -517,6 +522,7 @@ impl Overview {
             self.igniting = None;
             if let Some(record) = self.running.take() {
                 self.last = Some(record);
+                self.last_open = true;
                 if let Err(e) = self.try_save_last() {
                     // Put back needs this record, so its loss is said like a failed step.
                     self.said.push(Err(unsaved_record(&e)));
@@ -807,69 +813,6 @@ impl Overview {
         self.review_only(None)
     }
 
-    /// The Updates card: Windows Update, then the apps WinGet has newer versions of.
-    fn updates_card(&self, ui: &mut Ui, text: &mut Text, t: &Theme) -> Option<Action> {
-        let mut go = None;
-        crate::widgets::section(ui, text, t, "Updates", None, |ui, text| {
-            let windows = "Windows' own page shows the updates waiting for this PC.";
-            if crate::widgets::section::line(
-                ui,
-                text,
-                t,
-                "\u{E895}",
-                "Windows Update",
-                windows,
-                false,
-                Some("Open"),
-            ) {
-                let _ = fusionpc_win::shell_open("ms-settings:windowsupdate", "");
-            }
-            let (title, detail, look, link) = match &self.programs {
-                Some(Ok(list)) if !list.is_empty() => {
-                    let mut names: Vec<String> = list
-                        .iter()
-                        .take(3)
-                        .map(|u| format!("{} {} \u{2192} {}", u.name, u.version, u.available))
-                        .collect();
-                    if list.len() > 3 {
-                        names.push(format!("and {} more", list.len() - 3));
-                    }
-                    (
-                        format!(
-                            "{} a newer version",
-                            fusionpc_core::describe::plural(list.len(), "app has", "apps have")
-                        ),
-                        names.join(" \u{b7} "),
-                        true,
-                        Some("See all"),
-                    )
-                }
-                Some(Ok(_)) => (
-                    "Apps".to_string(),
-                    "Every app WinGet knows is up to date.".to_string(),
-                    false,
-                    Some("Open"),
-                ),
-                Some(Err(_)) => (
-                    "Apps".to_string(),
-                    "WinGet could not say which apps have a newer version.".to_string(),
-                    false,
-                    Some("Open"),
-                ),
-                None => (
-                    "Apps".to_string(),
-                    "Asking WinGet for newer versions\u{2026}".to_string(),
-                    false,
-                    None,
-                ),
-            };
-            if crate::widgets::section::line(ui, text, t, "\u{E71D}", &title, &detail, look, link) {
-                go = Some(Action::Open("updates"));
-            }
-        });
-        go
-    }
-
     /// The Ignite question with only the steps whose keys are in `only`, or all of them.
     fn review_only(&mut self, only: Option<&[String]>) -> Question {
         self.offered = self
@@ -1070,8 +1013,8 @@ impl Overview {
         self.reactor
             .feed(parts_shown, !done, self.igniting.is_some(), total);
 
-        // The score and what it means, all on the reactor's chamber: the reactor, and beside it
-        // the headline, each area with its bar, and the buttons.
+        // The score and what it means, on the reactor's chamber: the reactor, and beside it the
+        // figure, the headline and the buttons.
         let chamber = crate::reactor::chamber();
         let frame = egui::Frame::new()
             .fill(chamber.ground)
@@ -1081,7 +1024,6 @@ impl Overview {
             ui.set_width(ui.available_width());
             let room = ui.available_width();
             let (wide, width) = reactor_layout(room);
-            let mut hover = None;
             if wide {
                 // The reactor centred on the readings' height, as it was last frame.
                 let memo = egui::Id::NULL.with("overview-console-height");
@@ -1095,7 +1037,7 @@ impl Overview {
                     ui.add_space(32.0);
                     let console = ui.vertical(|ui| {
                         ui.add_space(8.0);
-                        (hover, action) = self.console(ui, text, t, &areas, total, chamber);
+                        action = self.console(ui, text, t, &areas, total, chamber);
                     });
                     let height = console.response.rect.height();
                     ui.ctx().data_mut(|d| d.insert_temp(memo, height));
@@ -1107,14 +1049,64 @@ impl Overview {
                     self.reactor_with_tooltip(ui, text, t, &areas, width);
                 });
                 ui.add_space(16.0);
-                (hover, action) = self.console(ui, text, t, &areas, total, chamber);
+                action = self.console(ui, text, t, &areas, total, chamber);
             }
-            self.reactor.set_hover(hover);
         });
 
+        // The full report's findings, each score part pointing at its own.
+        let findings = self
+            .health
+            .report()
+            .map(|report| report.findings.clone())
+            .unwrap_or_default();
+
+        // The five areas: each its reading and its points, opening its page.
+        ui.add_space(8.0);
+        let cards: Vec<crate::areas::Card<'_>> = areas
+            .iter()
+            .enumerate()
+            .map(|(k, area)| crate::areas::Card {
+                glyph: area_glyph(area.category),
+                title: area.category.label(),
+                reading: self.reading_of(area),
+                kept: color(area).map(|color| (self.reactor.shown(k), color)),
+                explained: format!(
+                    "{}. In the reactor, {}.",
+                    capital(&short(area)),
+                    meaning(area.category)
+                ),
+            })
+            .collect();
+        let lit = self.reactor.ring_hover();
+        let told = crate::areas::show(ui, text, t, &cards, AREA_POINTS, lit);
+        self.reactor.set_hover(told.hovered);
+        match told.pressed.and_then(|k| areas.get(k)).map(|a| a.category) {
+            Some(Category::UpToDate) => {
+                let waiting = match &self.programs {
+                    Some(Ok(list)) => list.len(),
+                    _ => 0,
+                };
+                match fusionpc_core::checkup::first_update(&findings, waiting) {
+                    fusionpc_core::checkup::UpdateGo::Page("home") => self.health_into_view = true,
+                    fusionpc_core::checkup::UpdateGo::Page(page) => {
+                        action = Some(Action::Open(page));
+                    }
+                    fusionpc_core::checkup::UpdateGo::Finding(index) => {
+                        action = self.go_to_finding(&findings, index);
+                    }
+                }
+            }
+            Some(category) => action = Some(Action::Open(area_page(category))),
+            None => {}
+        }
+
         // Recommended: what costs points, the most first; then what is worth a look.
-        ui.add_space(16.0);
+        ui.add_space(20.0);
         let mut looks = fusionpc_core::attention::looks(&self.care);
+        // Once everything is read, so this row is not pushed down by those still arriving.
+        if let Some(Ok(list)) = self.programs.as_ref().filter(|_| done) {
+            looks.extend(fusionpc_core::attention::app_updates(list));
+        }
         if let Some(detail) = update_notice {
             looks.push(fusionpc_core::attention::Look {
                 glyph: "\u{E777}",
@@ -1136,12 +1128,6 @@ impl Overview {
                 .map(|row| row.size)
                 .sum()
         });
-        // The full report's findings, each score part pointing at its own.
-        let findings = self
-            .health
-            .report()
-            .map(|report| report.findings.clone())
-            .unwrap_or_default();
         let aligned = fusionpc_core::recommend::align(&parts, &findings);
         let recommendations =
             fusionpc_core::recommend::list(&aligned, &fixes, &findings, found_junk, looks);
@@ -1152,7 +1138,6 @@ impl Overview {
             &recommendations,
             !done,
             self.igniting.is_none(),
-            level,
         );
         match pressed {
             Some(fusionpc_core::recommend::Act::Fix(keys)) => {
@@ -1163,93 +1148,6 @@ impl Overview {
             Some(fusionpc_core::recommend::Act::Finding(index)) => {
                 action = self.go_to_finding(&findings, index);
             }
-            None => {}
-        }
-
-        // Three tiles: the drive, updates, security; each opens its page.
-        ui.add_space(12.0);
-        let gib = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
-        let (drive_line, drive_look) = match self.facts.disk {
-            Some((total, free)) if total > 0 => (
-                format!("{:.0} GB free of {:.0} GB", gib(free), gib(total)),
-                (free as f64) < total as f64 * 0.1,
-            ),
-            _ => ("Reading the drive\u{2026}".to_string(), false),
-        };
-        let up_to_date = areas.iter().find(|a| a.category == Category::UpToDate);
-        let issues: Vec<&str> = up_to_date
-            .map(|area| {
-                area.parts
-                    .iter()
-                    .filter(|part| part.status == Status::Attention)
-                    .map(|part| part.label.as_str())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let (updates_line, updates_look) = match issues.as_slice() {
-            [] if up_to_date.is_none_or(|a| a.status == Status::Unknown) => {
-                ("Checking\u{2026}".to_string(), false)
-            }
-            [] => ("Up to date".to_string(), false),
-            // One says what it is; more are counted.
-            [one] => (one.to_string(), true),
-            more => (
-                fusionpc_core::describe::plural(more.len(), "thing to check", "things to check"),
-                true,
-            ),
-        };
-        let tally = self
-            .facts
-            .security
-            .as_ref()
-            .and_then(fusionpc_core::security::tally);
-        let (security_line, security_look) = match &tally {
-            Some(t) => (
-                format!("{} of {} protections on", t.on, t.known),
-                !t.off.is_empty(),
-            ),
-            None => ("Reading Windows Security\u{2026}".to_string(), false),
-        };
-        let tiles = [
-            crate::tiles::Tile {
-                glyph: "\u{EDA2}",
-                title: "System drive",
-                detail: &drive_line,
-                look: drive_look,
-            },
-            crate::tiles::Tile {
-                glyph: "\u{E895}",
-                title: "Up to date",
-                detail: &updates_line,
-                look: updates_look,
-            },
-            crate::tiles::Tile {
-                glyph: "\u{EA18}",
-                title: "Security",
-                detail: &security_line,
-                look: security_look,
-            },
-        ];
-        match crate::tiles::show(ui, text, t, &tiles) {
-            Some(0) => action = Some(Action::Open("space")),
-            Some(1) => {
-                let waiting = match &self.programs {
-                    Some(Ok(list)) => list.len(),
-                    _ => 0,
-                };
-                match fusionpc_core::checkup::first_update(&findings, waiting) {
-                    fusionpc_core::checkup::UpdateGo::Page("home") => {
-                        self.health_into_view = true;
-                    }
-                    fusionpc_core::checkup::UpdateGo::Page(page) => {
-                        action = Some(Action::Open(page));
-                    }
-                    fusionpc_core::checkup::UpdateGo::Finding(index) => {
-                        action = self.go_to_finding(&findings, index);
-                    }
-                }
-            }
-            Some(_) => action = Some(Action::Open("security")),
             None => {}
         }
 
@@ -1266,35 +1164,10 @@ impl Overview {
             just_done(ui, text, t, None, &failed);
         }
 
-        // What the last ignition did, before and after, and Put back.
-        if let Some(record) = &self.last {
-            ui.add_space(12.0);
-            let shown = crate::ignitioncard::Shown {
-                record,
-                busy: self.putting_back.is_some() || self.igniting.is_some(),
-                said: &self.put_back_said,
-                now: now(),
-                offset: fusionpc_win::utc_offset_seconds(),
-            };
-            if crate::ignitioncard::show(ui, text, t, &shown)
-                && let Some(question) = self.put_back_question()
-            {
-                action = Some(Action::AskPutBack(question));
-            }
-        }
-
-        // Two columns of cards, one when narrow: Updates and the drive, and Startup.
-        ui.add_space(12.0);
-        let narrow = ui.available_width() < 760.0;
-        let found_junk = (!self.ground.found.is_empty()).then(|| {
-            self.ground
-                .found
-                .iter()
-                .filter(|row| row.is_junk())
-                .map(|row| row.size)
-                .sum()
-        });
-        let left = |ui: &mut Ui, text: &mut Text| self.updates_card(ui, text, t);
+        // This PC: what fills its drive, and how it starts; side by side, one above the other when
+        // narrow.
+        ui.add_space(20.0);
+        crate::widgets::section::heading(ui, text, t, "This PC", "");
         let slow: Vec<u64> = self.ground.slow.iter().map(|app| app.seconds).collect();
         let start = crate::startcard::Start {
             boot: &self.facts.boot,
@@ -1309,71 +1182,54 @@ impl Overview {
             Some(crate::startcard::Go::RunAsAdmin) => Some(Action::RunAsAdmin),
             None => None,
         };
-        if narrow {
-            let ctx = ui.ctx().clone();
-            crate::widgets::section::stretch(&ctx, "System drive", None);
-            crate::widgets::section::stretch(&ctx, "Startup", None);
-            if let Some(go) = left(ui, text) {
-                action = Some(go);
-            }
+        let drive = |ui: &mut Ui, text: &mut Text| {
+            crate::drivecard::show(ui, text, t, self.facts.disk, self.measured, found_junk)
+                .then_some(Action::Open("space"))
+        };
+        let ctx = ui.ctx().clone();
+        let natural = |title| crate::widgets::section::natural_height(&ctx, title);
+        let stretch = |title, height| crate::widgets::section::stretch(&ctx, title, height);
+        if ui.available_width() < 760.0 {
+            stretch(crate::drivecard::TITLE, None);
+            stretch("Startup", None);
+            let pressed = drive(ui, text);
             ui.add_space(12.0);
-            if let Some(go) = startup(ui, text) {
-                action = Some(go);
-            }
-            ui.add_space(12.0);
-            if crate::drivecard::show(ui, text, t, self.facts.disk, self.measured, found_junk) {
-                action = Some(Action::Open("space"));
-            }
+            action = startup(ui, text).or(pressed).or(action);
         } else {
             let half = (ui.available_width() - 12.0) / 2.0;
-            // Updates and the drive on the left, Startup on the right; the shorter column's last
-            // card stretches so both end level (from the heights of the last frame).
-            let ctx = ui.ctx().clone();
-            let natural = |title| crate::widgets::section::natural_height(&ctx, title);
-            if let (Some(updates), Some(drive), Some(start)) = (
-                natural("Updates"),
-                natural("System drive"),
-                natural("Startup"),
-            ) {
-                let (drive_to, start_to) = even_up(updates + 12.0 + drive, start);
-                let a = crate::widgets::section::stretch(
-                    &ctx,
-                    "System drive",
-                    drive_to.map(|extra| drive + extra),
-                );
-                let b = crate::widgets::section::stretch(
-                    &ctx,
-                    "Startup",
-                    start_to.map(|extra| start + extra),
-                );
+            // The shorter card stretches so both end level (from the heights of the last frame).
+            if let (Some(drive), Some(start)) =
+                (natural(crate::drivecard::TITLE), natural("Startup"))
+            {
+                let (drive_to, start_to) = even_up(drive, start);
+                let a = stretch(crate::drivecard::TITLE, drive_to.map(|extra| drive + extra));
+                let b = stretch("Startup", start_to.map(|extra| start + extra));
                 if a || b {
                     ctx.request_repaint();
                 }
             }
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
-                ui.vertical(|ui| {
-                    ui.set_width(half);
-                    if let Some(go) = left(ui, text) {
-                        action = Some(go);
-                    }
-                    ui.add_space(12.0);
-                    let disk = self.facts.disk;
-                    if crate::drivecard::show(ui, text, t, disk, self.measured, found_junk) {
-                        action = Some(Action::Open("space"));
-                    }
-                });
-                ui.vertical(|ui| {
-                    ui.set_width(half);
-                    if let Some(go) = startup(ui, text) {
-                        action = Some(go);
-                    }
-                });
+                let pressed = ui
+                    .vertical(|ui| {
+                        ui.set_width(half);
+                        drive(ui, text)
+                    })
+                    .inner;
+                let started = ui
+                    .vertical(|ui| {
+                        ui.set_width(half);
+                        startup(ui, text)
+                    })
+                    .inner;
+                if let Some(go) = started.or(pressed) {
+                    action = Some(go);
+                }
             });
         }
-        // Last, the Health check: what Recommended does not show, what is fine, this PC.
+        // The Health check: what Recommended does not show, what is fine, this PC.
         ui.add_space(12.0);
-        let shown: Vec<String> = recommendations.iter().map(|r| r.title.clone()).collect();
+        let shown: Vec<String> = recommendations.iter().map(|r| r.reading.clone()).collect();
         let into_view = std::mem::take(&mut self.health_into_view);
         // Security and Updates ask first when there are jobs to offer; their links say so.
         let asks: Vec<&str> = ["security", "updates"]
@@ -1382,6 +1238,22 @@ impl Overview {
             .collect();
         if let Some(page) = self.health.show(ui, text, t, &shown, &asks, into_view) {
             action = Some(Action::Open(page));
+        }
+        // What the last ignition did, before and after, and Put back.
+        if let Some(record) = &self.last {
+            ui.add_space(4.0);
+            let shown = crate::ignitioncard::Shown {
+                record,
+                busy: self.putting_back.is_some() || self.igniting.is_some(),
+                said: &self.put_back_said,
+                now: now(),
+                offset: fusionpc_win::utc_offset_seconds(),
+            };
+            if crate::ignitioncard::show(ui, text, t, &shown, &mut self.last_open)
+                && let Some(question) = self.put_back_question()
+            {
+                action = Some(Action::AskPutBack(question));
+            }
         }
         ui.add_space(4.0);
         if !done {
@@ -1413,9 +1285,67 @@ impl Overview {
         }
     }
 
-    /// Beside the reactor: the score and the reactor's readout, each area with its points in two
-    /// columns, what is going on, the buttons, and what Ignite will do. Returns the area pointed
-    /// at, and what to do.
+    /// An area's reading in a few words: what costs it the most, else the figure it is about.
+    fn reading_of(&self, area: &CategoryScore) -> String {
+        let gib = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
+        if area.status == Status::Unknown {
+            return "Checking\u{2026}".to_string();
+        }
+        let worst = area
+            .parts
+            .iter()
+            .filter(|part| part.points < 0)
+            .min_by_key(|part| part.points)
+            .map(|part| part.label.clone());
+        let figure = match area.category {
+            // The free space says it, full or not.
+            Category::Space => {
+                return match self.facts.disk {
+                    Some((total, free)) => {
+                        format!("{:.0} GB free of {:.0} GB", gib(free), gib(total))
+                    }
+                    None => worst.unwrap_or_else(|| "Reading the drive\u{2026}".to_string()),
+                };
+            }
+            Category::Security => {
+                let tally = self
+                    .facts
+                    .security
+                    .as_ref()
+                    .and_then(fusionpc_core::security::tally);
+                return match tally {
+                    Some(t) => format!("{} of {} protections on", t.on, t.known),
+                    None => worst.unwrap_or_else(|| "Every protection checked is on".to_string()),
+                };
+            }
+            Category::Speed => {
+                let last = match &self.facts.boot {
+                    fusionpc_core::boot::BootState::Ready(report) => report.latest(),
+                    _ => None,
+                };
+                match (last, self.facts.startup_on) {
+                    (Some(last), _) => format!("The last start took {} s", last.seconds),
+                    (None, Some(on)) => format!(
+                        "{} with Windows",
+                        fusionpc_core::describe::plural(on, "app starts", "apps start")
+                    ),
+                    (None, None) => "Nothing slows it down".to_string(),
+                }
+            }
+            Category::Privacy => "Windows shares only what it needs".to_string(),
+            Category::UpToDate => match &self.programs {
+                Some(Ok(list)) if !list.is_empty() => format!(
+                    "{} a newer version",
+                    fusionpc_core::describe::plural(list.len(), "app has", "apps have")
+                ),
+                _ => "Windows and drivers are current".to_string(),
+            },
+        };
+        worst.unwrap_or(figure)
+    }
+
+    /// Beside the reactor: the score, what it means in a sentence, how it moved, the buttons, and
+    /// what Ignite will do. Returns what to do.
     fn console(
         &mut self,
         ui: &mut Ui,
@@ -1424,52 +1354,62 @@ impl Overview {
         areas: &[CategoryScore],
         total: Option<u32>,
         chamber: crate::reactor::Chamber,
-    ) -> (Option<usize>, Option<Action>) {
+    ) -> Option<Action> {
         let done = self.took.is_some();
         let ground = chamber.ground;
         let ink = Ink::new(chamber.text, ground);
         let quiet = Ink::new(chamber.quiet, ground);
         let wrap = ui.available_width();
+        ui.spacing_mut().item_spacing.y = 0.0;
         // Each part keeps the room its usual text needs, so the panel and its buttons stay put
         // while the words change; only text that no longer fits (a narrow window, a long report)
         // makes it taller.
-        let small = text.measure(ui.ctx(), "Ag", Role::Readout, ink, None).y;
-        // The score once, and beside it the reactor's readout of how the plasma stands.
-        let display = text.measure(ui.ctx(), "0", Role::Display, ink, None).y;
-        let left = areas.iter().filter(|a| a.points < 0).count();
+        let figure = text.measure(ui.ctx(), "0", Role::Hero, ink, None).y;
+        let (slot, response) =
+            ui.allocate_exact_size(egui::vec2(wrap, figure), egui::Sense::hover());
+        let of = "of 100";
+        let score = match total {
+            Some(_) => format!("{}", self.reactor.total().round().max(0.0)),
+            None => "\u{2026}".to_string(),
+        };
+        let size = text.paint(ui, slot.min, &score, Role::Hero, ink, None);
+        if total.is_some() {
+            // On the figure's own baseline, near enough for two sizes of one family.
+            let small = text.measure(ui.ctx(), of, Role::Body, quiet, None);
+            let at = egui::pos2(
+                slot.min.x + size.x + 4.0,
+                slot.min.y + figure * 0.79 - small.y * 0.77,
+            );
+            text.paint(ui, at, of, Role::Body, quiet, None);
+        }
+        let heard = match total {
+            Some(total) => format!("Health score {total} of 100"),
+            None => "Health score still being read".to_string(),
+        };
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &heard));
+
         let waiting: Vec<&str> = areas
             .iter()
             .filter(|a| !self.measured(a.category))
             .map(|a| a.category.label())
             .collect();
-        let (state, measure) = readout(done, self.igniting.is_some(), total, left, &waiting);
-        ui.horizontal(|ui| {
-            ui.set_min_height(display);
-            if total.is_some() {
-                let shown = self.reactor.total().round().max(0.0) as u32;
-                text.label(ui, &shown.to_string(), Role::Display, ink, None);
-                ui.add_space(14.0);
+        let said = headline(self.igniting.is_some(), total, areas);
+        let line = text.measure(ui.ctx(), "Ag", Role::Subtitle, ink, None).y;
+        let body = text.measure(ui.ctx(), "Ag", Role::Body, quiet, None).y;
+        let (note, note_color) = self.note(total, &waiting);
+        let note_ink = Ink::new(note_color.unwrap_or(chamber.quiet), ground);
+        // One slot for the headline and the line under it; narrow, the usual headline takes two
+        // lines, so there is room for that.
+        let lines = if wrap < HEADLINE { 2.0 } else { 1.0 };
+        steady(ui, line * lines + 2.0 + body, |ui| {
+            text.label(ui, &said, Role::Subtitle, ink, Some(wrap));
+            if !note.is_empty() {
+                ui.add_space(2.0);
+                text.label(ui, &note, Role::Body, note_ink, Some(wrap));
             }
-            ui.vertical(|ui| {
-                ui.add_space((display - small * 2.0).max(0.0) / 2.0);
-                let state_ink = Ink::new(chamber.readout, ground);
-                text.label(ui, &state, Role::Readout, state_ink, None);
-                let measure_ink = Ink::new(chamber.readout_measure, ground);
-                text.label(ui, &measure, Role::Readout, measure_ink, None);
-            });
         });
-        ui.add_space(10.0);
-        let (hover, opened) = self.area_rows(ui, text, t, areas, chamber);
-        ui.add_space(10.0);
-        // Every slot below keeps its room whatever it says, so the buttons never move: one
-        // readout line (reading, igniting, how the burn went, the week's change), the buttons,
-        // then two lines for what is going on.
-        let (label, label_color) = message_label(self, total);
-        let (slot, _) = ui.allocate_exact_size(egui::vec2(wrap, small), egui::Sense::hover());
-        let readout = Ink::new(label_color.unwrap_or(chamber.tag), ground);
-        text.paint(ui, slot.min, &label, Role::Readout, readout, None);
-        ui.add_space(10.0);
-        let mut action = opened.map(Action::Open);
+        ui.add_space(14.0);
+        let mut action = None;
         // The chamber is dark in either theme, so its buttons are the dark theme's (high contrast
         // keeps its own).
         let on = if t.mode == crate::theme::Mode::HighContrast {
@@ -1501,9 +1441,8 @@ impl Overview {
         // Under the buttons, in two lines kept for it: what is still read, how Ignite went (each
         // step in the line's tooltip, and in the Last ignition card), or what Ignite will do.
         ui.add_space(8.0);
-        let body = text.measure(ui.ctx(), "Ag", Role::Body, quiet, None).y;
         let (line, failed) = if !done {
-            // Said once already, by the score.
+            // Said once already, by the headline.
             (String::new(), false)
         } else if !self.said.is_empty() {
             said_summary(&self.said)
@@ -1527,124 +1466,39 @@ impl Overview {
                     .show(ui, &shown, text, t);
             }
         });
-        (hover, action)
+        action
     }
 
-    /// One row per area: its health dot, name, a bar of the points it keeps, and the points.
-    /// The row of the stretch pointed at on the ring is lit too. Returns the row pointed at.
-    fn area_rows(
-        &self,
-        ui: &mut Ui,
-        text: &mut Text,
-        t: &Theme,
-        areas: &[CategoryScore],
-        chamber: crate::reactor::Chamber,
-    ) -> (Option<usize>, Option<&'static str>) {
-        let mut hover = None;
-        let mut opened = None;
-        let room = ui.available_width().min(520.0);
-        let columns = if room >= AREA_COLUMN * 2.0 + AREA_GAP {
-            2
-        } else {
-            1
-        };
-        let width = if columns == 2 {
-            (room - AREA_GAP) / 2.0
-        } else {
-            room
-        };
-        let top = ui.cursor().min;
-        let rows = areas.len().div_ceil(columns);
-        // The rows' room, then each row placed in it.
-        ui.allocate_exact_size(
-            egui::vec2(room, rows as f32 * AREA_ROW),
-            egui::Sense::hover(),
-        );
-        for (k, area) in areas.iter().enumerate() {
-            let (column, row) = if columns == 2 { (k % 2, k / 2) } else { (0, k) };
-            let rect = egui::Rect::from_min_size(
-                top + egui::vec2(column as f32 * (width + AREA_GAP), row as f32 * AREA_ROW),
-                egui::vec2(width, AREA_ROW),
-            );
-            // Each row opens the page that deals with its area.
-            let page = area_page(area.category);
-            // Updates is a tab of Applications, so it has no menu name of its own.
-            let page_name = match page {
-                "updates" => "Updates",
-                _ => crate::menu::label_of(page).unwrap_or("its page"),
-            };
-            let response = ui.interact(
-                rect,
-                ui.scope_id().with(("area-row", k)),
-                egui::Sense::click(),
-            );
-            let lit =
-                response.hovered() || response.has_focus() || self.reactor.ring_hover() == Some(k);
-            let ground = if lit { chamber.hover } else { chamber.ground };
-            if lit {
-                ui.painter().rect_filled(rect, 4.0, ground);
-            }
-            crate::widgets::focus_ring(ui, &response, rect, 4, t);
-            response.widget_info(|| {
-                egui::WidgetInfo::labeled(
-                    egui::Role::Link,
-                    true,
-                    format!(
-                        "{}, {}. Opens {page_name}",
-                        area.category.label(),
-                        short(area)
-                    ),
-                )
-            });
-            if response.hovered() {
-                hover = Some(k);
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            if response.hovered() || response.has_focus() {
-                crate::widgets::Tooltip::new(&format!(
-                    "{}. In the reactor, {}. Click to open {page_name}.",
-                    capital(&short(area)),
-                    meaning(area.category)
-                ))
-                .title(area.category.label())
-                .show(ui, &response, text, t);
-            }
-            if response.clicked() {
-                opened = Some(page);
-            }
-            let y = rect.center().y;
-            let measured = color(area);
-            let dot = measured.unwrap_or(chamber.track);
-            ui.painter()
-                .circle_filled(egui::pos2(rect.left() + 10.0, y), 4.0, dot);
-            let ink = Ink::new(chamber.text, ground);
-            let soft = Ink::new(chamber.quiet, ground);
-            let name = area.category.label();
-            let size = text.measure(ui.ctx(), name, Role::Body, ink, None);
-            text.paint(
-                ui,
-                egui::pos2(rect.left() + 24.0, y - size.y / 2.0),
-                name,
-                Role::Body,
-                ink,
-                None,
-            );
-            let kept = self.reactor.shown(k);
-            let points = match measured {
-                Some(_) => format!("{} / {AREA_POINTS}", kept.round()),
-                None => "\u{2026}".to_string(),
-            };
-            let size = text.measure(ui.ctx(), &points, Role::Body, soft, None);
-            text.paint(
-                ui,
-                egui::pos2(rect.right() - 8.0 - size.x, y - size.y / 2.0),
-                &points,
-                Role::Body,
-                soft,
+    /// The line under the headline, and its colour when it is not the quiet one: which areas are
+    /// still read, what the last ignition gained, or how the score moved since last week.
+    fn note(&self, total: Option<u32>, waiting: &[&str]) -> (String, Option<Color32>) {
+        use crate::theme::reactor::{BAD, GOOD};
+        if self.igniting.is_some() {
+            return (
+                "Doing the steps you chose, one at a time.".to_string(),
                 None,
             );
         }
-        (hover, opened)
+        if self.took.is_none() {
+            let line = if waiting.is_empty() {
+                String::new()
+            } else {
+                format!("Still reading {}", and_list(waiting))
+            };
+            return (line, None);
+        }
+        if !self.said.is_empty() {
+            if self.said.iter().all(Result::is_err) {
+                return ("Ignite could not do any of it".to_string(), Some(BAD));
+            }
+            let gained = match (self.before_ignite, total) {
+                (Some(before), Some(now)) => gain_words(before, now),
+                _ => None,
+            };
+            let line = gained.unwrap_or_else(|| "Ignite is done".to_string());
+            return (line, Some(GOOD));
+        }
+        (self.week.clone().unwrap_or_default(), None)
     }
 }
 
@@ -1682,96 +1536,73 @@ fn ignite_failures(said: &[Result<String, String>]) -> Vec<Result<String, String
     said.iter().filter(|s| s.is_err()).cloned().collect()
 }
 
-/// An area's line in the reactor panel: its height, the least width of a column, and the gap
-/// between the two columns.
-const AREA_ROW: f32 = 28.0;
-const AREA_COLUMN: f32 = 170.0;
-const AREA_GAP: f32 = 24.0;
+/// From this width on, the usual headline fits one line beside the reactor.
+const HEADLINE: f32 = 440.0;
 
 /// The width of the score panel's buttons: room for "Igniting..." and "Rescan".
 const BUTTON_WIDTH: f32 = 120.0;
 
-/// What the (i) beside the panel's name says.
+/// What the reactor's tooltip says away from its ring.
 const TOKAMAK: &str = "A tokamak is a fusion reactor: it holds plasma, a gas hotter than the Sun, in a ring of magnetic fields. FusionPC shows your PC's health the same way: each area is a stretch of the ring, and the healthier it is, the hotter and steadier that stretch burns.";
 
-/// The readout's two lines: how the plasma stands, and how many fields want tuning; or what is
-/// going on while the PC is read or Ignite runs.
-/// The only place that says the PC is being read or Ignite runs; `waiting` names the areas
-/// still being read.
-fn readout(
-    done: bool,
-    igniting: bool,
-    total: Option<u32>,
-    left: usize,
-    waiting: &[&str],
-) -> (String, String) {
+/// What the score means, in one sentence: how the PC stands and, when something holds it back, what
+/// costs the most; or what is going on while the PC is read or Ignite runs.
+fn headline(igniting: bool, total: Option<u32>, areas: &[CategoryScore]) -> String {
     if igniting {
-        return ("IGNITION".into(), "COILS AT FULL FIELD".into());
+        return "Igniting\u{2026}".to_string();
     }
-    let Some(total) = total.filter(|_| done) else {
-        let still = if waiting.is_empty() {
-            String::new()
-        } else {
-            format!("WAITING ON {}", waiting.join(", ").to_uppercase())
-        };
-        return ("SCANNING THE CORE\u{2026}".into(), still);
+    let Some(total) = total else {
+        return "Checking this PC\u{2026}".to_string();
     };
-    let state = match total {
-        90.. => "FULL BURN",
-        70..=89 => "PLASMA STABLE",
-        _ => "PLASMA UNSTABLE",
-    };
-    let measure = match left {
-        0 => "ALL FIELDS TUNED".to_string(),
-        1 => "1 FIELD NEEDS TUNING".to_string(),
-        n => format!("{n} FIELDS NEED TUNING"),
-    };
-    (state.into(), measure)
-}
-
-/// The message's readout label, and its colour when it is not the plain one: reading, igniting,
-/// how the last ignition went, or how long the last scan took.
-fn message_label(page: &Overview, total: Option<u32>) -> (String, Option<Color32>) {
-    use crate::theme::reactor::{BAD, GOOD, RUNNING};
-    // Reading and igniting are said once, by the score.
-    if page.igniting.is_some() {
-        return (String::new(), Some(RUNNING));
-    }
-    if !page.said.is_empty() {
-        if page.said.iter().all(Result::is_err) {
-            return ("IGNITION FAILED".into(), Some(BAD));
-        }
-        // Once the check after it is done, what the burn gained.
-        let gained = match (page.took, page.before_ignite, total) {
-            (Some(_), Some(before), Some(now)) => gain_words(before, now),
-            _ => None,
-        };
-        let label = match gained {
-            Some(words) => format!("BURN COMPLETE \u{b7} {words}"),
-            None => "BURN COMPLETE".to_string(),
-        };
-        return (label, Some(GOOD));
-    }
-    match page.took {
-        Some(_) => (
-            page.week
-                .as_ref()
-                .map(|week| week.to_uppercase())
-                .unwrap_or_default(),
-            None,
-        ),
-        None => (String::new(), Some(RUNNING)),
+    let worst = areas
+        .iter()
+        .flat_map(|area| &area.parts)
+        .filter(|part| part.points < 0)
+        .min_by_key(|part| part.points)
+        .map(|part| holds_back(part.source));
+    match (total, worst) {
+        (90.., _) => "This PC is in great shape".to_string(),
+        (70..=89, Some(why)) => format!("Good, but {why}"),
+        (70..=89, None) => "This PC is in good shape".to_string(),
+        (_, Some(why)) => format!("Needs attention: {why}"),
+        (_, None) => "This PC needs attention".to_string(),
     }
 }
 
-/// How many points a burn gained, in readout words; `None` when the score did not move.
+/// What costs the score the most, as the end of a sentence.
+fn holds_back(source: score::Source) -> &'static str {
+    use score::Source;
+    match source {
+        Source::Memory => "memory is running short",
+        Source::Disk => "the system drive is filling up",
+        Source::Startup => "some apps slow the start",
+        Source::Junk => "junk is taking up space",
+        Source::Protections => "some protections are off",
+        Source::Sharing => "Windows shares more than it needs to",
+        Source::Extensions => "extensions can read every website",
+        Source::UpdatesStopped => "automatic updates are stopped",
+        Source::Finding(_) => "something is not up to date",
+    }
+}
+
+/// How many points an ignition gained, in words; `None` when the score did not move.
 fn gain_words(before: u32, now: u32) -> Option<String> {
-    match i64::from(now) - i64::from(before) {
-        0 => None,
-        1 => Some("+1 POINT".to_string()),
-        n if n > 0 => Some(format!("+{n} POINTS")),
-        -1 => Some("-1 POINT".to_string()),
-        n => Some(format!("{n} POINTS")),
+    use fusionpc_core::describe::plural;
+    let points = plural(before.abs_diff(now) as usize, "point", "points");
+    match now.cmp(&before) {
+        std::cmp::Ordering::Equal => None,
+        std::cmp::Ordering::Greater => Some(format!("Ignite gained {points}")),
+        // Not Ignite's doing: something else changed meanwhile.
+        std::cmp::Ordering::Less => Some(format!("Ignite is done; the score is down {points}")),
+    }
+}
+
+/// "Space", "Space and Privacy", "Speed, Space and Privacy".
+fn and_list(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => (*one).to_string(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
     }
 }
 
@@ -1784,17 +1615,29 @@ fn capital(line: &str) -> String {
         .unwrap_or_default()
 }
 
-/// What an area stands for in the reactor, for its tooltip.
+/// An area's icon.
+fn area_glyph(category: Category) -> &'static str {
+    match category {
+        Category::Speed => "\u{E945}",
+        Category::Space => "\u{EDA2}",
+        Category::Security => "\u{EA18}",
+        Category::Privacy => "\u{E72E}",
+        Category::UpToDate => "\u{E895}",
+    }
+}
+
+/// The page that deals with an area.
 fn area_page(category: Category) -> &'static str {
     match category {
         Category::Speed => "startup",
-        Category::Space => "cleanup",
+        Category::Space => "space",
         Category::Security => "security",
         Category::Privacy => "optimizations",
         Category::UpToDate => "updates",
     }
 }
 
+/// What an area stands for in the reactor, for its tooltip.
 fn meaning(category: Category) -> &'static str {
     match category {
         Category::Speed => "how fast the core heats up: start time and startup apps",
@@ -1823,16 +1666,16 @@ fn level(lost: i32) -> Color32 {
     }
 }
 
-/// The readings beside the reactor keep at least this much room.
+/// The words beside the reactor keep at least this much room.
 const CONSOLE_MIN: f32 = 250.0;
+
+/// The widest the reactor grows beside the readings, so the panel stays short.
+const REACTOR_MOST: f32 = 310.0;
 
 /// How the reactor panel is laid out in `room` points: whether the readings sit beside the
 /// reactor, and how wide the reactor is. Beside it while the readings keep [`CONSOLE_MIN`],
 /// the reactor growing smoothly with the window; under it when narrower, the reactor kept
 /// small so the readings stay near the top.
-/// The widest the reactor grows beside the readings, so the panel stays short.
-const REACTOR_MOST: f32 = 380.0;
-
 pub(crate) fn reactor_layout(room: f32) -> (bool, f32) {
     let gap = 32.0;
     let beside = (room - CONSOLE_MIN - gap)
@@ -2172,6 +2015,7 @@ mod tests {
             before_ignite: None,
             last: None,
             last_path: None,
+            last_open: false,
             running: None,
             after_pending: false,
             putting_back: None,
@@ -2445,43 +2289,107 @@ mod tests {
         );
     }
 
+    /// The areas as the score makes them from `inputs`.
+    fn areas_of(inputs: &Inputs) -> (Vec<CategoryScore>, u32) {
+        let parts = score::parts(inputs);
+        (score::categories(&parts), score::score(&parts))
+    }
+
     #[test]
-    fn the_readout_follows_the_score_and_counts_the_fields() {
+    fn the_headline_says_how_the_pc_stands_and_what_costs_the_most() {
+        let fine = Inputs {
+            slow_startup: Some(0),
+            cleanable: Some(0),
+            protections_off: Some(0),
+            broad_extensions: Some(0),
+            up_to_date: Some(Vec::new()),
+            updates_stopped: Some(false),
+            ..blank()
+        };
+        let say = |inputs: &Inputs| {
+            let (areas, total) = areas_of(inputs);
+            headline(false, Some(total), &areas)
+        };
+        assert_eq!(say(&fine), "This PC is in great shape");
+        let full = Inputs {
+            disk_used: 0.94,
+            protections_off: Some(1),
+            ..fine.clone()
+        };
+        assert_eq!(say(&full), "Good, but the system drive is filling up");
+        let bad = Inputs {
+            memory_used: 0.95,
+            ..full
+        };
+        assert_eq!(say(&bad), "Needs attention: the system drive is filling up");
+        assert_eq!(headline(false, None, &[]), "Checking this PC\u{2026}");
+        assert_eq!(headline(true, Some(80), &[]), "Igniting\u{2026}");
+    }
+
+    #[test]
+    fn an_area_reads_its_figure_or_what_costs_it_the_most() {
+        let mut page = quiet_page();
+        page.facts.disk = Some((119 << 30, 7 << 30));
+        page.facts.startup_on = Some(12);
+        let read = |page: &Overview, inputs: &Inputs, category| {
+            let (areas, _) = areas_of(inputs);
+            areas
+                .iter()
+                .find(|a| a.category == category)
+                .map(|a| page.reading_of(a))
+                .unwrap_or_default()
+        };
+        let inputs = Inputs {
+            slow_startup: Some(0),
+            cleanable: Some(0),
+            disk_used: 0.94,
+            up_to_date: Some(Vec::new()),
+            updates_stopped: Some(false),
+            ..blank()
+        };
+        assert_eq!(read(&page, &inputs, Category::Space), "7 GB free of 119 GB");
         assert_eq!(
-            readout(false, false, None, 0, &[]).0,
-            "SCANNING THE CORE\u{2026}"
+            read(&page, &inputs, Category::Speed),
+            "12 apps start with Windows"
         );
-        assert_eq!(readout(true, true, Some(80), 2, &[]).0, "IGNITION");
+        let short = Inputs {
+            memory_used: 0.91,
+            ..inputs.clone()
+        };
+        assert_eq!(read(&page, &short, Category::Speed), "Memory 91% in use");
         assert_eq!(
-            readout(false, false, None, 0, &["Space", "Up to date"]),
-            (
-                "SCANNING THE CORE\u{2026}".to_string(),
-                "WAITING ON SPACE, UP TO DATE".to_string()
-            )
+            read(&page, &inputs, Category::UpToDate),
+            "Windows and drivers are current"
+        );
+        page.programs = Some(Ok(vec![fusionpc_core::updater::Update {
+            name: "Git".into(),
+            id: "Git.Git".into(),
+            version: "1".into(),
+            available: "2".into(),
+            source: "winget".into(),
+        }]));
+        assert_eq!(
+            read(&page, &inputs, Category::UpToDate),
+            "1 app has a newer version"
         );
         assert_eq!(
-            readout(true, false, Some(95), 0, &[]),
-            ("FULL BURN".to_string(), "ALL FIELDS TUNED".to_string())
-        );
-        assert_eq!(
-            readout(true, false, Some(71), 1, &[]),
-            (
-                "PLASMA STABLE".to_string(),
-                "1 FIELD NEEDS TUNING".to_string()
-            )
-        );
-        assert_eq!(readout(true, false, Some(55), 4, &[]).0, "PLASMA UNSTABLE");
-        assert_eq!(
-            readout(true, false, Some(55), 4, &[]).1,
-            "4 FIELDS NEED TUNING"
+            page.reading_of(&area(0, Status::Unknown)),
+            "Checking\u{2026}"
         );
     }
 
     #[test]
-    fn a_burn_says_the_points_it_gained() {
-        assert_eq!(gain_words(71, 77), Some("+6 POINTS".to_string()));
-        assert_eq!(gain_words(71, 72), Some("+1 POINT".to_string()));
+    fn an_ignition_says_the_points_it_gained() {
+        assert_eq!(
+            gain_words(71, 77).as_deref(),
+            Some("Ignite gained 6 points")
+        );
+        assert_eq!(gain_words(71, 72).as_deref(), Some("Ignite gained 1 point"));
         assert_eq!(gain_words(71, 71), None);
-        assert_eq!(gain_words(71, 69), Some("-2 POINTS".to_string()));
+        assert_eq!(
+            gain_words(71, 69).as_deref(),
+            Some("Ignite is done; the score is down 2 points")
+        );
+        assert_eq!(and_list(&["Space", "Privacy"]), "Space and Privacy");
     }
 }

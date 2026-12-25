@@ -153,7 +153,7 @@ when one fails, write what you saw next to it and stop that group.
 - [x] 1.2 **Disk, Check for errors** on C: (Analyze is now part of Optimize) — the result card says "No problems
   found at <time>" and Details shows Windows' last lines.
 - [x] 1.3 **Restore points** (as administrator): the list shows your restore points, newest first, with their age.
-- [x] 1.4 **Overview, Health check card** (at the bottom): every button on it and on Recommended's Health check rows
+- [x] 1.4 **Overview, Health check card** (at the bottom, **Show** opens it): every button on it and on Recommended's Health check rows
   goes to the right page or Windows setting; Show and Hide open and close each area's fine checks.
 - [x] 1.5 **Menu**: clicking Clean up, Speed and Protect and repair opens and closes them without changing the page.
 
@@ -183,7 +183,7 @@ when one fails, write what you saw next to it and stop that group.
   right-hand columns and keeps the name readable; the heading's box selects all. Installed apps, Last used: as
   administrator most programs have a date; without, and with "Do not track the apps you open" on, a line above the
   table says why most say No record.
-- [x] 1.14 **Overview, Updates dialog**: on the Updates card, "See all". Expect "Update apps?" listing each app with its
+- [x] 1.14 **Overview, Updates dialog**: the Up to date card, or Open on Recommended's "Update apps". Expect "Update apps?" listing each app with its
   versions, all selected, and Update, Open Updates and Cancel. Open Updates opens the page; Cancel changes nothing.
 
 ### 2. Small changes you can undo at once
@@ -213,7 +213,7 @@ when one fails, write what you saw next to it and stop that group.
 - [x] 2.11 **Closing while busy**: start something that takes a while (Update one app, or Install one), then close the
   window. Expect "Close FusionPC?" naming what runs, with Cancel as the default: Cancel keeps it running, and closing
   again after it finished closes at once. *Undo:* none needed.
-- [x] 2.10 **Overview, Save report** (the Health check card's link): expect "Saved ..." with Show in folder, and a
+- [x] 2.10 **Overview, Save report** (in the Health check card, once shown): expect "Saved ..." with Show in folder, and a
   Markdown file in Documents that matches `fusionpc-cli health --drivers --security --export`. With Controlled folder access on in
   Windows Security (FusionPC not allowed), the file goes to Downloads instead. *Undo:* delete the file.
 - [x] 2.15 **The leftover review after an uninstall** (a small program installed from the Catalog, such as
@@ -239,7 +239,7 @@ when one fails, write what you saw next to it and stop that group.
 
 - [ ] 3.1 **Restore points, Make a restore point**: the list shows a new "FusionPC" point (or says one was made today).
 - [ ] 3.2 **Overview, Ignite**: the
-  review lists the cleanup and startup apps it will change; Ignite. Expect the junk size in the Space card to drop and
+  review lists the cleanup and startup apps it will change; Ignite. Expect the junk size under "What fills the system drive" to drop and
   those startup apps Off. A Recommended row's Ignite button lists only that row's steps, already selected. Then the
   **Last ignition** card: what it did, and Before and After for free space, apps starting with Windows and the score
   (Start time says "After the next restart"). **Put back**, Yes: expect each startup app, the power plan and the
@@ -258,7 +258,7 @@ when one fails, write what you saw next to it and stop that group.
 - [ ] 3.6 **Repair, Set the clock right**. Expect "done". The other three repairs only on a spare PC: Windows files
   (long), Windows Update (renames its folders to `.fusionpc-<time>`), network (needs a restart).
 - [ ] 3.7 **Restore points, Remove** on a row other than the newest, Yes. Expect that point gone and the newest still there.
-- [ ] 3.8 **Overview, Security dialog** (as administrator): the Security tile. Expect "Protect this PC?" with a restore
+- [ ] 3.8 **Overview, Security dialog** (as administrator): the Security card. Expect "Protect this PC?" with a restore
   point first, each protection that is off and FusionPC can switch on (selected), Defender's definitions and quick
   scan (cleared); no memory integrity. Select one protection only, Go ahead. Expect the Just done card to say how each
   went, and the Security page to agree. *Undo:* switch it back on the Security page.

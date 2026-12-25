@@ -9,6 +9,7 @@ mod about;
 mod activity;
 mod applog;
 mod apps;
+mod areas;
 mod back;
 mod background;
 mod catalog;
@@ -48,7 +49,6 @@ mod startcard;
 mod startup;
 mod text;
 mod theme;
-mod tiles;
 mod traces;
 mod widgets;
 mod winapps;
@@ -99,7 +99,7 @@ fn main() -> eframe::Result {
     )
 }
 
-/// FusionPC's reactor icon for the title bar and taskbar (eframe would show its own otherwise).
+/// FusionPC's icon for the title bar and taskbar (eframe would show its own otherwise).
 /// `None` if the bundled picture cannot be decoded, which a test rules out.
 fn window_icon() -> Option<eframe::egui::IconData> {
     const PNG: &[u8] = include_bytes!("../assets/fusionpc-256.png");
