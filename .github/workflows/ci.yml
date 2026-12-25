@@ -9,6 +9,12 @@ on:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  # Cargo fetches its git dependencies (windows-rs) with git itself, which gives up on a transfer
+  # slower than 1 KB/s for a minute: a stalled clone fails and is retried by the fetch step below,
+  # instead of holding the job until its hour runs out.
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -30,6 +36,16 @@ jobs:
           toolchain: stable
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Fetch dependencies
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            cargo fetch --locked && exit 0
+            echo "::warning::cargo fetch failed (attempt $attempt of 3)"
+            sleep 15
+          done
+          exit 1
       # Format, clippy, tests and the asset check, the same command a developer runs locally.
       # (cargo-deny runs in its own job below, so xtask reports it as skipped here.)
       - name: Check
@@ -48,6 +64,16 @@ jobs:
           toolchain: stable
           targets: aarch64-pc-windows-msvc
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Fetch dependencies
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            cargo fetch --locked && exit 0
+            echo "::warning::cargo fetch failed (attempt $attempt of 3)"
+            sleep 15
+          done
+          exit 1
       - name: Check
         run: cargo xtask arm64
 
@@ -68,6 +94,16 @@ jobs:
           toolchain: stable
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Fetch dependencies
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            cargo fetch --locked && exit 0
+            echo "::warning::cargo fetch failed (attempt $attempt of 3)"
+            sleep 15
+          done
+          exit 1
       - name: Check
         run: cargo xtask ci
 
@@ -93,6 +129,16 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: coverage
+      - name: Fetch dependencies
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            cargo fetch --locked && exit 0
+            echo "::warning::cargo fetch failed (attempt $attempt of 3)"
+            sleep 15
+          done
+          exit 1
       - name: Coverage
         run: cargo xtask coverage
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

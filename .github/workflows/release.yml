@@ -27,6 +27,10 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # As in ci.yml: git fetches windows-rs and gives up on a stalled transfer, so the fetch step retries.
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
 
 # Actions are pinned to full commit SHAs (the tag is in the comment). Update them deliberately.
 jobs:
@@ -85,6 +89,17 @@ jobs:
           components: clippy, rustfmt
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Before the version override, which changes Cargo.lock.
+      - name: Fetch dependencies
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            cargo fetch --locked && exit 0
+            echo "::warning::cargo fetch failed (attempt $attempt of 3)"
+            sleep 15
+          done
+          exit 1
       - name: Apply the version override
         if: inputs.version != ''
         env:
