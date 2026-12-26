@@ -328,7 +328,8 @@ earlier switch saved, not how it was at the start of the check. Switch back on a
 - [ ] 7.3 **Optimizations, Settings file**: Save, switch two optimizations off, Load the file: the review names those
   two, and they are on again. Add an unknown name to a copy of the file: the review lists it as left alone.
 - [ ] 7.4 **The two privacy optimizations** (automatic sign-in after an update restart, clipboard sharing between
-  devices): while on, Windows Settings shows its own switch greyed out; off gives it back.
+  devices): while on, Windows Settings shows its own switch greyed out; off gives it back. Check clipboard sharing
+  on Pro, Education or Enterprise: Home may ignore it and leave its switch usable.
 - [ ] 7.5 **Recycle Bin in the side pane**: it shows in File Explorer with its name and icon; off removes it.
 - [ ] 7.6 **File Explorer not preloaded** (as administrator), on a PC where Windows preloads File Explorer: after
   signing in again no File Explorer window waits in the background; off brings it back.
