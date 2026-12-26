@@ -2380,6 +2380,7 @@ mod tests {
         let mut text = Text::new();
         let ink = Ink::new(Color32::WHITE, Color32::BLACK);
         let line = text.measure(&ctx, "Ag", Role::Subtitle, ink, None).y;
+        assert!(line > 0.0, "nothing was measured");
         let mut long = Vec::new();
         for source in [
             Source::Memory,
@@ -2396,6 +2397,7 @@ mod tests {
                 let said = format!("{start} {}", holds_back(source));
                 for (wrap, lines) in [(HEADLINE, 1.0), (CONSOLE_MIN, 2.0)] {
                     let tall = text.measure(&ctx, &said, Role::Subtitle, ink, Some(wrap)).y;
+                    assert!(tall > 0.0, "{said} was not measured");
                     if tall > line * lines + 1.0 {
                         long.push(format!("{wrap}: {said}"));
                     }

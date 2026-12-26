@@ -976,8 +976,7 @@ impl AppsPage {
                         .measure(ui.ctx(), "Open About", Role::Body, ink, None)
                         .x;
                     let room = (ui.available_width() - about - 40.0).max(0.0);
-                    let (own, _) = text.fit(ui.ctx(), own, Role::BodyStrong, ink, room);
-                    text.label(ui, &own, Role::BodyStrong, ink, None);
+                    one_line_in(ui, text, t, own, Role::BodyStrong, ink, room);
                     open_about = Button::new("Open About").show(ui, text, t).clicked();
                 }
             },
@@ -1202,8 +1201,22 @@ fn shown<'a>(
 /// `said` on one line of the room there is, cut with an ellipsis when it does not fit; the whole
 /// of it then opens under the pointer, and a screen reader always hears all of it.
 fn one_line(ui: &mut Ui, text: &mut Text, t: &Theme, said: &str, ink: Ink) {
-    let (line, cut) = text.fit(ui.ctx(), said, Role::Body, ink, ui.available_width());
-    let response = text.label(ui, &line, Role::Body, ink, None);
+    let room = ui.available_width();
+    one_line_in(ui, text, t, said, Role::Body, ink, room);
+}
+
+/// [`one_line`] in `room` points and in `role`'s type.
+fn one_line_in(
+    ui: &mut Ui,
+    text: &mut Text,
+    t: &Theme,
+    said: &str,
+    role: Role,
+    ink: Ink,
+    room: f32,
+) {
+    let (line, cut) = text.fit(ui.ctx(), said, role, ink, room);
+    let response = text.label(ui, &line, role, ink, None);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, said));
     if cut {
         crate::widgets::Tooltip::new(said)
@@ -1428,6 +1441,29 @@ mod tests {
             about.is_some_and(|(_, at)| at.x1 <= f64::from(width)),
             "{width}: {buttons:?}"
         );
+    }
+
+    #[test]
+    fn a_cut_line_is_still_heard_whole() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut text = Text::new();
+        let t = Theme::light(crate::theme::WINDOWS_BLUE);
+        let ink = Ink::new(t.text, t.card);
+        let said = "FusionPC 99.1234567890.1234567890 is available";
+        let whole = text.measure(&ctx, said, Role::BodyStrong, ink, None).x;
+        assert!(whole > 200.0, "{whole}");
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            one_line_in(ui, &mut text, &t, said, Role::BodyStrong, ink, 200.0);
+        });
+        out.textures_delta.clear();
+        let tree = out.platform_output.accesskit_update.expect("a tree");
+        let heard = tree
+            .nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some(said) || n.value() == Some(said));
+        let width = heard.and_then(|(_, n)| n.bounds()).map(|b| b.width());
+        assert!(width.is_some_and(|w| w <= 200.0), "{width:?}");
     }
 
     #[test]
