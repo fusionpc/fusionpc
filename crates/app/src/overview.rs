@@ -1393,7 +1393,7 @@ impl Overview {
             .filter(|a| !self.measured(a.category))
             .map(|a| a.category.label())
             .collect();
-        let said = headline(self.igniting.is_some(), total, areas);
+        let igniting = self.igniting.is_some();
         let line = text.measure(ui.ctx(), "Ag", Role::Subtitle, ink, None).y;
         let body = text.measure(ui.ctx(), "Ag", Role::Body, quiet, None).y;
         let (note, note_color) = self.note(total, &waiting);
@@ -1401,6 +1401,14 @@ impl Overview {
         // One slot for the headline and the line under it; narrow, the usual headline takes two
         // lines, so there is room for that.
         let lines = if wrap < HEADLINE { 2.0 } else { 1.0 };
+        // A finding is named while its name fits that room; Recommended names it in any case.
+        let mut said = headline(igniting, total, areas, true);
+        let tall = text
+            .measure(ui.ctx(), &said, Role::Subtitle, ink, Some(wrap))
+            .y;
+        if tall > line * lines + 1.0 {
+            said = headline(igniting, total, areas, false);
+        }
         steady(ui, line * lines + 2.0 + body, |ui| {
             text.label(ui, &said, Role::Subtitle, ink, Some(wrap));
             if !note.is_empty() {
@@ -1546,8 +1554,9 @@ const BUTTON_WIDTH: f32 = 120.0;
 const TOKAMAK: &str = "A tokamak is a fusion reactor: it holds plasma, a gas hotter than the Sun, in a ring of magnetic fields. FusionPC shows your PC's health the same way: each area is a stretch of the ring, and the healthier it is, the hotter and steadier that stretch burns.";
 
 /// What the score means, in one sentence: how the PC stands and, when something holds it back, what
-/// costs the most; or what is going on while the PC is read or Ignite runs.
-fn headline(igniting: bool, total: Option<u32>, areas: &[CategoryScore]) -> String {
+/// costs the most; or what is going on while the PC is read or Ignite runs. A Health check finding is
+/// said by its own title when `named`, else only that there is one.
+fn headline(igniting: bool, total: Option<u32>, areas: &[CategoryScore], named: bool) -> String {
     if igniting {
         return "Igniting\u{2026}".to_string();
     }
@@ -1558,9 +1567,18 @@ fn headline(igniting: bool, total: Option<u32>, areas: &[CategoryScore]) -> Stri
         .iter()
         .flat_map(|area| &area.parts)
         .filter(|part| part.points < 0)
-        .min_by_key(|part| part.points)
-        .map(|part| holds_back(part.source));
-    match (total, worst) {
+        .min_by_key(|part| part.points);
+    if let Some(part) =
+        worst.filter(|part| named && matches!(part.source, score::Source::Finding(_)))
+    {
+        // A sentence of its own, so it stands after a full stop or a colon as it is.
+        return match total {
+            90.. => "This PC is in great shape".to_string(),
+            70..=89 => format!("Good. {}", part.label),
+            _ => format!("Needs attention: {}", part.label),
+        };
+    }
+    match (total, worst.map(|part| holds_back(part.source))) {
         (90.., _) => "This PC is in great shape".to_string(),
         (70..=89, Some(why)) => format!("Good, but {why}"),
         (70..=89, None) => "This PC is in good shape".to_string(),
@@ -1578,10 +1596,10 @@ fn holds_back(source: score::Source) -> &'static str {
         Source::Startup => "some apps slow the start",
         Source::Junk => "junk is taking up space",
         Source::Protections => "some protections are off",
-        Source::Sharing => "Windows shares more than it needs to",
-        Source::Extensions => "extensions can read every website",
+        Source::Sharing => "Windows shares too much",
+        Source::Extensions => "extensions see every site",
         Source::UpdatesStopped => "automatic updates are stopped",
-        Source::Finding(_) => "something is not up to date",
+        Source::Finding(_) => "the Health check has a warning",
     }
 }
 
@@ -1593,7 +1611,7 @@ fn gain_words(before: u32, now: u32) -> Option<String> {
         std::cmp::Ordering::Equal => None,
         std::cmp::Ordering::Greater => Some(format!("Ignite gained {points}")),
         // Not Ignite's doing: something else changed meanwhile.
-        std::cmp::Ordering::Less => Some(format!("Ignite is done; the score is down {points}")),
+        std::cmp::Ordering::Less => Some(format!("Done; the score is down {points}")),
     }
 }
 
@@ -2308,7 +2326,7 @@ mod tests {
         };
         let say = |inputs: &Inputs| {
             let (areas, total) = areas_of(inputs);
-            headline(false, Some(total), &areas)
+            headline(false, Some(total), &areas, true)
         };
         assert_eq!(say(&fine), "This PC is in great shape");
         let full = Inputs {
@@ -2322,8 +2340,69 @@ mod tests {
             ..full
         };
         assert_eq!(say(&bad), "Needs attention: the system drive is filling up");
-        assert_eq!(headline(false, None, &[]), "Checking this PC\u{2026}");
-        assert_eq!(headline(true, Some(80), &[]), "Igniting\u{2026}");
+        assert_eq!(headline(false, None, &[], true), "Checking this PC\u{2026}");
+        assert_eq!(headline(true, Some(80), &[], true), "Igniting\u{2026}");
+    }
+
+    #[test]
+    fn a_finding_is_said_by_its_own_name_not_as_an_update() {
+        let failing = "Disk 0 warns that it may fail";
+        let inputs = Inputs {
+            slow_startup: Some(0),
+            cleanable: Some(0),
+            protections_off: Some(1),
+            privacy_left_on: 3,
+            broad_extensions: Some(5),
+            up_to_date: Some(vec![(
+                0,
+                failing.to_string(),
+                fusionpc_core::health::Severity::Warning,
+            )]),
+            updates_stopped: Some(false),
+            ..blank()
+        };
+        let (areas, total) = areas_of(&inputs);
+        assert!((70..90).contains(&total), "{total}");
+        assert_eq!(
+            headline(false, Some(total), &areas, true),
+            format!("Good. {failing}")
+        );
+        assert_eq!(
+            headline(false, Some(total), &areas, false),
+            "Good, but the Health check has a warning"
+        );
+    }
+
+    #[test]
+    fn every_headline_fits_the_room_kept_for_it() {
+        use score::Source;
+        let ctx = egui::Context::default();
+        let mut text = Text::new();
+        let ink = Ink::new(Color32::WHITE, Color32::BLACK);
+        let line = text.measure(&ctx, "Ag", Role::Subtitle, ink, None).y;
+        let mut long = Vec::new();
+        for source in [
+            Source::Memory,
+            Source::Disk,
+            Source::Startup,
+            Source::Junk,
+            Source::Protections,
+            Source::Sharing,
+            Source::Extensions,
+            Source::UpdatesStopped,
+            Source::Finding(0),
+        ] {
+            for start in ["Good, but", "Needs attention:"] {
+                let said = format!("{start} {}", holds_back(source));
+                for (wrap, lines) in [(HEADLINE, 1.0), (CONSOLE_MIN, 2.0)] {
+                    let tall = text.measure(&ctx, &said, Role::Subtitle, ink, Some(wrap)).y;
+                    if tall > line * lines + 1.0 {
+                        long.push(format!("{wrap}: {said}"));
+                    }
+                }
+            }
+        }
+        assert!(long.is_empty(), "{long:#?}");
     }
 
     #[test]
@@ -2388,7 +2467,7 @@ mod tests {
         assert_eq!(gain_words(71, 71), None);
         assert_eq!(
             gain_words(71, 69).as_deref(),
-            Some("Ignite is done; the score is down 2 points")
+            Some("Done; the score is down 2 points")
         );
         assert_eq!(and_list(&["Space", "Privacy"]), "Space and Privacy");
     }
@@ -2527,6 +2606,7 @@ mod tests {
                 "Privacy: Windows shares only what it needs",
                 "Up to date: Windows and drivers are current",
                 "Recommended, 2 things",
+                "Free up the system drive, up to +20 points: Disk 94% full.",
                 "The last 3 starts, in seconds; 24 on average. 12 apps start with Windows.",
             ] {
                 assert!(drawn.says(words), "{width}: {words}: {:?}", drawn.heard);
@@ -2542,7 +2622,7 @@ mod tests {
 
     #[test]
     fn the_buttons_stay_put_while_the_readings_arrive() {
-        for width in [1000.0, 700.0, 420.0] {
+        for width in [1000.0, 700.0, 580.0, 420.0] {
             let done = Drawn::new(read_page(), width);
             let checking = Drawn::new(quiet_page(), width);
             assert!(checking.says("Checking this PC"));
@@ -2598,6 +2678,12 @@ mod tests {
         });
         let mut drawn = Drawn::new(page, 1000.0);
         assert!(!drawn.says("Save report"), "closed at first");
+        // What it holds is heard while it is closed.
+        assert!(
+            drawn.says("Health check: 1 more thing is worth a look."),
+            "{:?}",
+            drawn.heard
+        );
         assert!(drawn.press("Show: Health check").is_none());
         assert!(drawn.says("Save report"));
         assert!(drawn.says("Windows 11 Pro 25H2"), "{:?}", drawn.heard);
@@ -2626,6 +2712,7 @@ mod tests {
         page.put_back_said = vec![Err("It could not be put back: busy".into())];
         let mut drawn = Drawn::new(page, 1000.0);
         assert!(!drawn.says("Put back"));
+        assert!(drawn.says("Last ignition: "));
         drawn.press("Show: Last ignition");
         assert!(drawn.says("Before") && drawn.says("After"));
         assert!(drawn.says("It could not be put back: busy"));

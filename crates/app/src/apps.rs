@@ -950,8 +950,8 @@ impl AppsPage {
             self.updates = None;
             self.catalog.winget_repaired();
         }
-        // Windows Update, and FusionPC's own update: a row of its own, there whether or not FusionPC has a newer version, so nothing under it
-        // moves when a check finds one.
+        // Windows Update, and FusionPC's own update: a row of its own, there whether or not
+        // FusionPC has a newer version, so nothing under it moves when a check finds one.
         let mut open_about = false;
         ui.add_space(8.0);
         let row = egui::vec2(ui.available_width(), crate::widgets::BUTTON_HEIGHT);
@@ -969,7 +969,15 @@ impl AppsPage {
                     let _ = fusionpc_win::shell_open("ms-settings:windowsupdate", "");
                 }
                 if let Some(own) = &self.own_update {
-                    text.label(ui, own, Role::BodyStrong, ink, None);
+                    // The button beside it says where, so the notice need not; cut before it could
+                    // push that button out of a narrow window.
+                    let own = own.trim_end_matches(" (About).");
+                    let about = text
+                        .measure(ui.ctx(), "Open About", Role::Body, ink, None)
+                        .x;
+                    let room = (ui.available_width() - about - 40.0).max(0.0);
+                    let (own, _) = text.fit(ui.ctx(), own, Role::BodyStrong, ink, room);
+                    text.label(ui, &own, Role::BodyStrong, ink, None);
                     open_about = Button::new("Open About").show(ui, text, t).clicked();
                 }
             },
@@ -1370,6 +1378,17 @@ mod tests {
 
     /// The buttons one frame of the Updates tab draws, each with the top of its place.
     fn updates_button_places(page: &mut AppsPage) -> Vec<(String, f64)> {
+        updates_button_bounds(page, 900.0)
+            .into_iter()
+            .map(|(label, at)| (label, at.y0))
+            .collect()
+    }
+
+    /// The buttons one frame of the Updates tab draws `width` wide, each with its place.
+    fn updates_button_bounds(
+        page: &mut AppsPage,
+        width: f32,
+    ) -> Vec<(String, egui::accesskit::Rect)> {
         use egui::accesskit;
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
@@ -1378,7 +1397,7 @@ mod tests {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::pos2(0.0, 0.0),
-                egui::vec2(900.0, 900.0),
+                egui::vec2(width, 900.0),
             )),
             ..Default::default()
         };
@@ -1390,11 +1409,25 @@ mod tests {
         tree.nodes
             .iter()
             .filter(|(_, n)| n.role() == accesskit::Role::Button)
-            .filter_map(|(_, n)| {
-                let top = n.bounds().map_or(f64::NAN, |b| b.y0);
-                n.label().map(|l| (l.to_string(), top))
-            })
+            .filter_map(|(_, n)| Some((n.label()?.to_string(), n.bounds()?)))
             .collect()
+    }
+
+    #[test]
+    fn fusionpcs_own_update_opens_in_the_narrowest_window() {
+        let mut page = AppsPage {
+            updates: Some(Ok(Vec::new())),
+            ..AppsPage::default()
+        };
+        page.set_own_update(Some("FusionPC 0.12.10 is available (About).".to_string()));
+        // The narrowest window, less the folded menu and the page's margins.
+        let width = crate::shell::MIN_SIZE[0] - crate::widgets::nav::RAIL - 2.0 * 40.0 - 16.0;
+        let buttons = updates_button_bounds(&mut page, width);
+        let about = buttons.iter().find(|(label, _)| label == "Open About");
+        assert!(
+            about.is_some_and(|(_, at)| at.x1 <= f64::from(width)),
+            "{width}: {buttons:?}"
+        );
     }
 
     #[test]

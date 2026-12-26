@@ -183,7 +183,7 @@ when one fails, write what you saw next to it and stop that group.
   right-hand columns and keeps the name readable; the heading's box selects all. Installed apps, Last used: as
   administrator most programs have a date; without, and with "Do not track the apps you open" on, a line above the
   table says why most say No record.
-- [x] 1.14 **Overview, Updates dialog**: the Up to date card, or Open on Recommended's "Update apps". Expect "Update apps?" listing each app with its
+- [x] 1.14 **Overview, Updates dialog**: Open on Recommended's "Update apps" (the Up to date card opens a more urgent update first). Expect "Update apps?" listing each app with its
   versions, all selected, and Update, Open Updates and Cancel. Open Updates opens the page; Cancel changes nothing.
 
 ### 2. Small changes you can undo at once

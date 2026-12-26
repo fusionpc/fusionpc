@@ -231,7 +231,14 @@ fn line_in(
     let a = text.measure(&ctx, title, Role::Body, ink, Some(words));
     let b = text.measure(&ctx, detail, Role::Caption, quiet, Some(words));
     let height = (a.y + 2.0 + b.y).max(24.0);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+    // The words are painted, so they are said here; the link says only what it does.
+    let said = if detail.is_empty() {
+        title.to_string()
+    } else {
+        format!("{title}: {detail}")
+    };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
     let mid = rect.center().y;
     let icon = text.measure(&ctx, glyph, Role::IconLarge, ink, None);
     text.paint(

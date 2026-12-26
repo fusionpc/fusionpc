@@ -99,7 +99,12 @@ fn row(
     let title = text.measure(&ctx, &rec.title, Role::Body, ink, Some(wrap));
     let why = text.measure(&ctx, &rec.why, Role::Caption, quiet, Some(wrap));
     let height = (title.y + 2.0 + why.y).max(32.0) + 24.0;
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
+    let said = match rec.gain() {
+        Some(gain) => format!("{}, {gain}: {}", rec.title, rec.why),
+        None => format!("{}: {}", rec.title, rec.why),
+    };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
     let mid = rect.center().y;
     let icon_at = rect.min.x + SIDE;
     let icon = text.measure(&ctx, rec.glyph, Role::IconLarge, ink, None);
