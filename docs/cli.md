@@ -457,6 +457,8 @@ Commands:
   off      Switch one off, restoring what was there before
   presets  The named groups of optimizations
   preset   Switch a whole preset on or off (what it will do is shown first)
+  save     Save which optimizations are on to a settings file
+  load     Switch on the optimizations a settings file names (what it will do is shown first). Nothing is switched off
   help     Print this message or the help of the given subcommand(s)
 
 Options:
