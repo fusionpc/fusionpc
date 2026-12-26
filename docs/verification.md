@@ -332,7 +332,8 @@ earlier switch saved, not how it was at the start of the check. Switch back on a
   on Pro, Education or Enterprise: Home may ignore it and leave its switch usable.
 - [ ] 7.5 **Recycle Bin in the side pane**: it shows in File Explorer with its name and icon; off removes it.
 - [ ] 7.6 **File Explorer not preloaded** (as administrator), on a PC where Windows preloads File Explorer: after
-  signing in again no File Explorer window waits in the background; off brings it back.
+  signing in again no File Explorer window waits in the background; off, and signing in
+  once more, brings it back.
 - [ ] 7.7 **Repair Windows files** on a PC where DISM needs a restart: it says it is halfway and Activity shows it
   waiting for a restart; after the restart, a second run does the file check (SFC) and finishes.
 - [ ] 7.8 **Junk files** with Controlled folder access on: no notice when the scan finds nothing in a guarded folder.
