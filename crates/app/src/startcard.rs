@@ -1,6 +1,7 @@
-//! The Overview's "Startup" card, as in the WinUI app: how long the last start took and the
-//! average, how many startup apps slow it, and the last starts as bars from Windows' own log. The
-//! dashed line is the time expected once the slow apps still switched on are stopped.
+//! The Overview's "Startup" card: the last starts as bars from Windows' own log, their average, and
+//! how many apps start with Windows. The dashed line is the time expected once the slow apps still
+//! switched on are stopped. Without the log, why there is none, and Run as administrator when that
+//! would show it.
 
 use eframe::egui::{CornerRadius, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
 use fusionpc_core::boot::BootState;
@@ -38,98 +39,76 @@ pub fn show(
         "Startup",
         Some("Startup apps"),
         |ui, text| {
-            let (title, detail) = match start.boot {
-                BootState::Ready(report) => match (report.latest(), report.average()) {
-                    (Some(last), Some(average)) => (
-                        format!("The last start took {} s", last.seconds),
-                        format!("Average {average} s"),
-                    ),
-                    _ => (
-                        "Start time".to_string(),
-                        "Windows has not recorded a start yet.".to_string(),
-                    ),
-                },
-                BootState::Reading => (
-                    "Start time".to_string(),
-                    "Reading Windows' start-up log\u{2026}".to_string(),
-                ),
-                BootState::NeedsAdmin => (
-                    "Start time".to_string(),
-                    "Windows keeps start times for administrators only.".to_string(),
-                ),
-                BootState::Unavailable => (
-                    "Start time".to_string(),
-                    "Windows would not say how long it takes to start.".to_string(),
-                ),
+            let on = start
+                .on
+                .map(|on| format!("{} with Windows.", plural(on, "app starts", "apps start")))
+                .unwrap_or_default();
+            let recorded = match start.boot {
+                BootState::Ready(report) if !report.boots.is_empty() => Some(report),
+                _ => None,
             };
-            let admin = (matches!(start.boot, BootState::NeedsAdmin) && !elevated)
-                .then_some("Run as administrator");
-            if crate::widgets::section::line(ui, text, t, "\u{E916}", &title, &detail, false, admin)
-            {
-                go = Some(Go::RunAsAdmin);
-            }
-
-            let ready = matches!(start.boot, BootState::Ready(_));
-            let (title, detail, look) = match (ready, start.slow.len()) {
-            (true, 0) => (
-                "No startup app slows Windows down".to_string(),
-                "FusionPC checks again at each start.".to_string(),
-                false,
-            ),
-            (true, n) => (
-                format!("{n} {}", if n == 1 { "app slows the start" } else { "apps slow the start" }),
-                "Ignite can stop them starting with Windows; they still open when you start them."
-                    .to_string(),
-                true,
-            ),
-            (false, _) => (
-                match start.on {
-                    Some(on) => format!("{} with Windows", plural(on, "app starts", "apps start")),
-                    None => "Startup apps".to_string(),
-                },
-                match start.boot {
+            let Some(report) = recorded else {
+                // No starts to draw: why, and what would show them.
+                let why = match start.boot {
+                    BootState::Ready(_) => "Windows has not recorded a start yet.",
                     BootState::Reading => "Reading Windows' start-up log\u{2026}",
                     BootState::NeedsAdmin => {
-                        "Which of them slow the start is in Windows' start-up log, which it shows to administrators only."
+                        "Windows shows start times, and which apps slow them, to administrators only."
                     }
-                    _ => "Windows' start-up log would say which of them slow the start; it gives none on this PC.",
-                }
-                .to_string(),
-                false,
-            ),
-        };
-            crate::widgets::section::line(ui, text, t, "\u{E945}", &title, &detail, look, None);
-
-            if let BootState::Ready(report) = start.boot
-                && !report.boots.is_empty()
-            {
-                let mut seconds: Vec<u64> =
-                    report.boots.iter().take(SHOWN).map(|b| b.seconds).collect();
-                seconds.reverse();
-                let slow: u64 = start.slow.iter().sum();
-                let latest = seconds.last().copied().unwrap_or(0);
-                let target = (slow > 0).then(|| latest.saturating_sub(slow).max(1));
-                let count = seconds.len();
-                let caption = match target {
-                    Some(target) => format!(
-                        "The last {count} starts, in seconds. Dashed line: about {target} s once the slow apps are stopped."
-                    ),
-                    None => format!("The last {count} starts, in seconds."),
+                    BootState::Unavailable => "Windows would not say how long it takes to start.",
                 };
-                crate::widgets::section::row(ui, t, |ui| {
-                    ui.spacing_mut().item_spacing.y = 8.0;
-                    bars(ui, text, t, &seconds, target);
-                    let quiet = Ink::new(t.secondary, t.card);
-                    let width = ui.available_width();
-                    text.label(ui, &caption, Role::Caption, quiet, Some(width));
-                });
-            }
+                let admin = (matches!(start.boot, BootState::NeedsAdmin) && !elevated)
+                    .then_some("Run as administrator");
+                let title = if on.is_empty() {
+                    "Start time"
+                } else {
+                    on.trim_end_matches('.')
+                };
+                if crate::widgets::section::line(ui, text, t, "\u{E916}", title, why, false, admin)
+                {
+                    go = Some(Go::RunAsAdmin);
+                }
+                return;
+            };
+            let mut seconds: Vec<u64> =
+                report.boots.iter().take(SHOWN).map(|b| b.seconds).collect();
+            seconds.reverse();
+            let slow: u64 = start.slow.iter().sum();
+            let latest = seconds.last().copied().unwrap_or(0);
+            let target = (slow > 0).then(|| latest.saturating_sub(slow).max(1));
+            let caption = caption(seconds.len(), report.average(), target, &on);
+            crate::widgets::section::row(ui, t, |ui| {
+                ui.spacing_mut().item_spacing.y = 8.0;
+                bars(ui, text, t, &seconds, target);
+                let quiet = Ink::new(t.secondary, t.card);
+                let width = ui.available_width();
+                text.label(ui, &caption, Role::Caption, quiet, Some(width));
+            });
         },
     );
     if linked {
         go = Some(Go::Startup);
     }
     go
+}
+
+/// The words under the bars: what they are, their average, the dashed line, and `on`.
+fn caption(count: usize, average: Option<u64>, target: Option<u64>, on: &str) -> String {
+    let starts = if count == 1 {
+        "The last start, in seconds".to_string()
+    } else {
+        format!("The last {count} starts, in seconds")
+    };
+    let average = average
+        .filter(|_| count > 1)
+        .map(|average| format!("; {average} on average"))
+        .unwrap_or_default();
+    let target = target
+        .map(|target| format!(" Dashed line: about {target} s once the slow apps are stopped."))
+        .unwrap_or_default();
+    format!("{starts}{average}.{target} {on}")
+        .trim_end()
+        .to_string()
 }
 
 /// How many starts the chart shows. It always has room for this many, so a bar keeps its width
@@ -209,6 +188,18 @@ fn bars(ui: &mut Ui, text: &mut Text, t: &Theme, seconds: &[u64], target: Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_words_under_the_bars_say_only_what_is_known() {
+        assert_eq!(
+            caption(10, Some(24), None, "12 apps start with Windows."),
+            "The last 10 starts, in seconds; 24 on average. 12 apps start with Windows."
+        );
+        assert_eq!(
+            caption(1, Some(21), Some(15), ""),
+            "The last start, in seconds. Dashed line: about 15 s once the slow apps are stopped."
+        );
+    }
 
     #[test]
     fn few_starts_sit_at_the_right_in_full_width_slots() {

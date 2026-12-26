@@ -7,6 +7,12 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ### New
 
+- **A new icon:** two nuclei spiralling into one, which is what fusion is. It is drawn separately for the
+  smallest sizes, so it stays clear in the title bar and on the taskbar.
+- **A clearer Overview:** the score says what it means in a plain sentence, and each of the five areas has its own
+  card with its reading and its points. Recommended now says what to do and how many points it brings back
+  ("Turn on 1 protection, +3 points"), and lists app updates. Health check and Last ignition are one line each
+  until you open them. The way to Windows Update is now on the Updates tab.
 - **Two privacy optimizations:** no automatic sign-in after an update restart (Windows no longer signs you back
   in by itself to finish an update), and no clipboard sharing between devices (what you copy is no longer sent
   to your other devices signed in with the same account; Microsoft documents this one for Pro, Education and

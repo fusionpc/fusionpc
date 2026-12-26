@@ -1,4 +1,4 @@
-//! "Worth a look" at the end of the Overview's Recommended list: what needs the person but costs
+//! The end of the Overview's Recommended list, after what costs points: what needs the person but costs
 //! the health score nothing, each leading to the page that deals with it. Neutral words, no
 //! alarms.
 
@@ -49,6 +49,16 @@ pub fn looks(r: &Readings) -> Vec<Look> {
     list
 }
 
+/// The line for the newer versions of apps WinGet names; `None` when there are none.
+pub fn app_updates(list: &[crate::updater::Update]) -> Option<Look> {
+    (!list.is_empty()).then(|| Look {
+        glyph: "\u{E896}",
+        title: "Update apps",
+        detail: crate::recommend::newer_versions(list),
+        page: "updates",
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -62,6 +72,24 @@ mod tests {
         };
         assert!(looks(&on).is_empty());
         assert!(looks(&Readings::default()).is_empty());
+    }
+
+    #[test]
+    fn newer_apps_are_named_and_the_rest_counted() {
+        let update = |name: &str| crate::updater::Update {
+            name: name.into(),
+            id: name.into(),
+            version: "1".into(),
+            available: "2".into(),
+            source: "winget".into(),
+        };
+        assert_eq!(app_updates(&[]), None);
+        let look = app_updates(&["A", "B", "C", "D", "E"].map(update)).unwrap();
+        assert_eq!(look.page, "updates");
+        assert_eq!(
+            look.detail,
+            "A 1 \u{2192} 2 \u{b7} B 1 \u{2192} 2 \u{b7} C 1 \u{2192} 2 \u{b7} and 2 more"
+        );
     }
 
     #[test]

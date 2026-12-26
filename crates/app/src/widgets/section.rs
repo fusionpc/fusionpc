@@ -1,6 +1,7 @@
 //! A card with a heading band and rows under it, each row parted from the one above by a line, as
-//! the Overview's cards in the WinUI app: "Updates", "System drive", "Startup". The heading may
-//! carry a link at its right that opens the page the card comes from.
+//! the Overview's "What fills the system drive" and "Startup". The heading may carry a link at its
+//! right that opens the page the card comes from. [`fold`] is a card that is one line until opened,
+//! and [`heading`] names a group of cards.
 
 use eframe::egui::{self, CornerRadius, Pos2, Sense, Stroke, Ui, Vec2};
 
@@ -115,6 +116,11 @@ pub fn row<R>(ui: &mut Ui, t: &Theme, contents: impl FnOnce(&mut Ui) -> R) -> R 
     let width = ui.available_width();
     let (rule, _) = ui.allocate_exact_size(Vec2::new(width, 1.0), Sense::hover());
     ui.painter().rect_filled(rule, 0.0, t.border);
+    padded(ui, contents)
+}
+
+/// `contents` with a row's margins, and no line above.
+fn padded<R>(ui: &mut Ui, contents: impl FnOnce(&mut Ui) -> R) -> R {
     egui::Frame::new()
         .inner_margin(egui::Margin {
             left: SIDE as i8,
@@ -143,58 +149,134 @@ pub fn line(
     link: Option<&str>,
 ) -> bool {
     row(ui, t, |ui| {
-        let ctx = ui.ctx().clone();
-        let width = ui.available_width();
-        let ink = Ink::new(t.text, t.card);
-        let quiet = Ink::new(if look { t.caution } else { t.secondary }, t.card);
-        let blue = Ink::new(t.accent, t.card);
-        let link_size = link.map_or(Vec2::ZERO, |l| {
-            text.measure(&ctx, l, Role::Body, blue, None)
-        });
-        let words = (width - 20.0 - 14.0 - link_size.x - 14.0).max(60.0);
-        let a = text.measure(&ctx, title, Role::Body, ink, Some(words));
-        let b = text.measure(&ctx, detail, Role::Caption, quiet, Some(words));
-        let height = (a.y + 2.0 + b.y).max(24.0);
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-        let mid = rect.center().y;
-        let icon = text.measure(&ctx, glyph, Role::IconLarge, ink, None);
-        text.paint(
-            ui,
-            Pos2::new(rect.min.x, mid - icon.y / 2.0),
-            glyph,
-            Role::IconLarge,
-            ink,
-            None,
-        );
-        let x = rect.min.x + 20.0 + 14.0;
-        let top = mid - (a.y + 2.0 + b.y) / 2.0;
-        text.paint(ui, Pos2::new(x, top), title, Role::Body, ink, Some(words));
-        text.paint(
-            ui,
-            Pos2::new(x, top + a.y + 2.0),
-            detail,
-            Role::Caption,
-            quiet,
-            Some(words),
-        );
-        let Some(link) = link else {
-            return false;
-        };
-        let at = Pos2::new(rect.max.x - link_size.x, mid - link_size.y / 2.0);
-        let hit = egui::Rect::from_min_size(at, link_size);
-        let response = ui.interact(
-            hit,
-            ui.scope_id().with(("section-line", title)),
-            Sense::click(),
-        );
-        text.paint(ui, at, link, Role::Body, blue, None);
-        if response.hovered() {
-            ui.painter()
-                .hline(hit.x_range(), hit.max.y, Stroke::new(1.0, t.accent));
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        let name = format!("{link}: {title}");
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, &name));
-        response.clicked()
+        line_in(ui, text, t, glyph, title, detail, look, link)
     })
+}
+
+/// The name of a group of cards, on the page itself, with a few quiet words at the right.
+pub fn heading(ui: &mut Ui, text: &mut Text, t: &Theme, title: &str, right: &str) {
+    let ink = Ink::new(t.text, t.window);
+    let quiet = Ink::new(t.secondary, t.window);
+    let size = text.measure(ui.ctx(), title, Role::BodyStrong, ink, None);
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), size.y + 8.0),
+        Sense::hover(),
+    );
+    text.paint(ui, rect.min, title, Role::BodyStrong, ink, None);
+    let aside = text.measure(ui.ctx(), right, Role::Caption, quiet, None);
+    let at = Pos2::new(rect.max.x - aside.x, rect.min.y + (size.y - aside.y) / 2.0);
+    text.paint(ui, at, right, Role::Caption, quiet, None);
+    let said = if right.is_empty() {
+        title.to_string()
+    } else {
+        format!("{title}, {right}")
+    };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
+}
+
+/// A card that is one line until it is opened: icon, title, what it holds in a few words, and Show or
+/// Hide; `body` adds its rows through [`row`] while it is open. Without `ready` there is nothing to
+/// open yet.
+#[allow(clippy::too_many_arguments)]
+pub fn fold(
+    ui: &mut Ui,
+    text: &mut Text,
+    t: &Theme,
+    glyph: &str,
+    title: &str,
+    (detail, look): (&str, bool),
+    ready: bool,
+    open: &mut bool,
+    body: impl FnOnce(&mut Ui, &mut Text),
+) {
+    egui::Frame::new()
+        .fill(t.card)
+        .stroke(Stroke::new(1.0, t.border))
+        .corner_radius(CornerRadius::same(8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let link = ready.then_some(if *open { "Hide" } else { "Show" });
+            if padded(ui, |ui| {
+                line_in(ui, text, t, glyph, title, detail, look, link)
+            }) {
+                *open = !*open;
+            }
+            if ready && *open {
+                body(ui, text);
+            }
+        });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn line_in(
+    ui: &mut Ui,
+    text: &mut Text,
+    t: &Theme,
+    glyph: &str,
+    title: &str,
+    detail: &str,
+    look: bool,
+    link: Option<&str>,
+) -> bool {
+    let ctx = ui.ctx().clone();
+    let width = ui.available_width();
+    let ink = Ink::new(t.text, t.card);
+    let quiet = Ink::new(if look { t.caution } else { t.secondary }, t.card);
+    let blue = Ink::new(t.accent, t.card);
+    let link_size = link.map_or(Vec2::ZERO, |l| {
+        text.measure(&ctx, l, Role::Body, blue, None)
+    });
+    let words = (width - 20.0 - 14.0 - link_size.x - 14.0).max(60.0);
+    let a = text.measure(&ctx, title, Role::Body, ink, Some(words));
+    let b = text.measure(&ctx, detail, Role::Caption, quiet, Some(words));
+    let height = (a.y + 2.0 + b.y).max(24.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+    // The words are painted, so they are said here; the link says only what it does.
+    let said = if detail.is_empty() {
+        title.to_string()
+    } else {
+        format!("{title}: {detail}")
+    };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
+    let mid = rect.center().y;
+    let icon = text.measure(&ctx, glyph, Role::IconLarge, ink, None);
+    text.paint(
+        ui,
+        Pos2::new(rect.min.x, mid - icon.y / 2.0),
+        glyph,
+        Role::IconLarge,
+        ink,
+        None,
+    );
+    let x = rect.min.x + 20.0 + 14.0;
+    let top = mid - (a.y + 2.0 + b.y) / 2.0;
+    text.paint(ui, Pos2::new(x, top), title, Role::Body, ink, Some(words));
+    text.paint(
+        ui,
+        Pos2::new(x, top + a.y + 2.0),
+        detail,
+        Role::Caption,
+        quiet,
+        Some(words),
+    );
+    let Some(link) = link else {
+        return false;
+    };
+    let at = Pos2::new(rect.max.x - link_size.x, mid - link_size.y / 2.0);
+    let hit = egui::Rect::from_min_size(at, link_size);
+    let response = ui.interact(
+        hit,
+        ui.scope_id().with(("section-line", title)),
+        Sense::click(),
+    );
+    text.paint(ui, at, link, Role::Body, blue, None);
+    if response.hovered() {
+        ui.painter()
+            .hline(hit.x_range(), hit.max.y, Stroke::new(1.0, t.accent));
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let name = format!("{link}: {title}");
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, &name));
+    response.clicked()
 }

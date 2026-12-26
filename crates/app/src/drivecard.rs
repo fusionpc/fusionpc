@@ -1,6 +1,6 @@
-//! The Overview's "System drive" card, as in the WinUI app: the free space in large type, a bar of
-//! what fills the drive by kind (`fusionpc_core::storage`), and its key, each part saying what it
-//! is when pointed at. Windows and the apps are measured once in the background; until then they
+//! The Overview's "What fills the system drive" card: a bar of what fills it by kind
+//! (`fusionpc_core::storage`), and its key, each part saying what it is when pointed at. How much is
+//! free is on the Space card. Windows and the apps are measured once in the background; until then they
 //! count as files and the key says so.
 
 use eframe::egui::{Color32, CornerRadius, Pos2, Rect, Sense, Ui, Vec2};
@@ -17,6 +17,8 @@ fn data(share: f32) -> Color32 {
 }
 const DATA_MID: f32 = 0.6;
 const DATA_FAINT: f32 = 0.35;
+/// The card's heading, which also names it for [`crate::widgets::section::stretch`].
+pub const TITLE: &str = "What fills the system drive";
 /// What is empty: free space.
 const TRACK: Color32 = CHART_TRACK;
 
@@ -29,7 +31,7 @@ struct Kind {
     bytes: u64,
 }
 
-fn kinds(slices: &Slices, measured: bool, junk: Option<u64>) -> [Kind; 4] {
+fn kinds(slices: &Slices, measured: bool, junk: Option<u64>) -> [Kind; 5] {
     let size_or_wait = |bytes: u64| {
         if measured {
             human(bytes)
@@ -70,6 +72,13 @@ fn kinds(slices: &Slices, measured: bool, junk: Option<u64>) -> [Kind; 4] {
             color: AREA_LOOK,
             bytes: slices.junk,
         },
+        Kind {
+            label: "Free",
+            size: human(slices.free),
+            words: "Room left on this drive.",
+            color: TRACK,
+            bytes: slices.free,
+        },
     ]
 }
 
@@ -82,7 +91,7 @@ pub fn show(
     measured: Option<Measured>,
     junk: Option<u64>,
 ) -> bool {
-    crate::widgets::section(ui, text, t, "System drive", Some("Space"), |ui, text| {
+    crate::widgets::section(ui, text, t, TITLE, Some("Space"), |ui, text| {
         crate::widgets::section::row(ui, t, |ui| {
             let Some((total, free)) = disk else {
                 let quiet = Ink::new(t.secondary, t.card);
@@ -91,38 +100,12 @@ pub fn show(
             };
             let slices = fusionpc_core::storage::slices(total, free, measured, junk);
             let kinds = kinds(&slices, measured.is_some(), junk);
-            let gb = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
-            let ink = Ink::new(t.text, t.card);
             let quiet = Ink::new(t.secondary, t.card);
-            let used = if total > 0 {
-                100.0 - free as f64 * 100.0 / total as f64
-            } else {
-                0.0
-            };
-
             ui.spacing_mut().item_spacing.y = 10.0;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                let big = format!("{:.0} GB", gb(free));
-                let r = text.label(ui, &big, Role::Title, ink, None);
-                let rest = format!("free of {:.0} GB \u{b7} {used:.0}% used", gb(total));
-                let size = text.measure(ui.ctx(), &rest, Role::Body, quiet, None);
-                let (rect, _) =
-                    ui.allocate_exact_size(Vec2::new(size.x, r.rect.height()), Sense::hover());
-                text.paint(
-                    ui,
-                    Pos2::new(rect.min.x, rect.max.y - size.y - 4.0),
-                    &rest,
-                    Role::Body,
-                    quiet,
-                    None,
-                );
-            });
-
-            // The bar: one part per kind in proportion, then free space, 2 points apart.
+            // The bar: one part per kind in proportion, 2 points apart.
             let width = ui.available_width();
             let (bar, _) = ui.allocate_exact_size(Vec2::new(width, 24.0), Sense::hover());
-            let mut parts: Vec<(u64, Color32, String)> = kinds
+            let parts: Vec<(u64, Color32, String)> = kinds
                 .iter()
                 .map(|k| {
                     (
@@ -132,11 +115,6 @@ pub fn show(
                     )
                 })
                 .collect();
-            parts.push((
-                slices.free,
-                TRACK,
-                format!("Free \u{b7} {:.0} GB", gb(free)),
-            ));
             let shown: Vec<&(u64, Color32, String)> = parts.iter().filter(|p| p.0 > 0).collect();
             let gaps = 2.0 * shown.len().saturating_sub(1) as f32;
             let sum: u64 = shown.iter().map(|p| p.0).sum::<u64>().max(1);
@@ -191,8 +169,6 @@ pub fn show(
                     }
                 });
             }
-            let hint = "Point at a part of the bar for what is in it.";
-            text.label(ui, hint, Role::Caption, quiet, Some(width));
         });
     })
 }

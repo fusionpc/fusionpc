@@ -950,8 +950,8 @@ impl AppsPage {
             self.updates = None;
             self.catalog.winget_repaired();
         }
-        // A row of its own, there whether or not FusionPC has a newer version, so nothing under it
-        // moves when a check finds one.
+        // Windows Update, and FusionPC's own update: a row of its own, there whether or not
+        // FusionPC has a newer version, so nothing under it moves when a check finds one.
         let mut open_about = false;
         ui.add_space(8.0);
         let row = egui::vec2(ui.available_width(), crate::widgets::BUTTON_HEIGHT);
@@ -961,8 +961,22 @@ impl AppsPage {
             |ui| {
                 ui.set_min_size(row);
                 ui.spacing_mut().item_spacing.x = 8.0;
+                // Windows' own updates are on its own page. First, so it never moves.
+                if Button::new("Open Windows Update")
+                    .show(ui, text, t)
+                    .clicked()
+                {
+                    let _ = fusionpc_win::shell_open("ms-settings:windowsupdate", "");
+                }
                 if let Some(own) = &self.own_update {
-                    text.label(ui, own, Role::BodyStrong, ink, None);
+                    // The button beside it says where, so the notice need not; cut before it could
+                    // push that button out of a narrow window.
+                    let own = own.trim_end_matches(" (About).");
+                    let about = text
+                        .measure(ui.ctx(), "Open About", Role::Body, ink, None)
+                        .x;
+                    let room = (ui.available_width() - about - 40.0).max(0.0);
+                    one_line_in(ui, text, t, own, Role::BodyStrong, ink, room);
                     open_about = Button::new("Open About").show(ui, text, t).clicked();
                 }
             },
@@ -1187,8 +1201,22 @@ fn shown<'a>(
 /// `said` on one line of the room there is, cut with an ellipsis when it does not fit; the whole
 /// of it then opens under the pointer, and a screen reader always hears all of it.
 fn one_line(ui: &mut Ui, text: &mut Text, t: &Theme, said: &str, ink: Ink) {
-    let (line, cut) = text.fit(ui.ctx(), said, Role::Body, ink, ui.available_width());
-    let response = text.label(ui, &line, Role::Body, ink, None);
+    let room = ui.available_width();
+    one_line_in(ui, text, t, said, Role::Body, ink, room);
+}
+
+/// [`one_line`] in `room` points and in `role`'s type.
+fn one_line_in(
+    ui: &mut Ui,
+    text: &mut Text,
+    t: &Theme,
+    said: &str,
+    role: Role,
+    ink: Ink,
+    room: f32,
+) {
+    let (line, cut) = text.fit(ui.ctx(), said, role, ink, room);
+    let response = text.label(ui, &line, role, ink, None);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, said));
     if cut {
         crate::widgets::Tooltip::new(said)
@@ -1363,6 +1391,17 @@ mod tests {
 
     /// The buttons one frame of the Updates tab draws, each with the top of its place.
     fn updates_button_places(page: &mut AppsPage) -> Vec<(String, f64)> {
+        updates_button_bounds(page, 900.0)
+            .into_iter()
+            .map(|(label, at)| (label, at.y0))
+            .collect()
+    }
+
+    /// The buttons one frame of the Updates tab draws `width` wide, each with its place.
+    fn updates_button_bounds(
+        page: &mut AppsPage,
+        width: f32,
+    ) -> Vec<(String, egui::accesskit::Rect)> {
         use egui::accesskit;
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
@@ -1371,7 +1410,7 @@ mod tests {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::pos2(0.0, 0.0),
-                egui::vec2(900.0, 900.0),
+                egui::vec2(width, 900.0),
             )),
             ..Default::default()
         };
@@ -1383,11 +1422,48 @@ mod tests {
         tree.nodes
             .iter()
             .filter(|(_, n)| n.role() == accesskit::Role::Button)
-            .filter_map(|(_, n)| {
-                let top = n.bounds().map_or(f64::NAN, |b| b.y0);
-                n.label().map(|l| (l.to_string(), top))
-            })
+            .filter_map(|(_, n)| Some((n.label()?.to_string(), n.bounds()?)))
             .collect()
+    }
+
+    #[test]
+    fn fusionpcs_own_update_opens_in_the_narrowest_window() {
+        let mut page = AppsPage {
+            updates: Some(Ok(Vec::new())),
+            ..AppsPage::default()
+        };
+        page.set_own_update(Some("FusionPC 0.12.10 is available (About).".to_string()));
+        // The narrowest window, less the folded menu and the page's margins.
+        let width = crate::shell::MIN_SIZE[0] - crate::widgets::nav::RAIL - 2.0 * 40.0 - 16.0;
+        let buttons = updates_button_bounds(&mut page, width);
+        let about = buttons.iter().find(|(label, _)| label == "Open About");
+        assert!(
+            about.is_some_and(|(_, at)| at.x1 <= f64::from(width)),
+            "{width}: {buttons:?}"
+        );
+    }
+
+    #[test]
+    fn a_cut_line_is_still_heard_whole() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut text = Text::new();
+        let t = Theme::light(crate::theme::WINDOWS_BLUE);
+        let ink = Ink::new(t.text, t.card);
+        let said = "FusionPC 99.1234567890.1234567890 is available";
+        let whole = text.measure(&ctx, said, Role::BodyStrong, ink, None).x;
+        assert!(whole > 200.0, "{whole}");
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            one_line_in(ui, &mut text, &t, said, Role::BodyStrong, ink, 200.0);
+        });
+        out.textures_delta.clear();
+        let tree = out.platform_output.accesskit_update.expect("a tree");
+        let heard = tree
+            .nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some(said) || n.value() == Some(said));
+        let width = heard.and_then(|(_, n)| n.bounds()).map(|b| b.width());
+        assert!(width.is_some_and(|w| w <= 200.0), "{width:?}");
     }
 
     #[test]
@@ -1513,6 +1589,11 @@ mod tests {
             ..AppsPage::default()
         };
         assert!(!updates_buttons(&mut page).iter().any(|b| b == "Open About"));
+        assert!(
+            updates_buttons(&mut page)
+                .iter()
+                .any(|b| b == "Open Windows Update")
+        );
         page.set_own_update(Some("FusionPC 0.2.0 is available (About).".to_string()));
         let buttons = updates_buttons(&mut page);
         assert!(buttons.iter().any(|b| b == "Open About"), "{buttons:?}");

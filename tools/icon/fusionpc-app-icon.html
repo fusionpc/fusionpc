@@ -10,23 +10,41 @@
 </head>
 <body>
 <script>
-// The FusionPC icon: a fusion reactor's glowing plasma ring with the copper central column through
-// its hole, in bold flat colours so it stays crisp down to 16 px. Drawn on a 64 square; the ring's
-// back half is drawn behind the column and its front half in front; the column stands in the
-// ring's hole, its base showing, with a margin all round. The column is a cylinder: its top is an
-// ellipse as wide as the column, with the lit face inside it, so nothing looks cut off.
-// Render it at ?size=1024 with a transparent background, then scale it to each icon size.
-const size = +(new URLSearchParams(location.search).get("size") || 256);
-const back = (cx, cy, rx, ry) => `M ${cx - rx} ${cy} A ${rx} ${ry} 0 0 1 ${cx + rx} ${cy}`;
-const front = (cx, cy, rx, ry) => `M ${cx - rx} ${cy} A ${rx} ${ry} 0 0 0 ${cx + rx} ${cy}`;
+// The FusionPC icon: fusion itself. Two nuclei, magenta and orange, spiral into a violet core, each
+// trailing a tail that thins to nothing. Bold flat colours and no tile, so the shape stands alone on
+// a light or a dark taskbar. Drawn on a 64 square.
+//   ?size=1024  the size to draw at
+//   ?small=1    the drawing for 24 px and below: heavier nuclei and a solid core
+// tools/icon/make_icon.py renders both and writes the icon's files.
+const asked = new URLSearchParams(location.search);
+const size = +(asked.get("size") || 256);
+const small = asked.get("small") === "1";
+const ORBIT = 22;                    // how far the nuclei are from the middle
+const HEAD = small ? 9 : 8;          // a nucleus' radius
+const SWEEP = small ? 140 : 150;     // how far round its tail reaches, in degrees
+const STEPS = 60;
+const at = (radius, degrees) => {
+  const a = degrees * Math.PI / 180;
+  return `${(32 + radius * Math.cos(a)).toFixed(3)} ${(32 + radius * Math.sin(a)).toFixed(3)}`;
+};
+const nucleus = (degrees, color) => {
+  const outer = [], inner = [];
+  for (let i = 0; i <= STEPS; i++) {
+    const along = i / STEPS;
+    const half = HEAD * (1 - along * 0.94);
+    outer.push(at(ORBIT + half, degrees - SWEEP * along));
+    inner.unshift(at(ORBIT - half, degrees - SWEEP * along));
+  }
+  const [x, y] = at(ORBIT, degrees).split(" ");
+  return `<path d="M${outer.join("L")}L${inner.join("L")}Z" fill="${color}"/>
+    <circle cx="${x}" cy="${y}" r="${HEAD}" fill="${color}"/>`;
+};
 document.body.innerHTML = `
-<svg width="${size}" height="${size}" viewBox="-3 -3 70 70">
-  <path d="${back(32, 37, 25, 13)}" fill="none" stroke="#e04fc4" stroke-width="13" stroke-linecap="round"/>
-  <rect x="25.5" y="11.6" width="13" height="28.4" fill="#e98a66"/>
-  <ellipse cx="32" cy="40" rx="6.5" ry="2.9" fill="#e98a66"/>
-  <ellipse cx="32" cy="11.6" rx="6.5" ry="2.9" fill="#e98a66"/>
-  <ellipse cx="32" cy="11.6" rx="5.5" ry="2.2" fill="#ffd2c2"/>
-  <path d="${front(32, 37, 25, 13)}" fill="none" stroke="#ff6fd2" stroke-width="13" stroke-linecap="round"/>
+<svg width="${size}" height="${size}" viewBox="0 0 64 64">
+  ${nucleus(-35, "#e83fb0")}
+  ${nucleus(145, "#ff8a3c")}
+  <circle cx="32" cy="32" r="${small ? 8.5 : 8}" fill="#9654f5"/>
+  ${small ? "" : `<circle cx="32" cy="32" r="3.8" fill="#ffffff"/>`}
 </svg>`;
 </script>
 </body>
