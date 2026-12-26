@@ -320,6 +320,24 @@ earlier switch saved, not how it was at the start of the check. Switch back on a
   nothing changes.
 - [ ] 6.8 **Defender, Stop** during a scan: the button does not move when it changes to Stopping.
 
+### 7. New in 0.4.0
+
+- [ ] 7.1 **Overview**, as a standard user and as administrator (the start-time bars): the cards, Health check and
+  Last ignition open and close, and nothing is cut off. Look at it again during and after an Ignite (3.2).
+- [ ] 7.2 **The new icon** in the title bar, on the taskbar and in the Start menu, also when run as administrator.
+- [ ] 7.3 **Optimizations, Settings file**: Save, switch two optimizations off, Load the file: the review names those
+  two, and they are on again. Add an unknown name to a copy of the file: the review lists it as left alone.
+- [ ] 7.4 **The two privacy optimizations** (automatic sign-in after an update restart, clipboard sharing between
+  devices): while on, Windows Settings shows its own switch greyed out; off gives it back. Check clipboard sharing
+  on Pro, Education or Enterprise: Home may ignore it and leave its switch usable.
+- [ ] 7.5 **Recycle Bin in the side pane**: it shows in File Explorer with its name and icon; off removes it.
+- [ ] 7.6 **File Explorer not preloaded** (as administrator), on a PC where Windows preloads File Explorer: after
+  signing in again no File Explorer window waits in the background; off, and signing in
+  once more, brings it back.
+- [ ] 7.7 **Repair Windows files** on a PC where DISM needs a restart: it says it is halfway and Activity shows it
+  waiting for a restart; after the restart, a second run does the file check (SFC) and finishes.
+- [ ] 7.8 **Junk files** with Controlled folder access on: no notice when the scan finds nothing in a guarded folder.
+
 ## Platform
 
 - [ ] Windows 10 22H2, Windows 11 24H2 and 25H2, standard user and administrator

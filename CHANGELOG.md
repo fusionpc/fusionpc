@@ -5,6 +5,8 @@ What changed in each FusionPC release, in plain words. Each pull request adds it
 
 ## Unreleased
 
+## 0.4.0 (2026-12-26)
+
 ### New
 
 - **A new icon:** two nuclei spiralling into one, which is what fusion is. It is drawn separately for the
